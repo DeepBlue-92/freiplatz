@@ -3999,7 +3999,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               initial={isMobile ? { opacity: 0, x: swipeDirection * 45 } : false}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="relative space-y-2 overflow-y-auto max-h-[calc(100dvh-170px)] mb-0 hide-scrollbar w-full lg:min-h-0 lg:max-h-none"
+              className="relative space-y-2 flex-1 overflow-y-auto min-h-0 mb-0 pb-24 hide-scrollbar w-full lg:min-h-0 lg:max-h-none"
             >
               {weekDates
                 .map((dateStr) => {

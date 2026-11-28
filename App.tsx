@@ -23,6 +23,7 @@ import {
   LogIn,
   Users,
   Download,
+  Lock,
 } from "lucide-react";
 import { MobileBackButton } from "./components/MobileBackButton";
 import Layout, { GermanFlag, UKFlag } from "./components/Layout";
@@ -660,6 +661,9 @@ const App: React.FC = () => {
     return DEFAULT_LANDING_PAGE;
   });
   const [isStartPageLoginModalOpen, setIsStartPageLoginModalOpen] = useState(false);
+  const [pendingAuthAction, setPendingAuthAction] = useState<
+    { type: "view"; view: typeof view } | { type: "profile" } | null
+  >(null);
   const [adminInitialTab, setAdminInitialTab] = useState<string>("allgemein");
   const [mobileViewType, setMobileViewType] = useState<"day" | "week">("day");
   const [desktopViewType, setDesktopViewType] = useState<"day" | "week">("week");
@@ -776,20 +780,23 @@ const App: React.FC = () => {
   const [triggerAdminSave, setTriggerAdminSave] = useState(0);
   const [isWelcomeExpanded, setIsWelcomeExpanded] = useState(false);
 
+  const isPublicGuestView = (targetView: typeof view) => {
+    if (targetView === "reservation" || targetView === "impressum") return true;
+    if (targetView === "landing_page" && settings?.unauthenticatedViewMode !== "anonymous_reservation") {
+      return true;
+    }
+    return false;
+  };
+
   const handleSetView = (newView: typeof view) => {
     // For unauthenticated visitors, accessing restricted tabs prompts for login
-    if (!currentUser) {
-      if (settings?.unauthenticatedViewMode === "anonymous_reservation") {
-        if (newView !== "reservation" && newView !== "impressum") {
-          setIsStartPageLoginModalOpen(true);
-          return;
-        }
-      } else {
-        if (newView !== "landing_page" && newView !== "reservation" && newView !== "impressum") {
-          setIsStartPageLoginModalOpen(true);
-          return;
-        }
-      }
+    if (!currentUser && !isPublicGuestView(newView)) {
+      setPendingAuthAction({ type: "view", view: newView });
+      const currentLang = (i18n.language as "de" | "en") || "de";
+      const slug = getLocalizedSlugForView(newView, currentLang);
+      if (slug) window.location.hash = slug;
+      setIsStartPageLoginModalOpen(true);
+      return;
     }
 
     if (
@@ -801,6 +808,29 @@ const App: React.FC = () => {
     } else {
       setView(newView);
     }
+  };
+
+  const handleOpenProfile = () => {
+    if (!currentUser) {
+      setPendingAuthAction({ type: "profile" });
+      setIsStartPageLoginModalOpen(true);
+      return;
+    }
+    setShowProfile(true);
+    setIsMoreMenuOpen(false);
+  };
+
+  const handleMoreTileClick = (targetView: typeof view) => {
+    if (!currentUser && !isPublicGuestView(targetView)) {
+      setPendingAuthAction({ type: "view", view: targetView });
+      const currentLang = (i18n.language as "de" | "en") || "de";
+      const slug = getLocalizedSlugForView(targetView, currentLang);
+      if (slug) window.location.hash = slug;
+      setIsStartPageLoginModalOpen(true);
+      return;
+    }
+    handleSetView(targetView);
+    setIsMoreMenuOpen(false);
   };
 
   useEffect(() => {
@@ -1594,6 +1624,19 @@ const App: React.FC = () => {
           if (match) {
             setRedirectTo(decodeURIComponent(match[1]));
           }
+        } else {
+          const resolved = resolveViewFromSlug(cleanHash);
+          if (resolved && !isPublicGuestView(resolved as typeof view)) {
+            setPendingAuthAction({ type: "view", view: resolved as typeof view });
+            setView(
+              settings?.unauthenticatedViewMode === "anonymous_reservation" ||
+                settings.modules?.landing_page === false ||
+                landingPageConfig?.is_enabled === false
+                ? "reservation"
+                : "landing_page"
+            );
+            setIsStartPageLoginModalOpen(true);
+          }
         }
       } else {
         // Logged-in routing
@@ -2044,7 +2087,23 @@ const App: React.FC = () => {
       setHighlightEventId(eventId);
       setView("tournaments");
       window.location.hash = `#/events/${eventId}`;
+    } else if (pendingAuthAction) {
+      const action = pendingAuthAction;
+      setPendingAuthAction(null);
+      setIsMoreMenuOpen(false);
+      if (action.type === "profile") {
+        setView("reservation");
+        setShowProfile(true);
+      } else {
+        setView(action.view);
+        const currentLang = (i18n.language as "de" | "en") || "de";
+        const expectedSlug = getLocalizedSlugForView(action.view, currentLang);
+        if (expectedSlug) {
+          window.location.hash = expectedSlug;
+        }
+      }
     } else {
+      setIsMoreMenuOpen(false);
       setView("reservation");
       if (window.location.hash.includes("redirectTo=") || window.location.hash.includes("login") || window.location.hash === "#startseite" || window.location.hash === "#/") {
         window.location.hash = "";
@@ -3108,7 +3167,7 @@ const App: React.FC = () => {
       id: "guests",
       label: t("nav.guests"),
       IconComponent: Ticket,
-      show: isAdmin || (settings.modules?.guests !== false && !!currentUser),
+      show: isAdmin || settings.modules?.guests !== false,
       barClass: "hidden xl:flex",
       dropdownClass: "block xl:hidden",
     },
@@ -3830,49 +3889,51 @@ const App: React.FC = () => {
 
   let mobileHeaderTitle = "";
   let MobileHeaderIconComp: React.ComponentType<{ className?: string; strokeWidth?: number }> | null = null;
-  if (view === "landing_page") {
-    mobileHeaderTitle = "Startseite";
-    MobileHeaderIconComp = Home;
-  }
-  else if (view === "tournaments") { 
-    mobileHeaderTitle = "Veranstaltungen"; 
-    MobileHeaderIconComp = PartyPopper; 
-  }
-  else if (view === "ranking") { 
-    mobileHeaderTitle = "Rangliste"; 
-    MobileHeaderIconComp = Medal; 
-  }
-  else if (view === "arbeitseinsaetze") { 
-    mobileHeaderTitle = "Arbeitseinsätze"; 
-    MobileHeaderIconComp = Briefcase; 
-  }
-  else if (view === "spielpartner") { 
-    mobileHeaderTitle = t("nav.spielpartner", "Spielpartner"); 
-    MobileHeaderIconComp = Users; 
-  }
-  else if (view === "league") { 
-    mobileHeaderTitle = "Liga"; 
-    MobileHeaderIconComp = Trophy; 
-  }
-  else if (view === "championship") { 
-    mobileHeaderTitle = "Meisterschaft"; 
-    MobileHeaderIconComp = Trophy; 
-  }
-  else if (view === "reports") { 
-    mobileHeaderTitle = t("reports.title", "Auswertungen"); 
-    MobileHeaderIconComp = BarChart3; 
-  }
-  else if (view === "guests") { 
-    mobileHeaderTitle = "Gastspiele"; 
-    MobileHeaderIconComp = Ticket; 
-  }
-  else if (view === "adminSettings") { 
-    mobileHeaderTitle = "Einstellungen"; 
-    MobileHeaderIconComp = Settings; 
-  }
-  else if (view === "impressum") { 
-    mobileHeaderTitle = "Impressum"; 
-    MobileHeaderIconComp = Scale; 
+  if (currentUser || isPublicGuestView(view)) {
+    if (view === "landing_page") {
+      mobileHeaderTitle = "Startseite";
+      MobileHeaderIconComp = Home;
+    }
+    else if (view === "tournaments") { 
+      mobileHeaderTitle = "Veranstaltungen"; 
+      MobileHeaderIconComp = PartyPopper; 
+    }
+    else if (view === "ranking") { 
+      mobileHeaderTitle = "Rangliste"; 
+      MobileHeaderIconComp = Medal; 
+    }
+    else if (view === "arbeitseinsaetze") { 
+      mobileHeaderTitle = "Arbeitseinsätze"; 
+      MobileHeaderIconComp = Briefcase; 
+    }
+    else if (view === "spielpartner") { 
+      mobileHeaderTitle = t("nav.spielpartner", "Spielpartner"); 
+      MobileHeaderIconComp = Users; 
+    }
+    else if (view === "league") { 
+      mobileHeaderTitle = "Liga"; 
+      MobileHeaderIconComp = Trophy; 
+    }
+    else if (view === "championship") { 
+      mobileHeaderTitle = "Meisterschaft"; 
+      MobileHeaderIconComp = Trophy; 
+    }
+    else if (view === "reports") { 
+      mobileHeaderTitle = t("reports.title", "Auswertungen"); 
+      MobileHeaderIconComp = BarChart3; 
+    }
+    else if (view === "guests") { 
+      mobileHeaderTitle = "Gastspiele"; 
+      MobileHeaderIconComp = Ticket; 
+    }
+    else if (view === "adminSettings") { 
+      mobileHeaderTitle = "Einstellungen"; 
+      MobileHeaderIconComp = Settings; 
+    }
+    else if (view === "impressum") { 
+      mobileHeaderTitle = "Impressum"; 
+      MobileHeaderIconComp = Scale; 
+    }
   }
 
 
@@ -3957,7 +4018,7 @@ const App: React.FC = () => {
         onOpenLogin={() => setIsStartPageLoginModalOpen(true)}
         onPerformLogin={performLogin}
         onShowImpressum={() => handleSetView("impressum")}
-        onShowProfile={() => setShowProfile(true)}
+        onShowProfile={handleOpenProfile}
         news={getTenantTranslation(settings.news, "news", settings, i18n.language)}
         clubName={settings.clubName}
         headerFontFamily={settings.headerFontFamily}
@@ -4118,42 +4179,80 @@ const App: React.FC = () => {
                 <div className="flex items-center justify-between h-10 w-full gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setShowMobileCalendar(false)}
-                    className="flex-1 h-10 px-3 rounded-xl hover:bg-slate-50 active:bg-slate-100 active:scale-[0.99] transition-all flex items-center justify-center gap-2 min-w-0 cursor-pointer outline-none"
-                    title="Zur Platzansicht zurückkehren"
-                    aria-label="Kalender schließen"
+                    onClick={() => handleCalendarNavigateMonth(-1)}
+                    className="min-w-[44px] h-10 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center text-[var(--color-primary)] active:scale-95 transition-all shadow-sm cursor-pointer outline-none shrink-0"
+                    title="Vorheriger Monat"
+                    aria-label="Vorheriger Monat"
                   >
-                    <Calendar className="w-4 h-4 text-[var(--color-primary)] shrink-0" strokeWidth={2.2} />
-                    <span className="text-[13px] font-black text-[var(--color-primary)] uppercase tracking-wide text-center truncate select-none leading-none pt-0.5 whitespace-nowrap">
-                      {mobileViewType === "day"
-                        ? new Date(mobileSelectedDate).toLocaleDateString("de-DE", {
-                            weekday: "short",
-                            day: "2-digit",
-                            month: "2-digit",
-                          })
-                        : (() => {
-                            const wDates = getWeekDates(mobileSelectedDate);
-                            return `${new Date(wDates[0]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} — ${new Date(wDates[6]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}`;
-                          })()}
-                    </span>
+                    <ChevronLeft className="w-4 h-4" strokeWidth={2.5} />
                   </button>
-                  {mobileSelectedDate !== getTodayStr() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const today = getTodayStr();
-                        setMobileSelectedDate(today);
-                        setTempSelectedDate(today);
-                        setCalendarMonth(new Date());
-                      }}
-                      className="h-10 px-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 active:scale-95 transition-all text-[var(--color-primary)] font-black text-[11px] uppercase tracking-wider cursor-pointer outline-none shrink-0"
-                      title="Zu Heute springen"
-                      aria-label="Zu Heute springen"
+
+                  <div className="flex-1 h-10 px-2 flex items-center justify-center min-w-0 overflow-hidden">
+                    <motion.span
+                      key={`${calendarMonth.getFullYear()}-${calendarMonth.getMonth()}`}
+                      initial={{ opacity: 0, y: calendarSwipeDirection > 0 ? 6 : -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.18, ease: "easeOut" }}
+                      className="text-[13px] font-black text-[var(--color-primary)] uppercase tracking-wide text-center truncate select-none leading-none pt-0.5 whitespace-nowrap"
                     >
-                      <i className="fa-solid fa-house text-[11px]"></i>
-                      <span>Heute</span>
-                    </button>
-                  )}
+                      {
+                        [
+                          "Januar",
+                          "Februar",
+                          "März",
+                          "April",
+                          "Mai",
+                          "Juni",
+                          "Juli",
+                          "August",
+                          "September",
+                          "Oktober",
+                          "November",
+                          "Dezember",
+                        ][calendarMonth.getMonth()]
+                      }{" "}
+                      {calendarMonth.getFullYear()}
+                    </motion.span>
+                  </div>
+
+                  {(() => {
+                    const now = new Date();
+                    const isCurrentMonth =
+                      calendarMonth.getFullYear() === now.getFullYear() &&
+                      calendarMonth.getMonth() === now.getMonth();
+                    const todayStr = getTodayStr();
+                    if (isCurrentMonth && mobileSelectedDate === todayStr) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileSelectedDate(todayStr);
+                          setTempSelectedDate(todayStr);
+                          setCalendarMonth(new Date());
+                          setMobileViewType("day");
+                          setView("reservation");
+                          setShowMobileCalendar(false);
+                          setIsMoreMenuOpen(false);
+                        }}
+                        className="h-10 px-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 active:scale-95 transition-all text-[var(--color-primary)] font-black text-[10px] uppercase tracking-wider cursor-pointer outline-none shrink-0"
+                        title="Zu Heute springen"
+                        aria-label="Zu Heute springen"
+                      >
+                        <i className="fa-solid fa-house text-[10px]"></i>
+                        <span>Heute</span>
+                      </button>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    onClick={() => handleCalendarNavigateMonth(1)}
+                    className="min-w-[44px] h-10 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center text-[var(--color-primary)] active:scale-95 transition-all shadow-sm cursor-pointer outline-none shrink-0"
+                    title="Nächster Monat"
+                    aria-label="Nächster Monat"
+                  >
+                    <ChevronRight className="w-4 h-4" strokeWidth={2.5} />
+                  </button>
                 </div>
               ) : (
                 <div className="flex items-center justify-between h-10 gap-1.5">
@@ -4246,57 +4345,6 @@ const App: React.FC = () => {
                     onTouchEnd={handleCalendarTouchEnd}
                     className="bg-white rounded-2xl border border-slate-200 shadow-md w-full h-auto flex flex-col select-none mb-0 overflow-hidden touch-pan-y"
                   >
-                    {/* Month Navigator */}
-                    <div className="p-2 px-2.5 sm:p-3 flex items-center justify-between border-b border-slate-100 bg-slate-50/80 shrink-0 w-full rounded-t-2xl">
-                      <button
-                        type="button"
-                        onClick={() => handleCalendarNavigateMonth(-1)}
-                        className="min-w-[44px] h-10 rounded-xl bg-white flex items-center justify-center text-[var(--color-primary)] border border-slate-200 shadow-sm active:scale-90 transition-all select-none cursor-pointer"
-                        title="Vorheriger Monat"
-                        aria-label="Vorheriger Monat"
-                      >
-                        <ChevronLeft className="w-4 h-4" strokeWidth={2.5} />
-                      </button>
-
-                      <div className="h-6 flex items-center justify-center overflow-hidden">
-                        <motion.span
-                          key={`${calendarMonth.getFullYear()}-${calendarMonth.getMonth()}`}
-                          initial={{ opacity: 0, y: calendarSwipeDirection > 0 ? 6 : -6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.18, ease: "easeOut" }}
-                          className="font-black text-[11px] sm:text-xs uppercase tracking-widest text-[var(--color-primary)] select-none text-center"
-                        >
-                          {
-                            [
-                              "Januar",
-                              "Februar",
-                              "März",
-                              "April",
-                              "Mai",
-                              "Juni",
-                              "Juli",
-                              "August",
-                              "September",
-                              "Oktober",
-                              "November",
-                              "Dezember",
-                            ][calendarMonth.getMonth()]
-                          }{" "}
-                          {calendarMonth.getFullYear()}
-                        </motion.span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleCalendarNavigateMonth(1)}
-                        className="min-w-[44px] h-10 rounded-xl bg-white flex items-center justify-center text-[var(--color-primary)] border border-slate-200 shadow-sm active:scale-90 transition-all select-none cursor-pointer"
-                        title="Nächster Monat"
-                        aria-label="Nächster Monat"
-                      >
-                        <ChevronRight className="w-4 h-4" strokeWidth={2.5} />
-                      </button>
-                    </div>
-
                     {/* Grid with swipe animation */}
                     <div className="overflow-hidden w-full">
                       <motion.div
@@ -4320,53 +4368,28 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="grid grid-cols-7 gap-1.5 font-sans items-center">
-                          {(() => {
-                            const tempIndex = calendarDays.findIndex(
-                              (d) => d.dateString === tempSelectedDate,
-                            );
-                            const tempRowIndex =
-                              tempIndex !== -1 ? Math.floor(tempIndex / 7) : -1;
+                          {calendarDays.map((slot, index) => {
+                            const isSelected =
+                              slot.dateString === tempSelectedDate;
+                            const todayStr = getTodayStr();
+                            const isToday = slot.dateString === todayStr;
 
-                            return calendarDays.map((slot, index) => {
-                              const isSelected =
-                                slot.dateString === tempSelectedDate;
-                              const todayStr = getTodayStr();
-                              const isToday = slot.dateString === todayStr;
+                            let dayStyleClass =
+                              "bg-slate-50/90 text-slate-800 hover:bg-slate-100 active:bg-slate-200/80 border border-slate-200/80 font-bold";
+                            if (!slot.isCurrentMonth) {
+                              dayStyleClass =
+                                "bg-transparent text-slate-400 hover:bg-slate-50 active:bg-slate-100 border border-slate-100 font-semibold";
+                            }
 
-                              const isSelectedWeekRow =
-                                mobileViewType === "week" &&
-                                tempRowIndex !== -1 &&
-                                Math.floor(index / 7) === tempRowIndex;
+                            if (isSelected) {
+                              dayStyleClass =
+                                "bg-[var(--color-primary)] text-white font-black shadow-md border border-[var(--color-primary)]";
+                            } else if (isToday) {
+                              dayStyleClass =
+                                "border-2 border-[var(--color-primary)] text-[var(--color-primary)] bg-emerald-50/80 font-black";
+                            }
 
-                              let dayStyleClass =
-                                "bg-slate-50/90 text-slate-800 hover:bg-slate-100 active:bg-slate-200/80 border border-slate-200/80 font-bold";
-                              if (!slot.isCurrentMonth) {
-                                dayStyleClass =
-                                  "bg-transparent text-slate-400 hover:bg-slate-50 active:bg-slate-100 border border-slate-100 font-semibold";
-                              }
-
-                              if (mobileViewType === "week") {
-                                if (isSelected) {
-                                  dayStyleClass =
-                                    "bg-[var(--color-primary)] text-white font-black shadow-md border border-[var(--color-primary)]";
-                                } else if (isSelectedWeekRow) {
-                                  dayStyleClass =
-                                    "bg-[var(--color-primary)]/15 text-[var(--color-primary)] border border-[var(--color-primary)]/25 font-bold";
-                                } else if (isToday) {
-                                  dayStyleClass =
-                                    "border-2 border-[var(--color-primary)]/60 text-[var(--color-primary)] bg-emerald-50/70 font-black";
-                                }
-                              } else {
-                                if (isSelected) {
-                                  dayStyleClass =
-                                    "bg-[var(--color-primary)] text-white font-black shadow-md border border-[var(--color-primary)]";
-                                } else if (isToday) {
-                                  dayStyleClass =
-                                    "border-2 border-[var(--color-primary)] text-[var(--color-primary)] bg-emerald-50/80 font-black";
-                                }
-                              }
-
-                              return (
+                            return (
                                 <button
                                   key={index}
                                   type="button"
@@ -4383,14 +4406,13 @@ const App: React.FC = () => {
                                   {slot.day}
                                 </button>
                               );
-                            });
-                          })()}
+                            })}
                         </div>
                       </motion.div>
                     </div>
                   </div>
                 </div>
-              ) : view === "landing_page" ? (
+              ) : view === "landing_page" && (currentUser || settings?.unauthenticatedViewMode !== "anonymous_reservation") ? (
                 <div className="w-full flex-grow flex flex-col min-h-0">
                   <LandingPage
                     config={landingPageConfig || DEFAULT_LANDING_PAGE}
@@ -4643,7 +4665,7 @@ const App: React.FC = () => {
                     isGlobalChatbotEnabled={globalSystemSettings.chatbotEnabled !== false}
                   />
                 </div>
-              ) : view === "tournaments" ? (
+              ) : view === "tournaments" && currentUser ? (
                 <div className="w-full flex-grow flex flex-col min-h-0">
                   <Tournaments
                     tournaments={tournaments}
@@ -4661,7 +4683,7 @@ const App: React.FC = () => {
                     highlightEventId={highlightEventId}
                   />
                 </div>
-              ) : view === "spielpartner" ? (
+              ) : view === "spielpartner" && currentUser ? (
                 settings.modules?.spielpartner !== false || isAdmin ? (
                   <div className="w-full flex-grow flex flex-col min-h-0">
                     <SpielpartnerView
@@ -4689,7 +4711,7 @@ const App: React.FC = () => {
                     </p>
                   </div>
                 )
-              ) : view === "ranking" ? (
+              ) : view === "ranking" && currentUser ? (
                 <div className="w-full flex-grow flex flex-col min-h-0">
                   {rankings ? (
                     <RankingView
@@ -4710,7 +4732,7 @@ const App: React.FC = () => {
                     </div>
                   )}
                 </div>
-              ) : view === "arbeitseinsaetze" ? (
+              ) : view === "arbeitseinsaetze" && currentUser ? (
                 <div className="w-full flex-grow flex flex-col min-h-0">
                   <Arbeitseinsaetze
                     currentUser={proxyUser || currentUser}
@@ -4723,7 +4745,7 @@ const App: React.FC = () => {
                     accentColor={settings.accentColor}
                   />
                 </div>
-              ) : view === "league" ? (
+              ) : view === "league" && currentUser ? (
                 isLeagueEnabled ? (
                   <div className="w-full flex-grow flex flex-col min-h-0">
                     <LeagueDashboard
@@ -4747,7 +4769,7 @@ const App: React.FC = () => {
                     </p>
                   </div>
                 )
-              ) : view === "championship" ? (
+              ) : view === "championship" && currentUser ? (
                 settings.modules?.championship === true || isAdmin ? (
                   <div className="w-full flex-grow flex flex-col min-h-0">
                     <ChampionshipHub
@@ -4792,11 +4814,8 @@ const App: React.FC = () => {
                     <div className="grid grid-cols-2 gap-2">
                       {landingPageConfig?.is_enabled && (
                         <button
-                          onClick={() => {
-                            setView("landing_page");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("landing_page")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "landing_page"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4810,11 +4829,8 @@ const App: React.FC = () => {
                       )}
                       {settings.modules?.spielpartner !== false && (
                         <button
-                          onClick={() => {
-                            setView("spielpartner");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("spielpartner")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "spielpartner"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4828,11 +4844,8 @@ const App: React.FC = () => {
                       )}
                       {settings.modules?.events !== false && (
                         <button
-                          onClick={() => {
-                            setView("tournaments");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("tournaments")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "tournaments"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4847,11 +4860,8 @@ const App: React.FC = () => {
 
                       {settings.modules?.ranking !== false && (
                         <button
-                          onClick={() => {
-                            setView("ranking");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("ranking")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "ranking"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4866,11 +4876,8 @@ const App: React.FC = () => {
 
                       {isLeagueEnabled && (
                         <button
-                          onClick={() => {
-                            setView("league");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("league")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "league"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4885,11 +4892,8 @@ const App: React.FC = () => {
 
                       {settings.modules?.championship === true && (
                         <button
-                          onClick={() => {
-                            setView("championship");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("championship")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "championship"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4904,11 +4908,8 @@ const App: React.FC = () => {
 
                       {settings.modules?.arbeitseinsaetze === true && (
                         <button
-                          onClick={() => {
-                            setView("arbeitseinsaetze");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("arbeitseinsaetze")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "arbeitseinsaetze"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4940,10 +4941,7 @@ const App: React.FC = () => {
                       )}
 
                       <button
-                        onClick={() => {
-                          setView("impressum");
-                          setIsMoreMenuOpen(false);
-                        }}
+                        onClick={() => handleMoreTileClick("impressum")}
                         className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                           view === "impressum"
                             ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
@@ -4956,15 +4954,10 @@ const App: React.FC = () => {
                         </span>
                       </button>
 
-                      {(isAdmin ||
-                        (settings.modules?.guests !== false &&
-                          currentUser)) && (
+                      {(isAdmin || settings.modules?.guests !== false) && (
                         <button
-                          onClick={() => {
-                            setView("guests");
-                            setIsMoreMenuOpen(false);
-                          }}
-                          className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
+                          onClick={() => handleMoreTileClick("guests")}
+                          className={`relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                             view === "guests"
                               ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
                               : "border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700"
@@ -4978,11 +4971,8 @@ const App: React.FC = () => {
                       )}
 
                       <button
-                        onClick={() => {
-                          setShowProfile(true);
-                          setIsMoreMenuOpen(false);
-                        }}
-                        className="flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700 font-bold text-center transition-all active:scale-[0.97] duration-150 h-16 w-full"
+                        onClick={handleOpenProfile}
+                        className="relative flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700 font-bold text-center transition-all active:scale-[0.97] duration-150 h-16 w-full"
                       >
                         <UserCog className="w-5 h-5 text-[var(--color-primary)] shrink-0" strokeWidth={1.8} />
                         <span className="text-[10px] font-black uppercase tracking-wider truncate w-full px-1">
@@ -5024,10 +5014,7 @@ const App: React.FC = () => {
                       {isAdmin && (
                         <>
                           <button
-                            onClick={() => {
-                              setView("reports");
-                              setIsMoreMenuOpen(false);
-                            }}
+                            onClick={() => handleMoreTileClick("reports")}
                             className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                               view === "reports"
                                 ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
@@ -5041,10 +5028,7 @@ const App: React.FC = () => {
                           </button>
 
                           <button
-                            onClick={() => {
-                              setView("adminSettings");
-                              setIsMoreMenuOpen(false);
-                            }}
+                            onClick={() => handleMoreTileClick("adminSettings")}
                             className={`flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 text-center transition-all active:scale-[0.97] duration-150 h-16 w-full ${
                               view === "adminSettings"
                                 ? "border-[var(--color-primary)] bg-slate-50 text-[var(--color-primary)] font-black"
@@ -5144,10 +5128,10 @@ const App: React.FC = () => {
                       <div className="flex items-center gap-3 text-left min-w-0">
                         <UserAvatar user={currentUser} size="sm" />
                         <div className="min-w-0">
-                          <span className="block text-[8px] font-black uppercase tracking-widest text-slate-400">
+                          <span className="block text-[9.5px] font-black uppercase tracking-widest text-slate-400">
                             Angemeldet als
                           </span>
-                          <span className="block text-xs font-bold text-slate-800 truncate max-w-[150px]">
+                          <span className="block text-[13.5px] font-bold text-slate-800 truncate max-w-[170px]">
                             {(currentUser?.firstName || currentUser?.lastName)
                               ? `${currentUser?.firstName || ""} ${currentUser?.lastName || ""}`.trim()
                               : (currentUser?.klarname || currentUser?.name || "Benutzer")}
@@ -5159,7 +5143,7 @@ const App: React.FC = () => {
                           handleLogout();
                           setIsMoreMenuOpen(false);
                         }}
-                        className="px-4 h-10 bg-red-600 hover:bg-black text-white font-medium rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-2 cursor-pointer !text-sm"
+                        className="px-4 h-10 bg-red-600 hover:bg-black text-white font-medium rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-2 cursor-pointer !text-sm shrink-0"
                         style={{ fontSize: "14px" }}
                       >
                         Abmelden
@@ -5169,14 +5153,14 @@ const App: React.FC = () => {
                   ) : (
                     <div className="fixed bottom-16 left-0 right-0 z-[1900] bg-white/95 backdrop-blur-md border-t border-slate-200 p-4 px-6 flex justify-between items-center shadow-[0_-4px_12px_rgba(0,0,0,0.03)] select-none">
                       <div className="flex items-center gap-3 text-left min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                        <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 shrink-0">
                           <i className="fa-solid fa-user text-xs"></i>
                         </div>
                         <div className="min-w-0">
-                          <span className="block text-[8px] font-black uppercase tracking-widest text-slate-400">
+                          <span className="block text-[9.5px] font-black uppercase tracking-widest text-slate-400">
                             Status
                           </span>
-                          <span className="block text-xs font-bold text-slate-600 truncate max-w-[150px]">
+                          <span className="block text-[13.5px] font-bold text-slate-600 truncate max-w-[170px]">
                             Nicht angemeldet
                           </span>
                         </div>
@@ -5429,9 +5413,10 @@ const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              if (showMobileCalendar) {
+              if (showMobileCalendar && view === "reservation" && !isMoreMenuOpen) {
                 setShowMobileCalendar(false);
               } else {
+                setView("reservation");
                 setTempSelectedDate(mobileSelectedDate);
                 setCalendarMonth(new Date(mobileSelectedDate));
                 setShowMobileCalendar(true);
@@ -5520,6 +5505,7 @@ const App: React.FC = () => {
               type="button"
               onClick={() => {
                 setIsStartPageLoginModalOpen(false);
+                setPendingAuthAction(null);
                 setError("");
               }}
               className="absolute right-4 top-4 text-slate-400 hover:text-slate-700 transition-colors w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 cursor-pointer"
