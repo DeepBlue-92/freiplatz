@@ -541,6 +541,8 @@ export const TRANSLATIONS: TranslationDictionary = {
       saveClosure: { de: "Sperre speichern", en: "Save Closure" },
       saveEvent: { de: "Serientermin speichern", en: "Save Event" },
       colorOptional: { de: "Farbe (optional)", en: "Color (optional)" },
+      colorDefault: { de: "Standard", en: "Default" },
+      colorDefaultPlaceholder: { de: "Standard ({{color}})", en: "Default ({{color}})" },
       noCourts: { de: "Keine Plätze", en: "No courts" },
       allCourts: { de: "Alle Plätze", en: "All courts" },
       recurringSeriesHelp: {

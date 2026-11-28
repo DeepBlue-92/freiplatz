@@ -551,6 +551,8 @@
       "saveClosure": "Sperre speichern",
       "saveEvent": "Serientermin speichern",
       "colorOptional": "Farbe (optional)",
+      "colorDefault": "Standard",
+      "colorDefaultPlaceholder": "Standard ({{color}})",
       "noCourts": "Keine Plätze",
       "allCourts": "Alle Plätze",
       "recurringSeriesHelp": "Wiederkehrende Termine werden wöchentlich für den gewählten Wochentag im Kalender geblockt.",

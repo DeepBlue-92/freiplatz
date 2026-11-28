@@ -551,6 +551,8 @@
       "saveClosure": "Save Closure",
       "saveEvent": "Save Event",
       "colorOptional": "Color (optional)",
+      "colorDefault": "Default",
+      "colorDefaultPlaceholder": "Default ({{color}})",
       "noCourts": "No courts",
       "allCourts": "All courts",
       "recurringSeriesHelp": "Recurring events are blocked weekly for the selected day of the week in the calendar.",

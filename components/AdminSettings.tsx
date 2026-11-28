@@ -94,6 +94,7 @@ interface AdminSettingsProps {
   onNavigateToChampionship?: () => void;
   initialTab?: string;
   onUpdateLandingPageConfig?: (config: LandingPageConfig) => void;
+  isGlobalChatbotEnabled?: boolean;
 }
 
 const TABS = [
@@ -287,6 +288,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   onNavigateToChampionship,
   initialTab,
   onUpdateLandingPageConfig,
+  isGlobalChatbotEnabled = true,
 }) => {
   const { t, i18n } = useTranslation();
   const translateCourt = (c: string) => getTenantTranslation(c, "courts", settings, i18n?.language);
@@ -4531,6 +4533,26 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                             </div>
                           </div>
                         </div>
+
+                        {/* Assistent "Ace" Zusatzwissen (ausgeblendet wenn Chatbot global deaktiviert) */}
+                        {isGlobalChatbotEnabled !== false && (
+                          <div className="pt-3 border-t border-slate-200/60 space-y-2">
+                            <label className="text-xs font-semibold uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
+                              <i className="fa-solid fa-robot text-[var(--color-primary)]"></i>
+                              {t("admin.generalSettings.aceKnowledge")}
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={customAiInstructions || ""}
+                              onChange={(e) => setCustomAiInstructions(e.target.value)}
+                              placeholder={t("admin.generalSettings.acePlaceholder")}
+                              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/10 text-sm text-slate-800 outline-none transition-all font-normal placeholder:text-slate-400 resize-y"
+                            />
+                            <p className="text-xs text-slate-400 leading-normal">
+                              {t("admin.generalSettings.aceHelp")}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -5731,6 +5753,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                               setEditingLockId(null);
                               setEditingCalendarLock(null);
                               setNewLockTitle("");
+                              setNewLockColor("");
                               setNewLockCourts([...(settings.courts || ["Platz 1", "Platz 2"])]);
                               setNewLockType("range");
                               setLockContext("lock");
@@ -5986,6 +6009,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                               setEditingLockId(null);
                               setEditingCalendarLock(null);
                               setNewLockTitle("");
+                              setNewLockColor("");
                               setNewLockCourts([...(settings.courts || ["Platz 1", "Platz 2"])]);
                               setNewLockType("regular");
                               setLockContext("event");
@@ -6355,17 +6379,39 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
 
                           {/* Farbe (Hexcode, optional for recurring events) */}
                           {lockContext === "event" && newLockType === "regular" && (
-                            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm space-y-1.5">
-                              <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                                <i className="fa-solid fa-palette text-slate-400 text-[10px]"></i>
-                                {t("admin.closures.colorOptional", "Farbe (Hexcode, optional)")}
-                              </label>
+                            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                                  <i className="fa-solid fa-palette text-slate-400 text-[10px]"></i>
+                                  {t("admin.closures.colorOptional", "Farbe (Hexcode, optional)")}
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setNewLockColor("")}
+                                  disabled={!newLockColor.trim()}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1.5 ${
+                                    !newLockColor.trim()
+                                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default"
+                                      : "bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                                  }`}
+                                >
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                                    style={{ backgroundColor: settings.primaryColor || "#1b4332" }}
+                                  />
+                                  {t("admin.closures.colorDefault", "Standard")}
+                                  {!newLockColor.trim() && <i className="fa-solid fa-check text-[9px]"></i>}
+                                </button>
+                              </div>
                               <div className="flex gap-2 items-center">
                                 <input 
                                   type="text"
                                   value={newLockColor}
                                   onChange={(e) => setNewLockColor(e.target.value)}
-                                  placeholder={settings.primaryColor || "#1b4332"}
+                                  placeholder={t("admin.closures.colorDefaultPlaceholder", {
+                                    defaultValue: "Standard ({{color}})",
+                                    color: settings.primaryColor || "#1b4332",
+                                  })}
                                   className="flex-1 h-9 px-3 border-2 border-slate-200 rounded-xl bg-slate-50/50 focus:bg-white text-sm text-slate-800 outline-none focus:border-[var(--color-primary)] transition-all font-sans font-medium placeholder:text-slate-400 uppercase"
                                 />
                                 <div className="relative flex items-center justify-center w-9 h-9 border-2 border-slate-200 rounded-xl overflow-hidden cursor-pointer hover:border-slate-400 bg-white shadow-2xs shrink-0">

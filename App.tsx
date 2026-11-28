@@ -4568,6 +4568,7 @@ const App: React.FC = () => {
                     onNavigateToChampionship={() => setView("championship")}
                     initialTab={adminInitialTab}
                     onUpdateLandingPageConfig={(newCfg) => setLandingPageConfig(newCfg)}
+                    isGlobalChatbotEnabled={globalSystemSettings.chatbotEnabled !== false}
                   />
                 </div>
               ) : view === "tournaments" ? (
