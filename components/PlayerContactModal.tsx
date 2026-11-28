@@ -5,8 +5,9 @@ import { resolvePlayerDisplayName } from "../utils/playerHelper";
 
 
 
-const canViewContactInfo = (user: any, target: any, viewerClubIds?: string[]) => {
-  return target.showContactInfo !== false;
+const canViewContactInfo = (target: any, viewer: any, _viewerClubIds?: string[]) => {
+  if (!viewer) return false;
+  return target?.showContactInfo !== false;
 };
 
 interface PlayerContactModalProps {

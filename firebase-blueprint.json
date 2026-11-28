@@ -174,6 +174,18 @@
         "updatedBy": { "type": "string" }
       },
       "required": ["is_enabled", "items"]
+    },
+    "PublicWeek": {
+      "title": "PublicWeek",
+      "description": "Anonymized weekly court occupancy snapshot for public schedule feeds.",
+      "type": "object",
+      "properties": {
+        "week": { "type": "string", "maxLength": 32 },
+        "slots": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "vereinsId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["week", "slots", "updatedAt"]
     }
   },
   "firestore": {
@@ -248,6 +260,10 @@
     "vereine/{vereinsId}/settings/landing_page": {
       "schema": { "$ref": "#/entities/LandingPageConfig" },
       "description": "Club-specific Bento-Grid landing page content and navigation layout."
+    },
+    "public_weeks/{weekId}": {
+      "schema": { "$ref": "#/entities/PublicWeek" },
+      "description": "Anonymized weekly court schedule snapshots containing no personal player data."
     }
   }
 }

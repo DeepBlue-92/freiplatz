@@ -260,6 +260,8 @@ export interface ClubSettings {
     translations?: Record<string, TenantLanguageTranslations>;
   };
   customAiInstructions?: string;
+  is_global_email_paused?: boolean;
+  systemwide_active_events?: Record<string, boolean>;
   geloescht?: boolean;
   deletedAt?: string;
   lastEditedBy?: string;

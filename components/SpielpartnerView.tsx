@@ -407,7 +407,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
   }, [searches, usersMap, firestoreUsers, currentUser, userClubs, clubId]);
 
   return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-4 py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
+    <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
       {/* 1. TOP HEADER (eigenständiges Element direkt auf graum Hintergrund wie Veranstaltungen / Rangliste) */}
       <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 md:gap-4">

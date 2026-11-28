@@ -550,7 +550,7 @@
       "affectedCourts": "Affected Courts",
       "saveClosure": "Save Closure",
       "saveEvent": "Save Event",
-      "colorOptional": "Color (optional)",
+      "colorOptional": "Color",
       "colorDefault": "Default",
       "colorDefaultPlaceholder": "Default ({{color}})",
       "noCourts": "No courts",

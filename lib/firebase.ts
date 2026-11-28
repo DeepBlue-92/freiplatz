@@ -551,10 +551,19 @@ export async function ensureServerAuthenticated(): Promise<boolean> {
 
   serverAuthPromise = (async () => {
     try {
-      const q = query(collection(db, 'users'), where('role', '==', 'super-admin'));
+      const candidates: any[] = [];
+      const q = query(collection(db, 'users'), where('role', 'in', ['super-admin', 'superadmin', 'SUPER_ADMIN']));
       const snap = await getDocs(q);
-      for (const d of snap.docs) {
-        const u = d.data();
+      snap.docs.forEach((d) => candidates.push(d.data()));
+
+      if (candidates.length === 0) {
+        const directSnap = await getDoc(doc(db, 'users', 'superadmin'));
+        if (directSnap.exists()) {
+          candidates.push(directSnap.data());
+        }
+      }
+
+      for (const u of candidates) {
         const email = u.email || u.authEmail;
         const pwd = u.password || u.passwort;
         if (email && pwd) {

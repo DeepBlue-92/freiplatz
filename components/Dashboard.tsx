@@ -2438,6 +2438,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
 
     setSelectedSlot({ date, court, editingId: activeBooking?.id });
+    setIsModalOpen(true);
     setSelectedCourtInModal(court);
     setSelectedCourtsForLock(courtsToLock);
     setEditingLockIds(matchedLockIds);
@@ -2960,7 +2961,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 return (
                   <div
                     key={time}
-                    onClick={isEvent ? undefined : () =>
+                    onClick={() =>
                       handleSlotClick(selectedDate, time, court, booking)
                     }
                     title={
@@ -2979,7 +2980,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                       borderBottomColor: dynamicProps.borderColor,
                       borderLeftColor: dynamicProps.borderLeftColor,
                     } : {}}
-                    className={`px-2 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl border-2 transition-all flex flex-col justify-center h-[38.7px] sm:h-[42.3px] shadow-sm relative overflow-hidden group ${isEvent ? "cursor-default" : "cursor-pointer"} ${
+                    className={`px-2 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl border-2 transition-all flex flex-col justify-center h-[38.7px] sm:h-[42.3px] shadow-sm relative overflow-hidden group cursor-pointer ${
                       booking
                         ? booking.isLocked
                           ? booking.isEvent
@@ -3296,7 +3297,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               title={!currentUser && !booking.isLocked ? "Belegt • Klick für Anmeldung" : undefined}
               onMouseEnter={() => setHoveredTime(times[startIdx])}
               onMouseLeave={() => setHoveredTime(null)}
-              onClick={isEvent ? undefined : () => handleSlotClick(date, times[startIdx], court, booking)}
+              onClick={() => handleSlotClick(date, times[startIdx], court, booking)}
             >
               {booking.isLocked && !booking.isEvent ? (
                 // Locked Generic
@@ -3421,7 +3422,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="w-full flex-1 flex flex-col lg:animate-in lg:fade-in lg:duration-500 pb-0 lg:pb-3 md:pb-3 select-none space-y-0 lg:space-y-4 min-h-0 lg:min-h-[calc(100vh-160px)] h-full touch-pan-y"
+        className="w-full flex-1 flex flex-col lg:animate-in lg:fade-in lg:duration-500 pb-0 lg:pb-3 select-none space-y-0 lg:space-y-4 min-h-0 lg:min-h-[calc(100vh-160px)] h-full touch-pan-y"
       >
         <AnimatePresence mode="wait">
           {viewType === "day" ? (
@@ -3439,7 +3440,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               initial={isMobile ? { opacity: 0, x: swipeDirection * 45 } : false}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="flex-1 flex flex-col rounded-2xl border-none bg-slate-50 shadow-md w-full mb-4 lg:mb-0 lg:min-h-0 lg:max-h-none overflow-hidden flex-grow"
+              className="flex-1 flex flex-col rounded-2xl border-none bg-slate-50 shadow-md w-full mb-0 lg:min-h-0 lg:max-h-none overflow-hidden flex-grow"
             >
               <table className="w-full h-full border-collapse table-fixed flex-1 bg-slate-50" style={{ height: "100%" }}>
                 <thead className="sticky top-0 bg-slate-50 z-40 shadow-sm">
@@ -3510,7 +3511,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                     key={court}
                                     rowSpan={rSpan}
                                     colSpan={cSpan}
-                                    onClick={isEvent ? undefined : () =>
+                                    onClick={() =>
                                       handleSlotClick(
                                         selectedDate,
                                         startTimes[region.startTimeIdx],
@@ -3551,10 +3552,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                                         </div>
                                       </div>
                                     ) : (
-                                      <div className="flex items-start justify-start w-full h-full min-h-[28px] pt-2 pl-2 pr-1.5 select-none pointer-events-none">
-                                        <div className="flex items-center gap-1 w-full text-slate-700 leading-tight">
-                                          <i className="fa-solid fa-lock text-slate-500 text-[9px] shrink-0"></i>
-                                          <span className="text-[10px] sm:text-[11px] font-black leading-tight truncate text-slate-800 text-left">
+                                      <div className="flex items-start justify-start w-full h-full min-h-[28px] pt-1.5 px-1.5 select-none pointer-events-none">
+                                        <div className="inline-flex items-center gap-1.5 max-w-full bg-white/95 backdrop-blur-[2px] border border-slate-300/90 rounded-md px-2 py-1 shadow-xs text-slate-800 leading-tight">
+                                          <i className="fa-solid fa-lock text-slate-600 text-[9px] shrink-0"></i>
+                                          <span className="text-[10px] sm:text-[11px] font-black leading-tight truncate text-slate-900 text-left">
                                             {formatEventTitle(translateLockReason(region.reason) || "Sperre")}
                                           </span>
                                         </div>

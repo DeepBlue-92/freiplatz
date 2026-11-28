@@ -9,7 +9,7 @@ import { TournamentPollModal } from "./TournamentPollModal";
 interface TournamentsProps {
   tournaments: Tournament[];
   users: Record<string, User>;
-  currentUser: User;
+  currentUser?: User | null;
   onToggleRegistration: (
     tournamentId: string,
     playerName?: string,
@@ -26,13 +26,14 @@ interface TournamentsProps {
 const Tournaments: React.FC<TournamentsProps> = ({
   tournaments,
   users,
-  currentUser,
+  currentUser: propsCurrentUser,
   onToggleRegistration,
   onAddTournament,
   onDeleteTournament,
   onUpdateTournament,
   highlightEventId,
 }) => {
+  const currentUser = propsCurrentUser || { id: "guest", name: "Gast", role: Role.MITGLIED };
   const { t, i18n } = useTranslation();
   const [isSliderOpen, setIsSliderOpen] = useState(false);
   const [isAnimatingIn, setIsAnimatingIn] = useState(false);
@@ -1044,7 +1045,7 @@ const Tournaments: React.FC<TournamentsProps> = ({
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-4 py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
+    <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
       {/* Slider Drawer via Portal */}
       {isSliderOpen &&
         createPortal(

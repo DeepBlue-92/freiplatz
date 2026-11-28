@@ -3992,7 +3992,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   }, [sortedAndFilteredUsers, userPage]);
 
   return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-4 py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
+    <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
       <div className="transition-all duration-300 bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-slate-200/80">
         {/* Upper Dashboard header area */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-0 md:gap-4 mb-3 pb-3 md:mb-6 md:pb-6 border-b border-slate-100">
@@ -6383,7 +6383,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                               <div className="flex items-center justify-between gap-2">
                                 <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
                                   <i className="fa-solid fa-palette text-slate-400 text-[10px]"></i>
-                                  {t("admin.closures.colorOptional", "Farbe (Hexcode, optional)")}
+                                  {t("admin.closures.colorOptional", "Farbe")}
                                 </label>
                                 <button
                                   type="button"

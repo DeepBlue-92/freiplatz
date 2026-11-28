@@ -8,11 +8,9 @@ interface ImpressumProps {
 
 const Impressum: React.FC<ImpressumProps> = ({ onBack, impressumText }) => {
   return (
-    <div className="flex flex-col h-full lg:relative lg:inset-auto lg:z-auto lg:bg-transparent lg:max-w-[1600px] lg:mx-auto lg:w-full lg:px-3 sm:lg:px-4 lg:py-4 lg:animate-in lg:fade-in lg:slide-in-from-bottom-4 lg:duration-500">
-      
-
-      <div className="flex-1 overflow-y-auto lg:overflow-visible lg:flex-none">
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col h-full lg:max-h-[85dvh]">
+    <div className="flex flex-col w-full lg:max-w-[1600px] lg:mx-auto lg:px-4 lg:py-4 lg:animate-in lg:fade-in lg:slide-in-from-bottom-4 lg:duration-500">
+      <div className="w-full">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col lg:max-h-[85dvh]">
           {/* Desktop-only Header */}
           <div className="hidden lg:block bg-[var(--color-primary)] p-8 md:p-12 text-white relative shrink-0">
             {onBack && (
@@ -35,7 +33,7 @@ const Impressum: React.FC<ImpressumProps> = ({ onBack, impressumText }) => {
           </div>
 
           {/* Rich content area */}
-          <div className="p-6 md:p-8 lg:p-10 flex-1 overflow-y-auto relative">
+          <div className="p-5 sm:p-6 md:p-8 lg:p-10 lg:flex-1 lg:overflow-y-auto relative">
             <div className="prose max-w-none text-slate-700 font-medium">
               <RichTextRenderer
                 text={

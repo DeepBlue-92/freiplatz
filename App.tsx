@@ -44,7 +44,7 @@ import { useSystemConfig } from "./contexts/SystemConfigContext";
 import { UserAvatar } from "./components/UserAvatar";
 import ErrorBoundary from "./components/ErrorBoundary";
 import TokenPasswordSetupModal from "./components/TokenPasswordSetupModal";
-import { PwaInstallBanner, triggerPwaInstall, isStandaloneApp } from "./components/PwaInstallBanner";
+import { PwaInstallBanner, triggerPwaInstall, useShouldHidePwaInstall, isEmbeddedIframe, getDirectInstallUrl } from "./components/PwaInstallBanner";
 import { LeagueDashboard } from "./components/LeagueDashboard";
 import { SpielpartnerView } from "./components/SpielpartnerView";
 import { ChampionshipHub } from "./features/championship/ChampionshipHub";
@@ -102,6 +102,7 @@ const generateTestData = (): Booking[] => {
 const App: React.FC = () => {
   const { t, i18n } = useTranslation();
   const { isInitialized, isLoading: isSystemConfigLoading, refreshSystemConfig } = useSystemConfig();
+  const shouldHidePwaInstall = useShouldHidePwaInstall();
 
   // Route & setup handling:
   const isSetupRoute = useMemo(() => {
@@ -488,9 +489,27 @@ const App: React.FC = () => {
   });
   const [rankings, setRankings] = useState<RankingState | null>(null);
 
+  const clubDefaultLanguage: "de" | "en" =
+    (settings?.i18n?.defaultLanguage as "de" | "en") || "de";
+
+  const allowedClubLanguages = useMemo<("de" | "en")[]>(() => {
+    const raw = (settings?.i18n?.supportedLanguages || [clubDefaultLanguage]) as ("de" | "en")[];
+    const deduped = Array.from(
+      new Set(raw.filter((l): l is "de" | "en" => l === "de" || l === "en")),
+    );
+    return deduped.length > 0 ? deduped : [clubDefaultLanguage];
+  }, [settings?.i18n?.supportedLanguages, clubDefaultLanguage]);
+
+  const hasMultipleLanguages = allowedClubLanguages.length > 1;
+
   useEffect(() => {
-    const supported = (settings?.i18n?.supportedLanguages || ["de"]) as ("de" | "en")[];
-    const clubDefault = (settings?.i18n?.defaultLanguage || "de") as "de" | "en";
+    const isSuperAdminDashboardOnly = Boolean(
+      currentUser && (currentUser.role === Role.SUPER_ADMIN || isSuperAdmin(currentUser)),
+    );
+    if (isSuperAdminDashboardOnly) return;
+
+    const supported = allowedClubLanguages;
+    const clubDefault = clubDefaultLanguage;
     
     // Priority order:
     // 1. Logged-in user preference
@@ -508,15 +527,21 @@ const App: React.FC = () => {
 
     let targetLang = (currentUser?.language as "de" | "en") || storedGuestLang || browserLang || clubDefault;
     if (!supported.includes(targetLang)) {
-      targetLang = clubDefault;
+      targetLang = supported.includes(clubDefault) ? clubDefault : supported[0];
     }
     if (i18n.language !== targetLang) {
       i18n.changeLanguage(targetLang);
       localStorage.setItem("app_language", targetLang);
     }
-  }, [currentUser?.language, settings?.i18n, i18n]);
+  }, [currentUser, allowedClubLanguages, clubDefaultLanguage, i18n]);
 
   const handleLanguageChange = (newLang: "de" | "en") => {
+    const isSuperAdminDashboardOnly = Boolean(
+      currentUser && (currentUser.role === Role.SUPER_ADMIN || isSuperAdmin(currentUser)),
+    );
+    if (!isSuperAdminDashboardOnly && !allowedClubLanguages.includes(newLang)) {
+      return;
+    }
     i18n.changeLanguage(newLang);
     localStorage.setItem("app_language", newLang);
     if (currentUser) {
@@ -1724,6 +1749,9 @@ const App: React.FC = () => {
         unsubs.push(listenToUsers(currentVereinsId, setUsers));
       } else if (isEmbeddedMode || (!currentUser && settings?.unauthenticatedViewMode === "anonymous_reservation")) {
         unsubs.push(listenToBookings(currentVereinsId, setBookings));
+        unsubs.push(listenToRankings(currentVereinsId, (r) => setRankings(r)));
+      } else if (!currentUser && landingPageConfig?.is_enabled) {
+        unsubs.push(listenToRankings(currentVereinsId, (r) => setRankings(r)));
       }
 
       unsubs.push(
@@ -1783,7 +1811,7 @@ const App: React.FC = () => {
       clearTimeout(safetyTimeout);
       unsubs.forEach((u) => u());
     };
-  }, [currentUser, currentVereinsId, isPublicWochenplanRoute, isEmbeddedMode, isAuthReady, isSettingsLoaded, settings?.publicCalendar?.showNames, settings?.unauthenticatedViewMode]);
+  }, [currentUser, currentVereinsId, isPublicWochenplanRoute, isEmbeddedMode, isAuthReady, isSettingsLoaded, settings?.publicCalendar?.showNames, settings?.unauthenticatedViewMode, landingPageConfig?.is_enabled]);
 
   // Synchronize favicon and title when switching between SuperAdmin dashboard and proxy mode / normal view
   useEffect(() => {
@@ -1891,9 +1919,19 @@ const App: React.FC = () => {
     }
   }, [bookings, currentUser, currentVereinsId, settings, isAuthReady]);
 
-  // Prevent body/html scrolling on the login page (mobile and desktop)
+  const isFullScreenLoginPage = Boolean(
+    !isLoading &&
+    !isSystemConfigLoading &&
+    !isEmbeddedMode &&
+    !effectiveCurrentUser &&
+    !isPublicWochenplanRoute &&
+    settings?.unauthenticatedViewMode !== "anonymous_reservation" &&
+    !landingPageConfig?.is_enabled
+  );
+
+  // Prevent body/html scrolling ONLY on the dedicated full-screen login page
   useEffect(() => {
-    if (!currentUser) {
+    if (isFullScreenLoginPage) {
       document.documentElement.style.overflow = "hidden";
       document.body.style.overflow = "hidden";
       document.body.style.position = "fixed";
@@ -1914,7 +1952,7 @@ const App: React.FC = () => {
       document.body.style.width = "";
       document.body.style.height = "";
     };
-  }, [currentUser]);
+  }, [isFullScreenLoginPage]);
 
   const performLogin = async (userParam: string, passParam: string): Promise<User> => {
     const u = await loginWithUsername(
@@ -3945,13 +3983,13 @@ const App: React.FC = () => {
         userClubs={uniqueUserClubs}
         currentVereinsId={currentVereinsId}
         onSwitchClub={handleSwitchClub}
-        supportedLanguages={settings.i18n?.supportedLanguages || ["de"]}
+        supportedLanguages={allowedClubLanguages}
         currentLanguage={(i18n.language as "de" | "en") || "de"}
         onLanguageChange={handleLanguageChange}
       >
-        <div className="w-full flex-grow flex flex-col min-h-0">
+        <div className={`w-full flex-grow flex flex-col min-h-0 ${!(isPublicWochenplanRoute && !currentUser) ? "px-3 sm:px-4 pt-3 pb-3 lg:p-0" : ""}`}>
           {superAdminContext && !proxyUser && (
-            <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pt-3">
+            <div className="max-w-[1600px] w-full mx-auto pb-3 lg:px-4 lg:pt-3 lg:pb-0">
               <div className="bg-rose-50 border-2 border-rose-200 text-rose-900 px-5 py-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm animate-in slide-in-from-top-3 duration-300 select-none">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-rose-600 rounded-xl flex items-center justify-center text-white shadow-md shrink-0">
@@ -4008,7 +4046,7 @@ const App: React.FC = () => {
           </div>
           )}
           {proxyUser && (
-            <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pt-3">
+            <div className="max-w-[1600px] w-full mx-auto pb-3 lg:px-4 lg:pt-3 lg:pb-0">
               <div className="bg-amber-50 border-2 border-amber-200 text-amber-900 px-5 py-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm animate-in slide-in-from-top-3 duration-300 select-none">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center text-white shadow-md shrink-0">
@@ -4050,7 +4088,7 @@ const App: React.FC = () => {
 
           
           {window.innerWidth < 1024 && view !== "reservation" && !isMoreMenuOpen && mobileHeaderTitle && (
-            <div className="lg:hidden bg-[var(--color-primary)] px-3 sm:px-4 h-10 sm:h-12 flex items-center justify-between text-white shadow-md relative shrink-0 select-none mb-1 rounded-xl font-sans z-50">
+            <div className="lg:hidden bg-[var(--color-primary)] px-3 sm:px-4 h-10 sm:h-12 flex items-center justify-between text-white shadow-md relative shrink-0 select-none mb-3 rounded-xl font-sans z-50">
               <h3 className="text-white font-black tracking-widest uppercase text-[11px] sm:text-xs flex items-center gap-2">
                 {MobileHeaderIconComp && (
                   <MobileHeaderIconComp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-white" strokeWidth={1.8} />
@@ -4073,7 +4111,7 @@ const App: React.FC = () => {
 
           {/* Fixed Mobile Reservation Navigation Controller - Shell remains mounted to prevent flicker */}
           {window.innerWidth < 1024 && view === "reservation" && !isMoreMenuOpen && (
-            <div className="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-1.5 shadow-sm flex flex-col gap-1.5 sticky top-[10px] z-[1000] lg:hidden mb-1.5 shrink-0">
+            <div className="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-1.5 shadow-sm flex flex-col gap-1.5 sticky top-[10px] z-[1000] lg:hidden mb-3 shrink-0">
               {showMobileCalendar ? (
                 <div className="flex items-center justify-center h-7 px-1 w-full gap-1.5">
                   <span className="text-[13px] font-black text-[var(--color-primary)] uppercase tracking-wide text-center truncate select-none leading-none pt-0.5 whitespace-nowrap">
@@ -4169,7 +4207,7 @@ const App: React.FC = () => {
               className="w-full flex-grow flex flex-col min-h-0"
             >
               {showMobileCalendar && window.innerWidth < 1024 ? (
-                <div className="w-full lg:animate-in lg:fade-in lg:duration-500 pb-0 md:pb-3 select-none space-y-4">
+                <div className="w-full lg:animate-in lg:fade-in lg:duration-500 pb-0 select-none space-y-4">
                   {/* Content area */}
                   <div
                     onTouchStart={handleCalendarTouchStart}
@@ -4714,9 +4752,9 @@ const App: React.FC = () => {
                   impressumText={settings.impressum}
                 />
               ) : isMoreMenuOpen && window.innerWidth < 1024 ? (
-                <div className="w-full lg:animate-in lg:fade-in lg:duration-500 pb-28 select-none p-0">
+                <div className="w-full lg:animate-in lg:fade-in lg:duration-500 pb-20 select-none">
                   {/* Content area */}
-                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm w-full flex flex-col overflow-hidden select-none p-3.5 mb-24">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm w-full flex flex-col overflow-hidden select-none p-3.5">
                     <div className="grid grid-cols-2 gap-2">
                       {landingPageConfig?.is_enabled && (
                         <button
@@ -4918,20 +4956,35 @@ const App: React.FC = () => {
                         </span>
                       </button>
 
-                      {!isStandaloneApp() && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsMoreMenuOpen(false);
-                            triggerPwaInstall();
-                          }}
-                          className="flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700 font-bold text-center transition-all active:scale-[0.97] duration-150 h-16 w-full cursor-pointer"
-                        >
-                          <Download className="w-5 h-5 text-[var(--color-primary)] shrink-0" strokeWidth={1.8} />
-                          <span className="text-[10px] font-black uppercase tracking-wider truncate w-full px-1">
-                            App installieren
-                          </span>
-                        </button>
+                      {!shouldHidePwaInstall && (
+                        isEmbeddedIframe() ? (
+                          <a
+                            href={getDirectInstallUrl()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => setIsMoreMenuOpen(false)}
+                            className="flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700 font-bold text-center transition-all active:scale-[0.97] duration-150 h-16 w-full cursor-pointer"
+                          >
+                            <Download className="w-5 h-5 text-[var(--color-primary)] shrink-0" strokeWidth={1.8} />
+                            <span className="text-[10px] font-black uppercase tracking-wider truncate w-full px-1">
+                              App installieren
+                            </span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMoreMenuOpen(false);
+                              triggerPwaInstall();
+                            }}
+                            className="flex flex-col items-center justify-center gap-1 p-1 rounded-xl border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 text-slate-700 font-bold text-center transition-all active:scale-[0.97] duration-150 h-16 w-full cursor-pointer"
+                          >
+                            <Download className="w-5 h-5 text-[var(--color-primary)] shrink-0" strokeWidth={1.8} />
+                            <span className="text-[10px] font-black uppercase tracking-wider truncate w-full px-1">
+                              App installieren
+                            </span>
+                          </button>
+                        )
                       )}
 
                       {isAdmin && (
@@ -5387,38 +5440,40 @@ const App: React.FC = () => {
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-6 sm:p-8 animate-in zoom-in-95 duration-200 relative select-text">
             {/* Language Switcher in Login Modal */}
-            <div className="absolute left-4 top-4 flex items-center bg-slate-100 border border-slate-200 rounded-full p-0.5 text-slate-700 select-none">
-              <button
-                type="button"
-                onClick={() => handleLanguageChange("de")}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-all cursor-pointer flex items-center gap-1.5 ${
-                  (i18n.language || "de").startsWith("de")
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-                title="Deutsch"
-              >
-                <span className="w-3.5 h-3.5 rounded-full overflow-hidden shrink-0 inline-block shadow-3xs">
-                  <GermanFlag />
-                </span>
-                <span>DE</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLanguageChange("en")}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-all cursor-pointer flex items-center gap-1.5 ${
-                  (i18n.language || "de").startsWith("en")
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-                title="English"
-              >
-                <span className="w-3.5 h-3.5 rounded-full overflow-hidden shrink-0 inline-block shadow-3xs">
-                  <UKFlag />
-                </span>
-                <span>EN</span>
-              </button>
-            </div>
+            {hasMultipleLanguages && (
+              <div className="absolute left-4 top-4 flex items-center bg-slate-100 border border-slate-200 rounded-full p-0.5 text-slate-700 select-none">
+                <button
+                  type="button"
+                  onClick={() => handleLanguageChange("de")}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-all cursor-pointer flex items-center gap-1.5 ${
+                    (i18n.language || "de").startsWith("de")
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                  title="Deutsch"
+                >
+                  <span className="w-3.5 h-3.5 rounded-full overflow-hidden shrink-0 inline-block shadow-3xs">
+                    <GermanFlag />
+                  </span>
+                  <span>DE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLanguageChange("en")}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-all cursor-pointer flex items-center gap-1.5 ${
+                    (i18n.language || "de").startsWith("en")
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                  title="English"
+                >
+                  <span className="w-3.5 h-3.5 rounded-full overflow-hidden shrink-0 inline-block shadow-3xs">
+                    <UKFlag />
+                  </span>
+                  <span>EN</span>
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
@@ -5551,6 +5606,8 @@ const App: React.FC = () => {
         <PwaInstallBanner
           clubName={settings.clubName || "SV Neuhausen Tennis"}
           primaryColor={settings.primaryColor || "#16422E"}
+          hasMobileBottomNav={!isPublicWochenplanRoute}
+          language={((i18n.language || "de").startsWith("en") ? "en" : "de")}
           logoUrl={
             settings.customHeaderLogoUrl ||
             settings.headerLogoUrl ||

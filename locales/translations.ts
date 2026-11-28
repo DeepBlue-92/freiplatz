@@ -540,7 +540,7 @@ export const TRANSLATIONS: TranslationDictionary = {
       affectedCourts: { de: "Betroffene Plätze", en: "Affected Courts" },
       saveClosure: { de: "Sperre speichern", en: "Save Closure" },
       saveEvent: { de: "Serientermin speichern", en: "Save Event" },
-      colorOptional: { de: "Farbe (optional)", en: "Color (optional)" },
+      colorOptional: { de: "Farbe", en: "Color" },
       colorDefault: { de: "Standard", en: "Default" },
       colorDefaultPlaceholder: { de: "Standard ({{color}})", en: "Default ({{color}})" },
       noCourts: { de: "Keine Plätze", en: "No courts" },

@@ -5,7 +5,7 @@ import crypto from "crypto";
 import { GoogleGenAI } from "@google/genai";
 import { createServer as createViteServer } from "vite";
 import { doc, getDoc, updateDoc, collection, getDocs, query, where, setDoc, deleteDoc } from "firebase/firestore";
-import { db, ensureServerAuthenticated } from "./lib/firebase";
+import { db, ensureServerAuthenticated, activeFirebaseConfig } from "./lib/firebase";
 import {
   sendNotificationMail,
   getAllTemplates,
@@ -1333,6 +1333,129 @@ ${cachedTutorial}
       return res.json({ success: true });
     } catch (err: any) {
       console.error("Error deleting user via backend:", err);
+      return res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  // 18. PUBLIC WEEKS: Synchronize anonymized weekly schedules via server-authenticated superadmin session
+  app.post("/api/public-weeks/sync", async (req: express.Request, res: express.Response) => {
+    try {
+      const authHeader = req.headers.authorization || "";
+      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!idToken) {
+        return res.status(401).json({ success: false, error: "UNAUTHORIZED" });
+      }
+
+      // Verify Firebase ID token via Identity Toolkit REST API (with JWT + user record fallback if API key has HTTP referrer restriction)
+      let verifiedUid: string | null = null;
+      const apiKey = (activeFirebaseConfig as any)?.apiKey;
+      const projectId = (activeFirebaseConfig as any)?.projectId;
+      if (apiKey && apiKey !== "missing-api-key") {
+        try {
+          const lookupHeaders: Record<string, string> = { "Content-Type": "application/json" };
+          const originHeader = req.headers.origin || req.headers.referer;
+          if (typeof originHeader === "string" && originHeader) {
+            lookupHeaders["Referer"] = originHeader;
+          }
+          const lookupRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: lookupHeaders,
+              body: JSON.stringify({ idToken }),
+            }
+          );
+          if (lookupRes.ok) {
+            const lookupJson: any = await lookupRes.json();
+            verifiedUid = lookupJson?.users?.[0]?.localId || null;
+          } else {
+            const errBody: any = await lookupRes.json().catch(() => ({}));
+            const errMsg = String(errBody?.error?.message || "");
+            if (errMsg.includes("INVALID_ID_TOKEN") || errMsg.includes("TOKEN_EXPIRED") || errMsg.includes("USER_DISABLED")) {
+              return res.status(401).json({ success: false, error: errMsg });
+            }
+          }
+        } catch {
+          // Fall through to JWT claim + user record verification below
+        }
+      }
+
+      if (!verifiedUid) {
+        const parts = idToken.split(".");
+        if (parts.length !== 3) {
+          return res.status(401).json({ success: false, error: "INVALID_TOKEN_FORMAT" });
+        }
+        try {
+          const payloadJson = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+          const uid = String(payloadJson.user_id || payloadJson.sub || "");
+          const exp = Number(payloadJson.exp || 0);
+          const aud = String(payloadJson.aud || "");
+          if (!uid || (projectId && aud !== projectId) || exp * 1000 <= Date.now()) {
+            return res.status(401).json({ success: false, error: "TOKEN_EXPIRED_OR_INVALID" });
+          }
+          const uSnap = await getDoc(doc(db, "users", uid));
+          if (!uSnap.exists() || uSnap.data()?.isSuspended) {
+            return res.status(403).json({ success: false, error: "USER_NOT_AUTHORIZED" });
+          }
+          verifiedUid = uid;
+        } catch {
+          return res.status(401).json({ success: false, error: "INVALID_TOKEN_PAYLOAD" });
+        }
+      }
+
+      const { vereinsId, weeks } = req.body || {};
+      if (!Array.isArray(weeks) || weeks.length === 0) {
+        return res.status(400).json({ success: false, error: "MISSING_WEEKS" });
+      }
+
+      const isAuthed = await ensureServerAuthenticated();
+      if (!isAuthed) {
+        return res.status(503).json({ success: false, error: "SERVER_AUTH_UNAVAILABLE" });
+      }
+
+      const normalizedClub = getNormalizedVereinsId(vereinsId);
+      const updatedWeekIds: string[] = [];
+
+      for (const rawWeek of weeks.slice(0, 52)) {
+        const weekId = String(rawWeek?.week || "").trim();
+        if (!/^\d{4}-W\d{2}$/.test(weekId)) continue;
+
+        const rawSlots = Array.isArray(rawWeek?.slots) ? rawWeek.slots.slice(0, 2000) : [];
+        const sanitizedSlots = rawSlots
+          .filter((s: any) => s && typeof s.court === "string" && typeof s.date === "string")
+          .map((s: any) => {
+            const type: "booked" | "blocked" = s.type === "blocked" ? "blocked" : "booked";
+            const slot: any = {
+              court: String(s.court).trim().slice(0, 128),
+              date: String(s.date).trim().slice(0, 32),
+              start: String(s.start || "08:00").trim().slice(0, 16),
+              end: String(s.end || "09:00").trim().slice(0, 16),
+              type,
+            };
+            if (type === "blocked" && typeof s.label === "string" && s.label.trim()) {
+              slot.label = s.label.trim().slice(0, 200);
+            }
+            return slot;
+          });
+
+        const weekDoc = {
+          week: weekId,
+          slots: sanitizedSlots,
+          updatedAt: new Date().toISOString(),
+          vereinsId: normalizedClub,
+        };
+
+        await setDoc(doc(db, "public_weeks", weekId), weekDoc);
+        updatedWeekIds.push(weekId);
+
+        if (normalizedClub && normalizedClub !== "default" && normalizedClub !== "sv-neuhausen") {
+          await setDoc(doc(db, "public_weeks", `${normalizedClub}_${weekId}`), weekDoc);
+        }
+      }
+
+      return res.json({ success: true, updatedWeekIds });
+    } catch (err: any) {
+      console.error("Error syncing public weeks via backend:", err);
       return res.status(500).json({ success: false, error: err?.message || String(err) });
     }
   });

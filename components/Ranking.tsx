@@ -86,7 +86,6 @@ const RankingView: React.FC<RankingProps> = ({
   const categories = data.categories || [];
   const defaultCategory = categories.length > 0 ? categories[0].id : "";
   const [activeCategory, setActiveCategory] = useState<string>(defaultCategory);
-  const [searchTerm, setSearchTerm] = useState<string>("");
 
   const [selectedContactUser, setSelectedContactUser] = useState<User | Person | null>(null);
   const [selectedContactRank, setSelectedContactRank] = useState<number | undefined>(undefined);
@@ -163,16 +162,7 @@ const RankingView: React.FC<RankingProps> = ({
     return currentCategory.entries || [];
   }, [currentCategory]);
 
-  const filteredEntries = useMemo(() => {
-    if (!rawEntries) return [];
-    if (!searchTerm.trim()) return rawEntries;
-    const q = searchTerm.toLowerCase().trim();
-    return rawEntries.filter((entry) => {
-      const dispName = getUserDisplayName(entry.userName, users).toLowerCase();
-      const rawN = (entry.userName || "").toLowerCase();
-      return dispName.includes(q) || rawN.includes(q);
-    });
-  }, [rawEntries, searchTerm, users]);
+  const filteredEntries = rawEntries;
 
   // Pyramid data structure (based on all raw entries)
   const pyramidData = useMemo(() => {
@@ -281,7 +271,7 @@ const RankingView: React.FC<RankingProps> = ({
         gender: "m",
         showContactInfo: false,
         role: Role.MITGLIED,
-        vereinsId: settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen",
+        vereinsId: settings?.vereinsId || settings?.id || currentUser?.vereinsId || "sv-neuhausen",
       });
       setSelectedContactRank(rank);
     }
@@ -300,7 +290,7 @@ const RankingView: React.FC<RankingProps> = ({
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-4 py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0 overflow-hidden">
+    <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0 overflow-hidden">
       
       {/* 1. TOP HEADER & CATEGORY TABS (LIGHT MODE) */}
       <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
@@ -321,31 +311,7 @@ const RankingView: React.FC<RankingProps> = ({
             </div>
           </div>
 
-          {/* Search Bar (No player layout toggle button) */}
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                <i className="fa-solid fa-magnifying-glass text-xs"></i>
-              </div>
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Spieler suchen..."
-                className="pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/20 focus:border-[var(--color-primary)] w-44 sm:w-56 transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm("")}
-                  className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                  title="Suche zurücksetzen"
-                >
-                  <i className="fa-solid fa-circle-xmark text-xs"></i>
-                </button>
-              )}
-            </div>
-          </div>
+
         </div>
 
         {/* Category Tabs */}
@@ -445,16 +411,10 @@ const RankingView: React.FC<RankingProps> = ({
                           const isCurrent = isEntryCurrentUser(entry);
                           const displayName = getUserDisplayName(entry.userName, users);
 
-                          const isSearchHit =
-                            searchTerm.trim() &&
-                            displayName.toLowerCase().includes(searchTerm.toLowerCase().trim());
-
                           return (
                             <div
                               key={entry.id}
-                              className={`w-[125px] md:w-[180px] relative group flex flex-col items-center transition-all duration-300 shrink-0 ${
-                                searchTerm.trim() && !isSearchHit ? "opacity-35 scale-95" : ""
-                              }`}
+                              className="w-[125px] md:w-[180px] relative group flex flex-col items-center transition-all duration-300 shrink-0"
                             >
                               {/* Rank Badge */}
                               <div
@@ -666,7 +626,7 @@ const RankingView: React.FC<RankingProps> = ({
 
                   {filteredEntries.length === 0 && (
                     <div className="text-center text-slate-400 text-xs font-bold py-10 w-full">
-                      {searchTerm ? `Keine Spieler für "${searchTerm}" gefunden.` : "In dieser Kategorie befinden sich aktuell keine Spieler."}
+                      In dieser Kategorie befinden sich aktuell keine Spieler.
                     </div>
                   )}
                 </div>

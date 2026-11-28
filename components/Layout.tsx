@@ -277,8 +277,14 @@ const Layout: React.FC<LayoutProps> = ({
     headerFontFamily ||
     activeClubObj?.headerFontFamily ||
     (String(currentVereinsId || "").toLowerCase().includes("neuhausen") ? "sans" : "serif");
+  const allowedLanguages = useMemo(() => {
+    const list = Array.isArray(supportedLanguages) ? supportedLanguages : ["de"];
+    return Array.from(new Set(list.filter((l): l is "de" | "en" => l === "de" || l === "en")));
+  }, [supportedLanguages]);
+  const hasMultipleLanguages = allowedLanguages.length > 1;
+
   const renderLanguagePill = () => {
-    if (!onLanguageChange) return null;
+    if (!onLanguageChange || !hasMultipleLanguages) return null;
     return (
       <div className="flex items-center bg-white/10 hover:bg-white/15 border border-white/20 rounded-full p-0.5 shadow-xs backdrop-blur-sm transition-colors text-white select-none shrink-0">
         <button
@@ -568,7 +574,7 @@ const Layout: React.FC<LayoutProps> = ({
                         )}
 
                         {/* Language Switcher (Single Active Language, 1-Click Toggle directly next to name) */}
-                        {onLanguageChange && (
+                        {onLanguageChange && hasMultipleLanguages && (
                           <>
                             <div className="w-[1px] h-3.5 bg-white/20 mx-0.5 shrink-0" />
                             <motion.button
@@ -606,7 +612,7 @@ const Layout: React.FC<LayoutProps> = ({
                             {headerDisplayName}
                           </span>
                         </div>
-                        {onLanguageChange && (
+                        {onLanguageChange && hasMultipleLanguages && (
                           <button
                             type="button"
                             onClick={() => onLanguageChange((currentLanguage || "de") === "de" ? "en" : "de")}
@@ -658,7 +664,7 @@ const Layout: React.FC<LayoutProps> = ({
               ) : (
                 <div className="flex items-center gap-2">
                   {/* Language Switcher for Guest / Unauthenticated */}
-                  {onLanguageChange && (
+                  {onLanguageChange && hasMultipleLanguages && (
                     <button
                       type="button"
                       onClick={() => onLanguageChange((currentLanguage || "de") === "de" ? "en" : "de")}
@@ -770,7 +776,7 @@ const Layout: React.FC<LayoutProps> = ({
         </header>
       )}
 
-      <main className="flex-grow flex flex-col w-full pb-[calc(64px+env(safe-area-inset-bottom,0px))] md:pb-0">
+      <main className="flex-grow flex flex-col w-full pb-[calc(64px+env(safe-area-inset-bottom,0px))] lg:pb-0">
         <div className="w-full mx-auto flex-grow flex flex-col min-h-0">{children}</div>
       </main>
 

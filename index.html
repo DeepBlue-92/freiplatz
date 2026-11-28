@@ -386,6 +386,26 @@
     <div id="root"></div>
 <script type="module" src="/index.tsx"></script>
 <script>
+  window.__deferredPwaPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    window.__deferredPwaPrompt = e;
+    window.dispatchEvent(new CustomEvent('pwa-prompt-available'));
+  });
+  window.addEventListener('appinstalled', function () {
+    window.__deferredPwaPrompt = null;
+    try { localStorage.setItem('pwa_installed_at', String(Date.now())); } catch (_) {}
+    window.dispatchEvent(new CustomEvent('pwa-install-state-changed'));
+  });
+  try {
+    var isStandaloneInit =
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true ||
+      document.referrer.indexOf('android-app://') !== -1;
+    if (isStandaloneInit) {
+      localStorage.setItem('pwa_installed_at', String(Date.now()));
+    }
+  } catch (_) {}
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js')

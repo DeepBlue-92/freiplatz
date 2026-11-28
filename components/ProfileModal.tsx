@@ -35,9 +35,21 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   isGlobalChatbotEnabled = true,
 }) => {
   const { t, i18n } = useTranslation();
+  const clubDefaultLanguage: "de" | "en" =
+    (settings?.i18n?.defaultLanguage as "de" | "en") || "de";
+  const allowedLanguages = Array.from(
+    new Set(
+      ((settings?.i18n?.supportedLanguages || [clubDefaultLanguage]) as ("de" | "en")[]).filter(
+        (l): l is "de" | "en" => l === "de" || l === "en",
+      ),
+    ),
+  );
+  if (allowedLanguages.length === 0) allowedLanguages.push(clubDefaultLanguage);
+  const hasMultipleLanguages = allowedLanguages.length > 1;
+
   const [username, setUsername] = useState(currentUser.name);
   const [language, setLanguage] = useState<"de" | "en">(
-    currentUser.language || settings?.i18n?.defaultLanguage || "de"
+    currentUser.language || clubDefaultLanguage
   );
   const [firstName, setFirstName] = useState(() => {
     if (currentUser.firstName) return currentUser.firstName;
@@ -244,6 +256,15 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         }
       }
 
+      const persistedLanguage: "de" | "en" = hasMultipleLanguages
+        ? language
+        : (currentUser.language || clubDefaultLanguage);
+      const effectiveActiveLanguage: "de" | "en" = allowedLanguages.includes(persistedLanguage)
+        ? persistedLanguage
+        : allowedLanguages.includes(clubDefaultLanguage)
+          ? clubDefaultLanguage
+          : allowedLanguages[0];
+
       const updatedUser: User = {
         ...currentUser,
         name: normalizedNewUsername,
@@ -253,7 +274,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         phone: phone.trim(),
         gender,
         birthDate: birthDate ? birthDate.trim() : null,
-        language,
+        ...(hasMultipleLanguages ? { language } : {}),
         showContactInfo,
         showAiAssistant,
         avatarUrl: avatarUrl || null,
@@ -266,8 +287,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       };
 
       await saveUser(effectiveVereinsId, updatedUser);
-      i18n.changeLanguage(language);
-      localStorage.setItem("app_language", language);
+      i18n.changeLanguage(effectiveActiveLanguage);
+      localStorage.setItem("app_language", effectiveActiveLanguage);
       onSuccess(updatedUser);
       setSuccessMessage(t("profile.saveSuccess", "Profil erfolgreich gespeichert!"));
       setTimeout(() => {
@@ -455,37 +476,39 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                         />
                       </div>
                     )}
-                    <div className="col-span-2">
-                      <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5">
-                        {t("profile.language", "Sprache")}
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setLanguage("de")}
-                          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl border-2 transition-all cursor-pointer font-sans text-xs font-semibold ${
-                            language === "de"
-                              ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-slate-900 shadow-xs"
-                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                          }`}
-                        >
-                          <span className="text-base leading-none">🇩🇪</span>
-                          <span>Deutsch (DE)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLanguage("en")}
-                          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl border-2 transition-all cursor-pointer font-sans text-xs font-semibold ${
-                            language === "en"
-                              ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-slate-900 shadow-xs"
-                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                          }`}
-                        >
-                          <span className="text-base leading-none">🇬🇧</span>
-                          <span>English (EN)</span>
-                        </button>
+                    {hasMultipleLanguages && (
+                      <div className="col-span-2">
+                        <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5">
+                          {t("profile.language", "Sprache")}
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setLanguage("de")}
+                            className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl border-2 transition-all cursor-pointer font-sans text-xs font-semibold ${
+                              language === "de"
+                                ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-slate-900 shadow-xs"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                            }`}
+                          >
+                            <span className="text-base leading-none">🇩🇪</span>
+                            <span>Deutsch (DE)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLanguage("en")}
+                            className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl border-2 transition-all cursor-pointer font-sans text-xs font-semibold ${
+                              language === "en"
+                                ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-slate-900 shadow-xs"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                            }`}
+                          >
+                            <span className="text-base leading-none">🇬🇧</span>
+                            <span>English (EN)</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                   {showAdminNotice && (
                     <div className="mt-2 text-[10px] text-slate-400 font-medium px-1 flex items-start gap-1.5">
@@ -620,15 +643,14 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                 </label>
               </div>
 
-              {/* Section 4: Persönliche Benachrichtigungen (Einklappbares Accordion) */}
-              <div className="pt-1">
-                <UserNotificationAccordion
-                  settings={notificationSettings}
-                  onChange={setNotificationSettings}
-                  clubId={(settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen").toLowerCase().trim()}
-                  primaryColor={primaryColor}
-                />
-              </div>
+              {/* Section 4: Persönliche Benachrichtigungen (Einklappbares Accordion, nur sichtbar wenn mind. eine Kategorie aktiv) */}
+              <UserNotificationAccordion
+                settings={notificationSettings}
+                onChange={setNotificationSettings}
+                clubId={(settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen").toLowerCase().trim()}
+                primaryColor={primaryColor}
+                clubSettings={settings}
+              />
             </div>
           </div>
 

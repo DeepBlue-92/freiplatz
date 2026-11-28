@@ -550,7 +550,7 @@
       "affectedCourts": "Betroffene Plätze",
       "saveClosure": "Sperre speichern",
       "saveEvent": "Serientermin speichern",
-      "colorOptional": "Farbe (optional)",
+      "colorOptional": "Farbe",
       "colorDefault": "Standard",
       "colorDefaultPlaceholder": "Standard ({{color}})",
       "noCourts": "Keine Plätze",

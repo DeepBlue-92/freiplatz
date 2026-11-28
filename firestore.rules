@@ -192,6 +192,15 @@ service cloud.firestore {
              (!('collectPhone' in data) || data.collectPhone is bool);
     }
 
+    function isValidPublicWeek(data) {
+      return data.keys().hasAll(['week', 'slots', 'updatedAt']) &&
+             data.keys().hasOnly(['week', 'slots', 'updatedAt', 'vereinsId']) &&
+             data.week is string && data.week.size() <= 32 &&
+             data.slots is list && data.slots.size() <= 2000 && (data.slots.size() == 0 || data.slots[0] is map) &&
+             data.updatedAt is string && data.updatedAt.size() <= 64 &&
+             (!('vereinsId' in data) || (data.vereinsId is string && data.vereinsId.size() <= 128));
+    }
+
     // -------------------------------------------------------------------------
     // Users Collection (Flat Hierarchy)
     // -------------------------------------------------------------------------
@@ -278,7 +287,8 @@ service cloud.firestore {
     // Anonymous public week schedules (no personal data)
     match /public_weeks/{weekId} {
       allow read: if true;
-      allow write: if isSignedIn() || isSuperAdmin();
+      allow create, update: if (isSignedIn() || isSuperAdmin()) && isValidId(weekId) && isValidPublicWeek(incoming());
+      allow delete: if isSuperAdmin();
     }
 
     // Root-level fallback for championships & templates

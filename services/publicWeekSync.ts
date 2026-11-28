@@ -1,5 +1,5 @@
 import { doc, setDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { Booking } from '../types';
 
 export interface PublicWeekSlot {
@@ -152,26 +152,71 @@ export async function syncPublicWeekDocuments(
 
     const updatedWeekIds: string[] = [];
     const normalizedClub = (vereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
+    const weekDocs: PublicWeekDoc[] = [];
 
     for (const [weekId, weekBookings] of weeksMap.entries()) {
       if (!weekId) continue;
       const slots = extractPublicWeekSlots(weekBookings);
-      const weekDoc: PublicWeekDoc = {
+      weekDocs.push({
         week: weekId,
         slots,
         updatedAt: new Date().toISOString(),
         vereinsId: normalizedClub,
-      };
+      });
+    }
+
+    if (weekDocs.length === 0) {
+      return [];
+    }
+
+    if (typeof window !== 'undefined' && auth.currentUser) {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const res = await fetch('/api/public-weeks/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            vereinsId: normalizedClub,
+            weeks: weekDocs,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data?.success) {
+            return Array.isArray(data.updatedWeekIds)
+              ? data.updatedWeekIds
+              : weekDocs.map((w) => w.week);
+          }
+        }
+      } catch (apiErr) {
+        console.warn('Backend public_weeks sync notice, falling back to direct Firestore:', apiErr);
+      }
+    }
+
+    for (const weekDoc of weekDocs) {
+      const weekId = weekDoc.week;
 
       // Always write to the primary public_weeks/{weekId} document
       const docRef = doc(db, 'public_weeks', weekId);
-      await setDoc(docRef, weekDoc);
+      try {
+        await setDoc(docRef, weekDoc);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `public_weeks/${weekId}`);
+      }
       updatedWeekIds.push(weekId);
 
       // In multi-tenant environments, additionally write public_weeks/{clubId}_{weekId}
       if (normalizedClub && normalizedClub !== 'default' && normalizedClub !== 'sv-neuhausen') {
-        const clubDocRef = doc(db, 'public_weeks', `${normalizedClub}_${weekId}`);
-        await setDoc(clubDocRef, weekDoc);
+        const clubWeekDocId = `${normalizedClub}_${weekId}`;
+        const clubDocRef = doc(db, 'public_weeks', clubWeekDocId);
+        try {
+          await setDoc(clubDocRef, weekDoc);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `public_weeks/${clubWeekDocId}`);
+        }
       }
     }
 

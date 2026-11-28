@@ -180,12 +180,14 @@ export async function loadClubEmailTemplatesData(
   let systemwideActive: SystemwideNotificationSettings | null = null;
   let onboardingDefaults: UserNotificationSettings | null = null;
   let isGlobalEmailPaused = false;
+  let hasReadClubDocFromFirestore = false;
 
   // 1. Try reading from Firestore club document
   try {
     const clubRef = doc(db, "vereine", normalizedId);
     const snap = await getDoc(clubRef);
     if (snap.exists()) {
+      hasReadClubDocFromFirestore = true;
       const data = snap.data();
       if (Array.isArray(data.email_templates) && data.email_templates.length > 0) {
         templates = data.email_templates;
@@ -252,12 +254,14 @@ export async function loadClubEmailTemplatesData(
     }
   }
 
-  try {
-    const rawP = localStorage.getItem(localPausedKey);
-    if (rawP !== null) {
-      isGlobalEmailPaused = JSON.parse(rawP) === true;
-    }
-  } catch {}
+  if (!hasReadClubDocFromFirestore) {
+    try {
+      const rawP = localStorage.getItem(localPausedKey);
+      if (rawP !== null) {
+        isGlobalEmailPaused = JSON.parse(rawP) === true;
+      }
+    } catch {}
+  }
 
   // 3. Initialize default library if first time
   if (!templates || templates.length === 0) {
