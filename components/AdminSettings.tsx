@@ -3994,9 +3994,9 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   return (
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
       <div className="transition-all duration-300 bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-slate-200/80">
-        {/* Upper Dashboard header area */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-0 md:gap-4 mb-3 pb-3 md:mb-6 md:pb-6 border-b border-slate-100">
-          <div className="hidden md:flex items-center gap-3">
+        {/* Upper Dashboard header area (nur Desktop, um doppelte Überschrift und Leerzeile mobil zu vermeiden) */}
+        <div className="hidden lg:flex flex-row justify-between items-center gap-4 mb-6 pb-6 border-b border-slate-100">
+          <div className="flex items-center gap-3">
             <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)]">
               <Settings className="w-5 h-5 text-[var(--color-primary)]" />
             </div>
@@ -4012,7 +4012,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         </div>
 
         {/* Categories Tab Navigation */}
-        <div className="flex flex-wrap p-1 gap-1 bg-slate-100/80 rounded-xl mb-8 relative">
+        <div className="flex flex-wrap p-1 gap-1 bg-slate-100/80 rounded-xl mb-6 lg:mb-8 relative">
           {TABS.map((tab) => {
             const isActive = currentTab === tab.id;
             const isDirty = isTabDirty(tab.id);

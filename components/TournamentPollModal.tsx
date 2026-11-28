@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Tournament, TournamentProposedDate, PollVoteStatus, User, Role } from "../types";
 import { useTranslation } from "react-i18next";
 import { Check, HelpCircle, X, Circle } from "lucide-react";
+import { MobileBackButton } from "./MobileBackButton";
 
 interface TournamentPollModalProps {
   isOpen?: boolean;
@@ -331,16 +332,16 @@ export const TournamentPollModal: React.FC<TournamentPollModalProps> = ({
         }}
       >
         {/* Drawer Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3 min-w-0 pr-3">
-            <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] flex items-center justify-center shrink-0">
-              <i className="fa-solid fa-calendar-check text-lg"></i>
+        <div className="py-2 pr-2 pl-3.5 lg:p-5 border-b border-slate-200 bg-white flex items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 pr-2">
+            <div className="p-2.5 sm:p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] flex items-center justify-center shrink-0">
+              <i className="fa-solid fa-calendar-check text-base sm:text-lg"></i>
             </div>
-            <div className="min-w-0">
-              <h3 className="font-black text-base text-slate-900 truncate">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-black text-sm sm:text-base text-slate-900 truncate leading-tight">
                 {tournament.title}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5 truncate font-medium">
+              <p className="text-xs text-slate-500 mt-0.5 truncate font-medium leading-tight">
                 {isFinalized
                   ? t("tournaments.finalizedDate", "Festgelegter Termin")
                   : t("tournaments.pollActiveSubtitle", "Terminabstimmung läuft")}
@@ -348,7 +349,15 @@ export const TournamentPollModal: React.FC<TournamentPollModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <MobileBackButton
+            variant="light"
+            size="tall"
+            onClick={handleClose}
+            label={t("common.back", "Zurück")}
+            className="lg:hidden"
+          />
+
+          <div className="hidden lg:flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleClose}

@@ -1577,8 +1577,8 @@ const Tournaments: React.FC<TournamentsProps> = ({
         )}
 
       <div className="flex flex-col gap-3.5 sm:gap-4 w-full">
-        {/* 1. TOP HEADER (LIGHT MODE - IDENTISCH ZU RANGLISTE) */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
+        {/* 1. TOP HEADER (LIGHT MODE - IDENTISCH ZU RANGLISTE, nur Desktop) */}
+        <div className="hidden lg:block bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] shrink-0">

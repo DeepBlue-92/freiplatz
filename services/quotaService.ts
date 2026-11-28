@@ -8,7 +8,7 @@ import {
   query,
   limit,
 } from "firebase/firestore";
-import { db } from "../lib/firebase";
+import { db, auth, ensureServerAuthenticated } from "../lib/firebase";
 
 export interface QuotaSnapshot {
   timestamp: string; // ISO string
@@ -214,6 +214,10 @@ let cachedSnapshot: QuotaSnapshot | null = null;
 export async function runHourlyQuotaCheck(): Promise<QuotaSnapshot> {
   ensureCurrentDate();
 
+  const isAuthed = auth.currentUser
+    ? true
+    : await ensureServerAuthenticated().catch(() => false);
+
   const footprint = await calculateFirestoreFootprint();
   const usedMb = Number((footprint.totalBytes / (1024 * 1024)).toFixed(2));
   const storageLimitMb = SPARK_LIMITS.STORAGE_MB;
@@ -259,13 +263,15 @@ export async function runHourlyQuotaCheck(): Promise<QuotaSnapshot> {
 
   cachedSnapshot = snapshot;
 
-  // Persist snapshot to Firestore
-  try {
-    const quotaRef = doc(db, "_system_metrics", "firestore_quota");
-    await setDoc(quotaRef, snapshot, { merge: true });
-    trackQuotaOperation("write", 1);
-  } catch (err) {
-    console.warn("[QuotaService] Failed to persist quota snapshot to Firestore:", err);
+  // Persist snapshot to Firestore only when authenticated as server superadmin
+  if (isAuthed && auth.currentUser) {
+    try {
+      const quotaRef = doc(db, "_system_metrics", "firestore_quota");
+      await setDoc(quotaRef, snapshot, { merge: true });
+      trackQuotaOperation("write", 1);
+    } catch (err) {
+      console.warn("[QuotaService] Failed to persist quota snapshot to Firestore:", err);
+    }
   }
 
   return snapshot;
@@ -280,11 +286,16 @@ export async function getLatestQuotaSnapshot(): Promise<QuotaSnapshot> {
   }
 
   try {
-    const quotaRef = doc(db, "_system_metrics", "firestore_quota");
-    const snap = await getDoc(quotaRef);
-    if (snap.exists()) {
-      cachedSnapshot = snap.data() as QuotaSnapshot;
-      return cachedSnapshot;
+    if (!auth.currentUser) {
+      await ensureServerAuthenticated().catch(() => false);
+    }
+    if (auth.currentUser) {
+      const quotaRef = doc(db, "_system_metrics", "firestore_quota");
+      const snap = await getDoc(quotaRef);
+      if (snap.exists()) {
+        cachedSnapshot = snap.data() as QuotaSnapshot;
+        return cachedSnapshot;
+      }
     }
   } catch {}
 

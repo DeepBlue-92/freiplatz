@@ -94,11 +94,11 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
   };
 
   return (
-    <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4 print:hidden">
-      {/* 1. Kopfzeile wie bei der Rangliste */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="bg-white rounded-2xl p-3 sm:p-3.5 lg:p-5 border border-slate-200 shadow-sm space-y-2.5 lg:space-y-4 print:hidden">
+      {/* 1. Kopfzeile wie bei der Rangliste (Titelblock mobil ausgeblendet) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-4">
         {/* Links: Quadratisch abgerundetes Iconbadge + Titel & Untertitel */}
-        <div className="flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-3">
           <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] shrink-0">
             <Trophy className="w-5 h-5 text-[var(--color-primary)]" strokeWidth={1.8} />
           </div>
@@ -115,7 +115,7 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
         </div>
 
         {/* Rechts: Aktionsleiste (Export & Verwaltung) */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center justify-end gap-2 shrink-0 w-full lg:w-auto">
           {/* Exportaktionsbutton mit Dropdown */}
           <div className="relative" ref={exportMenuRef}>
             <button

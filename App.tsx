@@ -16,13 +16,15 @@ import {
   ExternalLink,
   MoreHorizontal,
   CalendarRange,
-  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   UserCog,
   Home,
   LogIn,
   Users,
   Download,
 } from "lucide-react";
+import { MobileBackButton } from "./components/MobileBackButton";
 import Layout, { GermanFlag, UKFlag } from "./components/Layout";
 import Dashboard from "./components/Dashboard";
 import { LandingPage } from "./components/LandingPage";
@@ -4087,77 +4089,41 @@ const App: React.FC = () => {
           )}
 
           
-          {window.innerWidth < 1024 && view !== "reservation" && !isMoreMenuOpen && mobileHeaderTitle && (
-            <div className="lg:hidden bg-[var(--color-primary)] px-3 sm:px-4 h-10 sm:h-12 flex items-center justify-between text-white shadow-md relative shrink-0 select-none mb-3 rounded-xl font-sans z-50">
-              <h3 className="text-white font-black tracking-widest uppercase text-[11px] sm:text-xs flex items-center gap-2">
+          {view !== "reservation" && !isMoreMenuOpen && mobileHeaderTitle && (
+            <div className="lg:hidden bg-[var(--color-primary)] h-12 py-1.5 pr-1.5 pl-3.5 flex items-center justify-between gap-2.5 text-white shadow-md relative shrink-0 select-none mb-3 rounded-xl font-sans z-50">
+              <h3 className="text-white font-black tracking-widest uppercase text-[11px] sm:text-xs flex items-center gap-2 min-w-0 truncate">
                 {MobileHeaderIconComp && (
                   <MobileHeaderIconComp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-white" strokeWidth={1.8} />
                 )}
-                {mobileHeaderTitle}
+                <span className="truncate">{mobileHeaderTitle}</span>
               </h3>
-              <button
-                type="button"
+              <MobileBackButton
                 onClick={() => {
+                  if (view === "adminSettings" && adminSettingsDirty) {
+                    handleSetView("reservation");
+                    return;
+                  }
                   setView("reservation");
                   setIsMoreMenuOpen(true);
                 }}
-                className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-white/10 hover:bg-white/20 active:scale-90 transition-all flex items-center gap-1.5 font-black uppercase text-[8.5px] sm:text-[9px] tracking-wider cursor-pointer outline-none border border-white/15"
-              >
-                <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" strokeWidth={2} />{" "}
-                Zurück
-              </button>
+                label={t("common.back", "Zurück")}
+              />
             </div>
           )}
 
           {/* Fixed Mobile Reservation Navigation Controller - Shell remains mounted to prevent flicker */}
-          {window.innerWidth < 1024 && view === "reservation" && !isMoreMenuOpen && (
-            <div className="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-1.5 shadow-sm flex flex-col gap-1.5 sticky top-[10px] z-[1000] lg:hidden mb-3 shrink-0">
+          {view === "reservation" && !isMoreMenuOpen && (
+            <div className="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-1 shadow-sm flex flex-col gap-1 sticky top-[10px] z-[1000] lg:hidden mb-3 shrink-0">
               {showMobileCalendar ? (
-                <div className="flex items-center justify-center h-7 px-1 w-full gap-1.5">
-                  <span className="text-[13px] font-black text-[var(--color-primary)] uppercase tracking-wide text-center truncate select-none leading-none pt-0.5 whitespace-nowrap">
-                    {mobileViewType === "day"
-                      ? new Date(mobileSelectedDate).toLocaleDateString("de-DE", {
-                          weekday: "short",
-                          day: "2-digit",
-                          month: "2-digit",
-                        })
-                      : (() => {
-                          const wDates = getWeekDates(mobileSelectedDate);
-                          return `${new Date(wDates[0]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} — ${new Date(wDates[6]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}`;
-                        })()}
-                  </span>
-                  {mobileSelectedDate !== getTodayStr() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileSelectedDate(getTodayStr());
-                        setTempSelectedDate(getTodayStr());
-                        setCalendarMonth(new Date());
-                      }}
-                      className="w-5 h-5 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 active:scale-90 transition-all text-[var(--color-primary)] cursor-pointer outline-none shrink-0"
-                      title="Zurück zu Heute"
-                    >
-                      <i className="fa-solid fa-house text-[9px]"></i>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between h-7 gap-2">
+                <div className="flex items-center justify-between h-10 w-full gap-1.5">
                   <button
                     type="button"
-                    disabled={isMobileBackDisabled}
-                    onClick={() => handleNavigateMobileDate(-1)}
-                    className={`h-7 px-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-1 text-[var(--color-primary)] font-black text-[10px] uppercase tracking-wider transition-all shadow-sm outline-none shrink-0 whitespace-nowrap ${
-                      isMobileBackDisabled
-                        ? "opacity-40 cursor-not-allowed pointer-events-none"
-                        : "hover:bg-slate-100 active:scale-95 cursor-pointer"
-                    }`}
+                    onClick={() => setShowMobileCalendar(false)}
+                    className="flex-1 h-10 px-3 rounded-xl hover:bg-slate-50 active:bg-slate-100 active:scale-[0.99] transition-all flex items-center justify-center gap-2 min-w-0 cursor-pointer outline-none"
+                    title="Zur Platzansicht zurückkehren"
+                    aria-label="Kalender schließen"
                   >
-                    <i className="fa-solid fa-chevron-left text-[9px]"></i>
-                    <span>Zurück</span>
-                  </button>
-
-                  <div className="flex-1 flex items-center justify-center gap-1.5 min-w-0">
+                    <Calendar className="w-4 h-4 text-[var(--color-primary)] shrink-0" strokeWidth={2.2} />
                     <span className="text-[13px] font-black text-[var(--color-primary)] uppercase tracking-wide text-center truncate select-none leading-none pt-0.5 whitespace-nowrap">
                       {mobileViewType === "day"
                         ? new Date(mobileSelectedDate).toLocaleDateString("de-DE", {
@@ -4170,27 +4136,93 @@ const App: React.FC = () => {
                             return `${new Date(wDates[0]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} — ${new Date(wDates[6]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}`;
                           })()}
                     </span>
-                    {mobileSelectedDate !== getTodayStr() && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileSelectedDate(getTodayStr());
-                        }}
-                        className="w-5 h-5 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 active:scale-90 transition-all text-[var(--color-primary)] cursor-pointer outline-none shrink-0"
-                        title="Zurück zu Heute"
-                      >
-                        <i className="fa-solid fa-house text-[9px]"></i>
-                      </button>
-                    )}
-                  </div>
+                  </button>
+                  {mobileSelectedDate !== getTodayStr() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const today = getTodayStr();
+                        setMobileSelectedDate(today);
+                        setTempSelectedDate(today);
+                        setCalendarMonth(new Date());
+                      }}
+                      className="h-10 px-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 active:scale-95 transition-all text-[var(--color-primary)] font-black text-[11px] uppercase tracking-wider cursor-pointer outline-none shrink-0"
+                      title="Zu Heute springen"
+                      aria-label="Zu Heute springen"
+                    >
+                      <i className="fa-solid fa-house text-[11px]"></i>
+                      <span>Heute</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between h-10 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isMobileBackDisabled}
+                    onClick={() => handleNavigateMobileDate(-1)}
+                    aria-label={mobileViewType === "day" ? "Vorheriger Tag" : "Vorherige Woche"}
+                    title={mobileViewType === "day" ? "Vorheriger Tag" : "Vorherige Woche"}
+                    className={`min-w-[44px] h-10 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-center text-[var(--color-primary)] transition-all shadow-sm outline-none shrink-0 ${
+                      isMobileBackDisabled
+                        ? "opacity-40 cursor-not-allowed pointer-events-none"
+                        : "hover:bg-slate-100 active:scale-95 cursor-pointer"
+                    }`}
+                  >
+                    <ChevronLeft className="w-4 h-4" strokeWidth={2.5} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTempSelectedDate(mobileSelectedDate);
+                      setCalendarMonth(new Date(mobileSelectedDate));
+                      setShowMobileCalendar(true);
+                      setIsMoreMenuOpen(false);
+                    }}
+                    className="flex-1 h-10 px-2 rounded-xl hover:bg-slate-50 active:bg-slate-100 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 min-w-0 cursor-pointer outline-none"
+                    title="Datum im Kalender wählen"
+                    aria-label="Datum im Kalender wählen"
+                  >
+                    <span className="text-[13px] font-black text-[var(--color-primary)] uppercase tracking-wide text-center truncate select-none leading-none pt-0.5 whitespace-nowrap">
+                      {mobileViewType === "day"
+                        ? new Date(mobileSelectedDate).toLocaleDateString("de-DE", {
+                            weekday: "short",
+                            day: "2-digit",
+                            month: "2-digit",
+                          })
+                        : (() => {
+                            const wDates = getWeekDates(mobileSelectedDate);
+                            return `${new Date(wDates[0]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} — ${new Date(wDates[6]).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}`;
+                          })()}
+                    </span>
+                  </button>
+
+                  {mobileSelectedDate !== getTodayStr() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const today = getTodayStr();
+                        setMobileSelectedDate(today);
+                        setTempSelectedDate(today);
+                      }}
+                      className="h-10 px-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 active:scale-95 transition-all text-[var(--color-primary)] font-black text-[10px] uppercase tracking-wider cursor-pointer outline-none shrink-0"
+                      title="Zu Heute springen"
+                      aria-label="Zu Heute springen"
+                    >
+                      <i className="fa-solid fa-house text-[10px]"></i>
+                      <span>Heute</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => handleNavigateMobileDate(1)}
-                    className="h-7 px-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center gap-1 text-[var(--color-primary)] font-black text-[10px] uppercase tracking-wider active:scale-95 transition-all shadow-sm cursor-pointer outline-none shrink-0 whitespace-nowrap"
+                    aria-label={mobileViewType === "day" ? "Nächster Tag" : "Nächste Woche"}
+                    title={mobileViewType === "day" ? "Nächster Tag" : "Nächste Woche"}
+                    className="min-w-[44px] h-10 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center text-[var(--color-primary)] active:scale-95 transition-all shadow-sm cursor-pointer outline-none shrink-0"
                   >
-                    <span>Weiter</span>
-                    <i className="fa-solid fa-chevron-right text-[9px]"></i>
+                    <ChevronRight className="w-4 h-4" strokeWidth={2.5} />
                   </button>
                 </div>
               )}
@@ -4215,14 +4247,15 @@ const App: React.FC = () => {
                     className="bg-white rounded-2xl border border-slate-200 shadow-md w-full h-auto flex flex-col select-none mb-0 overflow-hidden touch-pan-y"
                   >
                     {/* Month Navigator */}
-                    <div className="p-2.5 px-3 sm:p-3.5 flex items-center justify-between border-b border-slate-100 bg-slate-50/80 shrink-0 w-full rounded-t-2xl">
+                    <div className="p-2 px-2.5 sm:p-3 flex items-center justify-between border-b border-slate-100 bg-slate-50/80 shrink-0 w-full rounded-t-2xl">
                       <button
                         type="button"
                         onClick={() => handleCalendarNavigateMonth(-1)}
-                        className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[var(--color-primary)] border border-slate-200 shadow-sm active:scale-90 transition-all font-black select-none cursor-pointer"
+                        className="min-w-[44px] h-10 rounded-xl bg-white flex items-center justify-center text-[var(--color-primary)] border border-slate-200 shadow-sm active:scale-90 transition-all select-none cursor-pointer"
                         title="Vorheriger Monat"
+                        aria-label="Vorheriger Monat"
                       >
-                        <i className="fa-solid fa-chevron-left text-[10px]"></i>
+                        <ChevronLeft className="w-4 h-4" strokeWidth={2.5} />
                       </button>
 
                       <div className="h-6 flex items-center justify-center overflow-hidden">
@@ -4256,10 +4289,11 @@ const App: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleCalendarNavigateMonth(1)}
-                        className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[var(--color-primary)] border border-slate-200 shadow-sm active:scale-90 transition-all font-black select-none cursor-pointer"
+                        className="min-w-[44px] h-10 rounded-xl bg-white flex items-center justify-center text-[var(--color-primary)] border border-slate-200 shadow-sm active:scale-90 transition-all select-none cursor-pointer"
                         title="Nächster Monat"
+                        aria-label="Nächster Monat"
                       >
-                        <i className="fa-solid fa-chevron-right text-[10px]"></i>
+                        <ChevronRight className="w-4 h-4" strokeWidth={2.5} />
                       </button>
                     </div>
 
@@ -4270,14 +4304,14 @@ const App: React.FC = () => {
                         initial={{ opacity: 0, x: calendarSwipeDirection * 45 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ duration: 0.18, ease: "easeOut" }}
-                        className="p-3 sm:p-5 flex flex-col w-full"
+                        className="p-2.5 sm:p-4 flex flex-col w-full"
                       >
-                        <div className="grid grid-cols-7 text-center gap-1 mb-1.5 sm:mb-3 select-none shrink-0 w-full">
+                        <div className="grid grid-cols-7 text-center gap-1.5 mb-2 select-none shrink-0 w-full">
                           {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map(
                             (wd) => (
                               <span
                                 key={wd}
-                                className="text-[9px] sm:text-xs font-semibold uppercase text-slate-700 py-0.5 sm:py-1"
+                                className="text-[10px] sm:text-xs font-bold uppercase text-slate-500 py-0.5"
                               >
                                 {wd}
                               </span>
@@ -4285,7 +4319,7 @@ const App: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-7 gap-1 font-sans items-center">
+                        <div className="grid grid-cols-7 gap-1.5 font-sans items-center">
                           {(() => {
                             const tempIndex = calendarDays.findIndex(
                               (d) => d.dateString === tempSelectedDate,
@@ -4305,30 +4339,30 @@ const App: React.FC = () => {
                                 Math.floor(index / 7) === tempRowIndex;
 
                               let dayStyleClass =
-                                "text-slate-700 hover:bg-slate-100 border-2 border-transparent font-bold";
+                                "bg-slate-50/90 text-slate-800 hover:bg-slate-100 active:bg-slate-200/80 border border-slate-200/80 font-bold";
                               if (!slot.isCurrentMonth) {
                                 dayStyleClass =
-                                  "text-slate-300 hover:bg-slate-50 border-2 border-transparent font-bold";
+                                  "bg-transparent text-slate-400 hover:bg-slate-50 active:bg-slate-100 border border-slate-100 font-semibold";
                               }
 
                               if (mobileViewType === "week") {
                                 if (isSelected) {
                                   dayStyleClass =
-                                    "bg-[var(--color-primary)] text-white font-bold shadow-md border border-[var(--color-primary)]";
+                                    "bg-[var(--color-primary)] text-white font-black shadow-md border border-[var(--color-primary)]";
                                 } else if (isSelectedWeekRow) {
                                   dayStyleClass =
-                                    "bg-[var(--color-primary)]/15 text-[var(--color-primary)] border-2 border-[var(--color-primary)]/10 font-bold";
+                                    "bg-[var(--color-primary)]/15 text-[var(--color-primary)] border border-[var(--color-primary)]/25 font-bold";
                                 } else if (isToday) {
                                   dayStyleClass =
-                                    "border-2 border-slate-300 text-slate-800 bg-slate-50 font-bold";
+                                    "border-2 border-[var(--color-primary)]/60 text-[var(--color-primary)] bg-emerald-50/70 font-black";
                                 }
                               } else {
                                 if (isSelected) {
                                   dayStyleClass =
-                                    "bg-[var(--color-primary)] text-white font-bold shadow-md border border-[var(--color-primary)]";
+                                    "bg-[var(--color-primary)] text-white font-black shadow-md border border-[var(--color-primary)]";
                                 } else if (isToday) {
                                   dayStyleClass =
-                                    "border-2 border-[var(--color-primary)] text-[var(--color-primary)] bg-slate-50 font-bold";
+                                    "border-2 border-[var(--color-primary)] text-[var(--color-primary)] bg-emerald-50/80 font-black";
                                 }
                               }
 
@@ -4344,7 +4378,7 @@ const App: React.FC = () => {
                                     setShowMobileCalendar(false);
                                     setIsMoreMenuOpen(false);
                                   }}
-                                  className={`aspect-square ${isSelected ? "rounded-full" : "rounded-xl"} flex items-center justify-center font-medium text-xs sm:text-sm transition-all relative active:scale-95 cursor-pointer select-none ${dayStyleClass}`}
+                                  className={`w-full min-h-[46px] sm:min-h-[52px] aspect-square rounded-xl flex items-center justify-center text-sm sm:text-base transition-all relative after:content-[''] after:absolute after:-inset-1 active:scale-95 cursor-pointer select-none ${dayStyleClass}`}
                                 >
                                   {slot.day}
                                 </button>
@@ -4754,7 +4788,7 @@ const App: React.FC = () => {
               ) : isMoreMenuOpen && window.innerWidth < 1024 ? (
                 <div className="w-full lg:animate-in lg:fade-in lg:duration-500 pb-20 select-none">
                   {/* Content area */}
-                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm w-full flex flex-col overflow-hidden select-none p-3.5">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm w-full flex flex-col overflow-visible select-none p-3.5 relative">
                     <div className="grid grid-cols-2 gap-2">
                       {landingPageConfig?.is_enabled && (
                         <button
@@ -5026,39 +5060,31 @@ const App: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Compact Collapsible Vereinsswitcher directly above Angemeldet als / Logout */}
+                    {/* Compact Drop-Up Vereinsswitcher directly above Angemeldet als / Logout */}
                     {uniqueUserClubs && uniqueUserClubs.length > 1 && (
                       <div className="mt-3.5 pt-3 border-t border-slate-100">
-                        <div className="flex flex-col gap-1.5">
-                          <button
-                            onClick={() => setIsMobileClubDropdownOpen((prev) => !prev)}
-                            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-slate-800 transition-all cursor-pointer text-xs font-bold active:scale-[0.98]"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <i className="fa-solid fa-building-columns text-[var(--color-primary)] text-xs shrink-0"></i>
-                              <span className="text-slate-500 font-normal">Verein:</span>
-                              <span className="truncate text-slate-800 font-bold">
-                                {uniqueUserClubs.find((c) => (c.vereinsId || c.id) === currentVereinsId || String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, "") === String(currentVereinsId).toLowerCase().replace(/\s/g, ""))?.clubName || settings?.clubName || currentVereinsId}
-                              </span>
-                            </div>
-                            <i className={`fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200 ${isMobileClubDropdownOpen ? "rotate-180" : ""}`}></i>
-                          </button>
-
+                        {isMobileClubDropdownOpen && (
+                          <div
+                            className="fixed inset-0 z-[1950]"
+                            onClick={() => setIsMobileClubDropdownOpen(false)}
+                          />
+                        )}
+                        <div className="relative z-[2000]">
                           <AnimatePresence>
                             {isMobileClubDropdownOpen && (
                               <motion.div
-                                initial={{ opacity: 0, height: 0, scale: 0.96 }}
-                                animate={{ opacity: 1, height: "auto", scale: 1 }}
-                                exit={{ opacity: 0, height: 0, scale: 0.96 }}
-                                transition={{ duration: 0.18, ease: "easeInOut" }}
-                                className="overflow-hidden"
+                                initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: 8, scale: 0.97 }}
+                                transition={{ duration: 0.16, ease: "easeOut" }}
+                                className="absolute bottom-full left-0 right-0 mb-1.5 z-[2000]"
                               >
-                                <div className="w-full bg-white rounded-xl border border-slate-200 shadow-md py-1 z-10 mt-1">
+                                <div className="w-full bg-white rounded-xl border border-slate-200 shadow-xl py-1">
                                   <div className="px-3 py-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100 flex items-center justify-between">
                                     <span>Verein wechseln</span>
                                     <i className="fa-solid fa-arrow-right-arrow-left text-[9px] text-[var(--color-primary)]"></i>
                                   </div>
-                                  <div className="max-h-48 overflow-y-auto">
+                                  <div className="max-h-56 overflow-y-auto">
                                     {uniqueUserClubs.map((club) => {
                                       const clubId = club.id || club.vereinsId;
                                       const targetVereinsId = club.vereinsId || club.id;
@@ -5092,6 +5118,21 @@ const App: React.FC = () => {
                               </motion.div>
                             )}
                           </AnimatePresence>
+
+                          <button
+                            type="button"
+                            onClick={() => setIsMobileClubDropdownOpen((prev) => !prev)}
+                            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-slate-800 transition-all cursor-pointer text-xs font-bold active:scale-[0.98]"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <i className="fa-solid fa-building-columns text-[var(--color-primary)] text-xs shrink-0"></i>
+                              <span className="text-slate-500 font-normal">Verein:</span>
+                              <span className="truncate text-slate-800 font-bold">
+                                {uniqueUserClubs.find((c) => (c.vereinsId || c.id) === currentVereinsId || String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, "") === String(currentVereinsId).toLowerCase().replace(/\s/g, ""))?.clubName || settings?.clubName || currentVereinsId}
+                              </span>
+                            </div>
+                            <i className={`fa-solid fa-chevron-up text-slate-400 text-xs transition-transform duration-200 ${isMobileClubDropdownOpen ? "rotate-180" : ""}`}></i>
+                          </button>
                         </div>
                       </div>
                     )}

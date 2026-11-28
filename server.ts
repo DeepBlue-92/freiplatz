@@ -35,16 +35,15 @@ import {
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3005;
+  const PORT = Number(process.env.PORT) || 3000;
 
-  // Initialize server-side superadmin authentication in background
+  // Initialize server-side superadmin authentication, then start hourly quota monitor
   ensureServerAuthenticated()
     .catch((authErr) => {
       console.warn("Server-side superadmin auth initialization:", authErr);
-    });
-
-  // Start hourly quota monitor for Firebase
-  runHourlyQuotaCheck()
+      return false;
+    })
+    .then(() => runHourlyQuotaCheck())
     .then((snap) => {
       console.log(
         `[QuotaService] Initialized: ${snap.storage.usedMb} MB used (${snap.storage.usedPercent}%), ${snap.reads.usedToday} reads, ${snap.writes.usedToday} writes.`

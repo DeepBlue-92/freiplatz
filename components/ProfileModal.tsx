@@ -9,6 +9,7 @@ import { DEFAULT_USER_NOTIFICATION_SETTINGS } from "../services/notificationTemp
 import { parseDateToYYYYMMDD } from "../utils/playerHelper";
 import { AvatarUploader } from "./AvatarUploader";
 import { UserNotificationAccordion } from "./profile/UserNotificationAccordion";
+import { MobileBackButton } from "./MobileBackButton";
 
 
 interface ProfileModalProps {
@@ -136,11 +137,15 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   }, []);
 
   const handleClose = () => {
-    setIsClosing(true);
-    setIsAnimatingIn(false);
     if (onCloseStart) {
       onCloseStart();
     }
+    if (window.innerWidth < 1024) {
+      onClose();
+      return;
+    }
+    setIsClosing(true);
+    setIsAnimatingIn(false);
     setTimeout(() => {
       onClose();
     }, 200);
@@ -312,49 +317,53 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[99999] flex justify-end lg:bg-slate-900/60 lg:backdrop-blur-[2px] bg-slate-100 transition-opacity"
+      className={`fixed inset-0 z-[99999] flex justify-end lg:bg-slate-900/60 lg:backdrop-blur-[2px] bg-slate-100 lg:transition-opacity lg:ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        !isAnimatingIn || isClosing ? "lg:opacity-0" : "lg:opacity-100"
+      } ${
+        isClosing
+          ? "pointer-events-none lg:duration-200"
+          : "pointer-events-auto lg:duration-[250ms]"
+      }`}
       onClick={handleClose}
-      style={{
-        opacity: !isAnimatingIn || isClosing ? 0 : 1,
-        transitionDuration: isClosing ? "200ms" : "250ms",
-        transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
-        pointerEvents: isClosing ? "none" : "auto",
-      }}
     >
       <div
-        className="w-full lg:w-[450px] h-[100vh] bg-slate-100 lg:bg-white lg:shadow-2xl flex flex-col transform transition-transform pointer-events-auto"
+        className={`w-full lg:w-[450px] h-[100dvh] lg:h-[100vh] bg-slate-100 lg:bg-white lg:shadow-2xl flex flex-col lg:transform lg:transition-transform lg:ease-[cubic-bezier(0.16,1,0.3,1)] pointer-events-auto ${
+          !isAnimatingIn || isClosing ? "lg:translate-x-full" : "lg:translate-x-0"
+        } ${isClosing ? "lg:duration-200" : "lg:duration-[250ms]"}`}
         onClick={(e) => e.stopPropagation()}
-        style={{
-          transform:
-            !isAnimatingIn || isClosing ? "translateX(100%)" : "translateX(0)",
-          transitionDuration: isClosing ? "200ms" : "250ms",
-          transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
-        }}
       >
-        <div
-          className="bg-[var(--color-primary)] px-4 h-12 flex items-center justify-between text-white shadow-md relative shrink-0 select-none rounded-none font-sans"
-          style={{ backgroundColor: primaryColor }}
-        >
-          <h3 className="text-white font-black tracking-widest uppercase text-xs flex items-center gap-2">
-            <i className="fa-solid fa-user-pen text-sm"></i>
-            {t("profile.editProfile", "Profil bearbeiten")}
-          </h3>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            className="text-white/70 hover:text-white transition-colors bg-white/10 hover:bg-white/20 w-7 h-7 rounded-full flex items-center justify-center backdrop-blur-sm shrink-0 relative z-10 text-sm font-medium cursor-pointer"
-            title={t("common.close", "Schließen")}
+        <div className="px-3 sm:px-4 pt-3 lg:p-0 shrink-0">
+          <div
+            className="bg-[var(--color-primary)] h-12 py-1.5 pr-1.5 pl-3.5 lg:px-4 lg:py-0 flex items-center justify-between gap-2.5 text-white shadow-md relative shrink-0 select-none rounded-xl lg:rounded-none font-sans"
+            style={{ backgroundColor: primaryColor }}
           >
-            <i className="fa-solid fa-xmark text-base"></i>
-          </button>
+            <h3 className="text-white font-black tracking-widest uppercase text-[11px] sm:text-xs flex items-center gap-2 min-w-0 truncate">
+              <i className="fa-solid fa-user-pen text-sm shrink-0"></i>
+              <span className="truncate">{t("profile.editProfile", "Profil bearbeiten")}</span>
+            </h3>
+
+            <MobileBackButton
+              onClick={handleClose}
+              label={t("common.back", "Zurück")}
+              className="lg:hidden"
+            />
+
+            <button
+              type="button"
+              onClick={handleClose}
+              className="hidden lg:flex text-white/70 hover:text-white transition-colors bg-white/10 hover:bg-white/20 w-7 h-7 rounded-full items-center justify-center backdrop-blur-sm shrink-0 relative z-10 text-sm font-medium cursor-pointer"
+              title={t("common.close", "Schließen")}
+            >
+              <i className="fa-solid fa-xmark text-base"></i>
+            </button>
+          </div>
         </div>
 
         <form
           onSubmit={handleSave}
           className="flex-1 overflow-y-auto flex flex-col justify-between select-text"
         >
-          <div className="flex-1 lg:p-6 p-4">
+          <div className="flex-1 lg:p-6 px-3 sm:px-4 pt-3 pb-4">
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 lg:p-0 lg:border-none lg:bg-transparent lg:rounded-none lg:shadow-none space-y-6">
               {error && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-bold leading-relaxed flex gap-2 items-start animate-pulse">

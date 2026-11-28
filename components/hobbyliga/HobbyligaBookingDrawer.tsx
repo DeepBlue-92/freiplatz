@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { User, Booking, UserClub } from '../../types';
 import { createLeagueMatch } from '../../services/league';
 import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { db, auth } from '../../lib/firebase';
 import { resolvePlayerDisplayName } from '../../utils/playerHelper';
 import { UserAvatar } from '../UserAvatar';
 import { TIME_SLOTS } from '../../constants';
@@ -15,6 +15,7 @@ import {
   fetchCrossClubAppointments,
   PlayerCollision,
 } from '../../services/collisionService';
+import { MobileBackButton } from '../MobileBackButton';
 
 interface HobbyligaBookingDrawerProps {
   isOpen: boolean;
@@ -839,7 +840,7 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
       <div className="lg:hidden fixed top-0 left-0 right-0 bottom-16 z-[99999] flex items-stretch justify-center bg-white p-0">
         <div className="bg-[var(--color-primary)] w-full overflow-hidden animate-in fade-in slide-in-from-bottom duration-300 flex flex-col h-full rounded-none border-0 shadow-none">
           {/* Header */}
-          <div className="p-4 px-5 text-white flex justify-between items-start relative shrink-0 border-b border-white/10 overflow-hidden">
+          <div className="py-2 pr-2 pl-3.5 text-white flex justify-between items-center gap-3 relative shrink-0 border-b border-white/10 overflow-hidden">
             {/* Background Relief Watermark */}
             <div className="absolute -bottom-8 -right-4 text-white opacity-[0.08] z-0 pointer-events-none transform -rotate-12">
               <svg
@@ -856,22 +857,22 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
                 <path d="M18.5 5.5A7.5 7.5 0 0 0 12 12A7.5 7.5 0 0 0 18.5 18.5"></path>
               </svg>
             </div>
-            <div className="relative z-10">
+            <div className="relative z-10 min-w-0 flex-1">
               <div className="text-[10px] uppercase font-bold tracking-widest text-white/80">
                 Ligaspiel buchen
               </div>
-              <div className="text-lg font-black flex items-center gap-1.5 mt-0.5">
-                <span>{formattedSlotDate || slot.date}</span>
+              <div className="text-base sm:text-lg font-black flex items-center gap-1.5 mt-0.5 leading-tight truncate">
+                <span className="truncate">{formattedSlotDate || slot.date}</span>
                 <span>•</span>
-                <span>{selectedCourt || slot.court}</span>
+                <span className="truncate">{selectedCourt || slot.court}</span>
               </div>
             </div>
-            <button
+            <MobileBackButton
               onClick={handleClose}
-              className="text-white/80 hover:text-white transition-colors bg-white/10 hover:bg-white/20 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm shrink-0 relative z-10 text-base font-medium cursor-pointer"
-            >
-              <i className="fa-solid fa-xmark text-lg"></i>
-            </button>
+              label="Zurück"
+              size="tall"
+              className="relative z-10"
+            />
           </div>
 
           {/* Scrollable Form Body */}

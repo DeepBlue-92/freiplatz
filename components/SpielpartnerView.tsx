@@ -408,10 +408,10 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
 
   return (
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
-      {/* 1. TOP HEADER (eigenständiges Element direkt auf graum Hintergrund wie Veranstaltungen / Rangliste) */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 md:gap-4">
-          <div className="flex items-center gap-3">
+      {/* 1. TOP HEADER (auf Mobil kompakt ohne doppelten Titel) */}
+      <div className="bg-white rounded-2xl p-2.5 sm:p-3 lg:p-5 border border-slate-200/80 shadow-sm">
+        <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 md:gap-4">
+          <div className="hidden lg:flex items-center gap-3">
             <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] flex items-center justify-center shrink-0">
               <Users className="w-5 h-5 text-[var(--color-primary)]" strokeWidth={1.8} />
             </div>
@@ -430,7 +430,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0 flex-wrap justify-end w-full sm:w-auto">
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap justify-end w-full lg:w-auto">
             {currentUserSearch ? (
               <button
                 type="button"
@@ -439,7 +439,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
                   setIsModalOpen(true);
                 }}
                 style={{ backgroundColor: settings?.primaryColor || "var(--color-primary)" }}
-                className="bg-[var(--color-primary)] text-white hover:brightness-95 uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-bold h-10"
+                className="w-full lg:w-auto bg-[var(--color-primary)] text-white hover:brightness-95 uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-bold h-10"
               >
                 <Edit3 className="w-3.5 h-3.5 text-white" />
                 <span>{t('spielpartner.manageMyAd', 'Meine Anzeige verwalten')}</span>
@@ -452,7 +452,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
                   setIsModalOpen(true);
                 }}
                 style={{ backgroundColor: settings?.primaryColor || "var(--color-primary)" }}
-                className="bg-[var(--color-primary)] text-white hover:brightness-95 uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-bold h-10"
+                className="w-full lg:w-auto bg-[var(--color-primary)] text-white hover:brightness-95 uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-bold h-10"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('spielpartner.postAd', 'Spielanzeige aufgeben')}</span>

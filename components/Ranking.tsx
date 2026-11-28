@@ -293,8 +293,8 @@ const RankingView: React.FC<RankingProps> = ({
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0 overflow-hidden">
       
       {/* 1. TOP HEADER & CATEGORY TABS (LIGHT MODE) */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className={`bg-white rounded-2xl border border-slate-200 shadow-sm ${categories.length <= 1 ? "hidden lg:block lg:p-5 lg:space-y-4" : "p-2.5 sm:p-3 lg:p-5 lg:space-y-4"}`}>
+        <div className="hidden lg:flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] shrink-0">
               <Medal className="w-5 h-5 text-[var(--color-primary)]" strokeWidth={1.8} />
@@ -316,7 +316,7 @@ const RankingView: React.FC<RankingProps> = ({
 
         {/* Category Tabs */}
         {categories.length > 1 && (
-          <div className="pt-2 border-t border-slate-100">
+          <div className="lg:pt-2 lg:border-t lg:border-slate-100">
             <div
               ref={tabsRef}
               className="flex relative bg-slate-100 p-1 rounded-xl border border-slate-200/80 w-full overflow-x-auto md:overflow-hidden no-scrollbar scrollbar-none gap-1"

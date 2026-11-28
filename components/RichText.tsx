@@ -192,12 +192,14 @@ export const RichTextRenderer: React.FC<{ text: string }> = ({ text }) => {
       flushList(index);
 
       if (trimmed === "") {
-        renderedElements.push(<div key={`empty-${index}`} className="h-2" />);
+        if (renderedElements.length > 0) {
+          renderedElements.push(<div key={`empty-${index}`} className="h-2" />);
+        }
       } else if (trimmed.startsWith("### ")) {
         renderedElements.push(
           <h3
             key={`h3-${index}`}
-            className="font-black text-slate-800 text-sm uppercase tracking-tight mt-6 mb-3 flex items-center gap-2 border-b border-slate-100 pb-1"
+            className="font-black text-slate-800 text-sm uppercase tracking-tight mt-6 first:mt-0 mb-3 flex items-center gap-2 border-b border-slate-100 pb-1"
           >
             {parseInlineFormatting(trimmed.substring(4))}
           </h3>,
@@ -206,7 +208,7 @@ export const RichTextRenderer: React.FC<{ text: string }> = ({ text }) => {
         renderedElements.push(
           <h2
             key={`h2-${index}`}
-            className="font-black text-slate-800 text-base uppercase tracking-tight mt-8 mb-4 border-b border-slate-200 pb-1.5"
+            className="font-black text-slate-800 text-base uppercase tracking-tight mt-8 first:mt-0 mb-4 border-b border-slate-200 pb-1.5"
           >
             {parseInlineFormatting(trimmed.substring(3))}
           </h2>,
@@ -215,7 +217,7 @@ export const RichTextRenderer: React.FC<{ text: string }> = ({ text }) => {
         renderedElements.push(
           <h1
             key={`h1-${index}`}
-            className="font-black text-slate-800 text-lg uppercase tracking-tight mt-10 mb-6 border-b-2 border-slate-300 pb-2"
+            className="font-black text-slate-800 text-lg uppercase tracking-tight mt-10 first:mt-0 mb-6 border-b-2 border-slate-300 pb-2"
           >
             {parseInlineFormatting(trimmed.substring(2))}
           </h1>,

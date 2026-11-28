@@ -3,6 +3,7 @@ import { User, LeaguePlayer, LeagueMatch, LeagueConfigVersion } from '../types';
 import { LeaguePointConfig, applyDecay } from '../services/leagueEngine';
 import { getLeagueConfigVersions } from '../services/league';
 import { resolvePlayerDisplayName } from '../utils/playerHelper';
+import { MobileBackButton } from './MobileBackButton';
 
 interface Props {
   currentUser: User;
@@ -80,13 +81,12 @@ export function LeaguePointsDetail({
       {/* HEADER & NAVIGATION */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-200 pb-6">
         <div>
-          <button
+          <MobileBackButton
+            variant="light"
             onClick={onBack}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-bold text-xs md:text-sm transition-all active:scale-95 cursor-pointer mb-3"
-          >
-            <i className="fa-solid fa-arrow-left text-xs" />
-            <span>Zurück zum Dashboard</span>
-          </button>
+            label="Zurück zum Dashboard"
+            className="mb-3"
+          />
           <h1 className="text-2xl md:text-3xl font-black uppercase tracking-wide text-slate-900 flex items-center gap-3">
             <span className="w-10 h-10 rounded-2xl bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center text-lg shrink-0">
               <i className="fa-solid fa-calculator" />

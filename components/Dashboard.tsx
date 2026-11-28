@@ -11,13 +11,12 @@ import { TIME_SLOTS, INITIAL_USERS } from "../constants";
 import { Booking, User, Role, DynamicLeague } from "../types";
 import { ClubSettings, listenToSettings, listenToBookings, listenToClubs, saveBooking } from "../services/db";
 import { getUserClubs, getCanonicalClubId, KNOWN_CLUBS_STAMMDATEN } from "../lib/userUtils";
-import { loginWithUsername } from "../lib/firebase";
+import { loginWithUsername, db, auth } from "../lib/firebase";
 import { UserAvatar } from "./UserAvatar";
 import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "../lib/firebase";
 import { createLeagueMatch, listenToDynamicLeagues, isLeagueActiveDoc } from "../services/league";
 import { checkPlayerCollisionAsync } from "../services/collisionService";
-import { getWaterfallAssignedLeague, isPlayerEligibleForLeague } from "../utils/playerHelper";
+import { getWaterfallAssignedLeague, isPlayerEligibleForLeague, resolvePlayerDisplayName } from "../utils/playerHelper";
 import { DEFAULT_DYNAMIC_LEAGUES } from "../services/db";
 import { hasYouthRules, getActiveGuestCategories, buildBookingFeeContext, calculateBookingFee, formatAppliedRate } from "../utils/guestFeeCalculator";
 import { getRecommendedPartners } from "../utils/partnerRecommender";
@@ -28,6 +27,7 @@ import { EquipmentSelector } from "./booking/EquipmentSelector";
 import { GuestCountStepper } from "./booking/GuestCountStepper";
 import { EquipmentResource } from "../types";
 import { Lock } from "lucide-react";
+import { MobileBackButton } from "./MobileBackButton";
 
 const FIRST_NAMES_DB = [
   "marcandreterstegen",
@@ -1864,6 +1864,36 @@ const Dashboard: React.FC<DashboardProps> = ({
     return dates;
   }, [selectedDate]);
 
+  const mobileWeekScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollMobileWeekToToday = useCallback(
+    (container: HTMLDivElement | null) => {
+      if (!container) return;
+      const targetDate = weekDates.includes(todayStr) ? todayStr : selectedDate;
+      const targetEl = container.querySelector<HTMLElement>(
+        `[data-week-date="${targetDate}"]`,
+      );
+      if (!targetEl) return;
+      const top = Math.max(0, targetEl.offsetTop - 6);
+      container.scrollTo({ top, behavior: "auto" });
+    },
+    [weekDates, todayStr, selectedDate],
+  );
+
+  useEffect(() => {
+    if (!isMobile || viewType !== "week") return;
+    const raf = requestAnimationFrame(() => {
+      scrollMobileWeekToToday(mobileWeekScrollRef.current);
+    });
+    const timer = setTimeout(() => {
+      scrollMobileWeekToToday(mobileWeekScrollRef.current);
+    }, 280);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [isMobile, viewType, scrollMobileWeekToToday]);
+
 
   const getBooking = (
     date: string,
@@ -2715,7 +2745,7 @@ const Dashboard: React.FC<DashboardProps> = ({
         endTime: endTime,
         players: [
           currentUser,
-          ...(leagueOpponentId ? [{ id: leagueOpponentId, name: leagueOpponent }] : [leagueOpponent]),
+          ...(selectedOpponentUser?.id ? [{ id: selectedOpponentUser.id, name: leagueOpponent }] : [leagueOpponent]),
         ],
         editingBookingId: selectedSlot.editingId,
         currentClubId: selectedFacilityClubId || settings?.vereinsId,
@@ -3366,6 +3396,215 @@ const Dashboard: React.FC<DashboardProps> = ({
       </div>
     );
   };
+
+  const publicLoginModal =
+    isPublicLoginModalOpen &&
+    createPortal(
+      <div
+        className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 select-none"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            setIsPublicLoginModalOpen(false);
+            setInlineLoginError(null);
+            setPendingBookingSlot(null);
+          }
+        }}
+      >
+        <div className="relative max-w-md w-full bg-white rounded-2xl p-6 md:p-8 border border-slate-200 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setIsPublicLoginModalOpen(false);
+              setInlineLoginError(null);
+              setPendingBookingSlot(null);
+            }}
+            className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 cursor-pointer"
+          >
+            <i className="fa-solid fa-xmark text-lg"></i>
+          </button>
+
+          <div className="text-center space-y-2 pt-2">
+            <div
+              className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto shadow-md text-white text-xl"
+              style={{ backgroundColor: settings?.primaryColor || "var(--color-primary)" }}
+            >
+              {settings?.logoUrl || settings?.headerLogoUrl ? (
+                <img
+                  src={settings?.headerLogoUrl || settings?.logoUrl}
+                  alt="Logo"
+                  className="w-9 h-9 object-contain"
+                />
+              ) : (
+                <i className="fa-solid fa-right-to-bracket"></i>
+              )}
+            </div>
+            <h3 className="text-lg font-black uppercase tracking-tight text-slate-800">
+              Vereinslogin
+            </h3>
+            <p className="text-xs text-slate-500 font-medium leading-relaxed">
+              {inlineLoginPrompt || "Melde dich an, um Plätze zu reservieren und alle Details einzusehen."}
+            </p>
+          </div>
+
+          {inlineLoginError && (
+            <div className="bg-rose-50 border-x-4 border-rose-500 text-rose-700 p-3 rounded-r-xl flex items-center gap-3 text-xs font-bold shadow-sm">
+              <i className="fa-solid fa-circle-exclamation text-base shrink-0"></i>
+              <span>{inlineLoginError}</span>
+            </div>
+          )}
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setInlineLoginError(null);
+              setIsInlineLoggingIn(true);
+              try {
+                const loggedInUser = await loginWithUsername(
+                  inlineUsername,
+                  inlinePassword,
+                  settings?.vereinsId || settings?.id || "djk-furth"
+                );
+                setIsPublicLoginModalOpen(false);
+                if (onPublicLoginSuccess) {
+                  onPublicLoginSuccess(loggedInUser);
+                }
+              } catch (err: any) {
+                setInlineLoginError(
+                  err.message || "Benutzername oder Passwort falsch."
+                );
+              } finally {
+                setIsInlineLoggingIn(false);
+              }
+            }}
+            className="space-y-4 pt-1"
+          >
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
+                {t("auth.usernameOrEmail", "Benutzername")}
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={inlineUsername}
+                onChange={(e) => setInlineUsername(e.target.value)}
+                className="w-full p-3 border-2 border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-primary)] bg-slate-50 focus:bg-white transition-colors font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
+                placeholder="z. B. max.mustermann"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
+                Passwort
+              </label>
+              <input
+                type="password"
+                required
+                value={inlinePassword}
+                onChange={(e) => setInlinePassword(e.target.value)}
+                className="w-full p-3 border-2 border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-primary)] bg-slate-50 focus:bg-white transition-colors font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
+                placeholder="••••••••"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isInlineLoggingIn}
+              style={{
+                backgroundColor:
+                  settings?.primaryColor || "var(--color-primary)",
+              }}
+              className="w-full text-white hover:brightness-95 disabled:opacity-50 rounded-xl shadow-md transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 h-10 text-sm font-black cursor-pointer"
+            >
+              {isInlineLoggingIn ? (
+                <>
+                  <i className="fa-solid fa-spinner animate-spin"></i>
+                  <span>Anmeldung läuft...</span>
+                </>
+              ) : (
+                <>
+                  <i className="fa-solid fa-right-to-bracket"></i>
+                  <span>Anmelden</span>
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      </div>,
+      document.body
+    );
+
+  const feeInfoModal =
+    showFeeInfoModal &&
+    liveFeeResult &&
+    createPortal(
+      <div className="fixed inset-0 z-[100000] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150 font-sans">
+          <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+            <div className="flex items-center gap-2 text-emerald-700">
+              <i className="fa-solid fa-circle-info text-base"></i>
+              <h3 className="font-bold text-slate-900 text-sm">
+                Berechnungsgrundlage Gastgebühr
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFeeInfoModal(false)}
+              className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 text-xs font-bold transition-colors"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
+              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Angewendete Regel ({liveFeeResult.mode === 'ADVANCED' ? 'Erweiterter Modus' : 'Einfacher Modus'})
+              </div>
+              <div className="font-bold text-slate-800 text-sm">
+                {liveFeeResult.matchedRuleName || (liveFeeResult.mode === 'ADVANCED' ? 'Standardregel' : 'Standardtarif')}
+              </div>
+              <div className="text-emerald-950 font-bold bg-white p-2.5 rounded-xl border border-emerald-200/90 flex items-center gap-2 text-xs shadow-3xs">
+                <i className="fa-solid fa-tag text-emerald-600 shrink-0 text-xs"></i>
+                <span>{liveFeeResult.appliedRateText || formatAppliedRate(liveFeeResult.action)}</span>
+              </div>
+              {liveFeeResult.matchedRuleId && liveFeeResult.matchedRuleId !== 'DEFAULT_RULE' && liveFeeResult.ruleSentence && (
+                <div className="text-slate-600 text-[11px] font-medium italic pt-1 leading-relaxed">
+                  {liveFeeResult.ruleSentence}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-slate-600">
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Gäste gebucht</span>
+                <span className="font-bold text-slate-800">
+                  {isYouthRulesActive ? `${adultGuestCount} Erw. / ${youthGuestCount} Jugendl.` : (guestCount === 1 ? '1 Gast' : `${guestCount} Gäste`)}
+                </span>
+              </div>
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Berechneter Betrag</span>
+                <span className="font-black text-emerald-700 text-sm">
+                  {liveFeeResult.totalEuro.toFixed(2).replace('.', ',')} €
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowFeeInfoModal(false)}
+              className="px-4 py-2 bg-slate-900 text-white font-bold text-xs rounded-xl hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
+            >
+              Schließen
+            </button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
+
   if (isMobile) {
     const today = new Date();
     const todayStr = getLocalDateString(today);
@@ -3627,7 +3866,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               ? "opacity-90"
                               : "";
                             const pastPointerClass =
-                              isPassed && !isAdmin ? "pointer-events-none" : "";
+                              isPassed && !isAdmin && !(!currentUser && booking) ? "pointer-events-none" : "";
 
                             const dynamicProps = getEventStyleProperties(booking, settings?.primaryColor);
 
@@ -3749,12 +3988,18 @@ const Dashboard: React.FC<DashboardProps> = ({
               transition={{ duration: 0.25 }}
               className="w-full flex flex-col"
             >
-            <motion.div 
+            <motion.div
+              ref={(el) => {
+                mobileWeekScrollRef.current = el;
+                if (el && isMobile && viewType === "week") {
+                  requestAnimationFrame(() => scrollMobileWeekToToday(el));
+                }
+              }}
               key={weekDates[0]}
               initial={isMobile ? { opacity: 0, x: swipeDirection * 45 } : false}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="space-y-2 overflow-y-auto max-h-[calc(100dvh-170px)] mb-0 hide-scrollbar w-full lg:min-h-0 lg:max-h-none"
+              className="relative space-y-2 overflow-y-auto max-h-[calc(100dvh-170px)] mb-0 hide-scrollbar w-full lg:min-h-0 lg:max-h-none"
             >
               {weekDates
                 .map((dateStr) => {
@@ -3792,30 +4037,31 @@ const Dashboard: React.FC<DashboardProps> = ({
                   return (
                     <div
                       key={dateStr}
+                      data-week-date={dateStr}
                       onClick={() => {
                         setSelectedDate(dateStr);
                         setViewType("day");
                       }}
-                      className={`py-2.5 px-3 rounded-2xl border transition-all cursor-pointer active:scale-[0.98] flex items-center justify-between gap-3 ${
+                      className={`py-2.5 px-3 rounded-2xl transition-all cursor-pointer active:scale-[0.98] flex items-center justify-between gap-3 ${
                         isPastDate
-                          ? "bg-slate-50/80 border-slate-200/80 opacity-60"
+                          ? "bg-slate-50/80 border border-slate-200/80 opacity-60"
                           : isSelected
-                            ? "bg-white border-[var(--color-primary)] ring-1 ring-[var(--color-primary)] shadow-md"
+                            ? "bg-white border-2 border-[var(--color-primary)] shadow-md"
                             : isToday
-                              ? "bg-white border-orange-300 ring-1 ring-orange-300 shadow-md"
-                              : "bg-white border-slate-200 hover:border-slate-300 shadow-sm"
+                              ? "bg-white border-2 border-orange-300 shadow-md"
+                              : "bg-white border border-slate-200 hover:border-slate-300 shadow-sm"
                       }`}
                     >
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1 truncate py-0.5">
+                        <div className="flex items-center truncate py-0.5">
                           <span className={`font-black text-[13px] tracking-tight leading-normal ${isPastDate ? "text-slate-600" : "text-[var(--color-primary)]"}`}>
-                            {weekdayLong}
+                            {weekdayLong},
                           </span>
-                          <span className="text-slate-500 font-bold text-[13px] tracking-tight leading-normal">
-                            , {dateCompact}
+                          <span className="text-slate-500 font-bold text-[13px] tracking-tight leading-normal ml-1">
+                            {dateCompact}
                           </span>
                           {isToday && (
-                            <span className="text-orange-500 font-black ml-1.5 uppercase text-[8.5px] tracking-widest leading-normal shrink-0">
+                            <span className="text-orange-500 font-black ml-2 uppercase text-[8.5px] tracking-widest leading-normal shrink-0">
                               [Heute]
                             </span>
                           )}
@@ -3934,28 +4180,29 @@ const Dashboard: React.FC<DashboardProps> = ({
           createPortal(
             <div className="lg:hidden fixed top-0 left-0 right-0 bottom-16 z-[99999] flex items-stretch justify-center bg-white p-0">
               <div className="bg-[var(--color-primary)] w-full overflow-hidden animate-in fade-in slide-in-from-bottom duration-300 flex flex-col h-full rounded-none border-0 shadow-none">
-                <div className="p-4 text-white flex justify-between items-center relative shrink-0 border-b border-white/10">
-                  <div>
-                    <h3 className="text-xl font-bold uppercase tracking-tight">
+                <div className="py-2 pr-2 pl-3.5 text-white flex justify-between items-center gap-3 relative shrink-0 border-b border-white/10">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-bold uppercase tracking-tight leading-tight truncate">
                       {selectedSlot.editingId && isUserAuthorizedToEdit
                         ? (isLockMode ? t("dashboard.lockCourtTab", "Platz sperren") : t("common.edit", "Bearbeiten"))
                         : translateCourt(selectedCourtInModal || selectedSlot.court)}
                     </h3>
-                    <p className="text-[10px] font-bold text-white mt-0.5 flex items-center gap-1.5">
-                      <i className="fa-solid fa-calendar-day"></i>
-                      {new Date(selectedSlot.date).toLocaleDateString(dateLocale, {
-                        weekday: "long",
-                        day: "2-digit",
-                        month: "long",
-                      })}
+                    <p className="text-[10px] font-bold text-white/90 mt-0.5 flex items-center gap-1.5 truncate">
+                      <i className="fa-solid fa-calendar-day shrink-0"></i>
+                      <span className="truncate">
+                        {new Date(selectedSlot.date).toLocaleDateString(dateLocale, {
+                          weekday: "long",
+                          day: "2-digit",
+                          month: "long",
+                        })}
+                      </span>
                     </p>
                   </div>
-                  <button
+                  <MobileBackButton
                     onClick={() => setIsModalOpen(false)}
-                    className="text-white hover:text-slate-100 transition-colors bg-white/10 w-9 h-9 rounded-full flex items-center justify-center border border-white/20 active:scale-90"
-                  >
-                    <i className="fa-solid fa-xmark text-lg"></i>
-                  </button>
+                    label={t("common.back", "Zurück")}
+                    size="tall"
+                  />
                 </div>
                 
                 {bookingOptions.length > 1 && (
@@ -4115,7 +4362,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         >
                           {TIME_SLOTS.slice(0, -1).map((tSlot) => (
                             <option key={tSlot} value={tSlot}>
-                              {tSlot} {currentLang === "de" ? "Uhr" : ""}
+                              {(i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`}
                             </option>
                           ))}
                         </select>
@@ -4134,7 +4381,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                             TIME_SLOTS.indexOf(isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime) + 1,
                           ).map((tSlot) => (
                             <option key={tSlot} value={tSlot}>
-                              {tSlot} {currentLang === "de" ? "Uhr" : ""}
+                              {(i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`}
                             </option>
                           ))}
                         </select>
@@ -4767,6 +5014,8 @@ const Dashboard: React.FC<DashboardProps> = ({
             </div>,
             document.body,
           )}
+        {publicLoginModal}
+        {feeInfoModal}
       </div>
     );
   }
@@ -6231,205 +6480,8 @@ const Dashboard: React.FC<DashboardProps> = ({
           document.body,
         )}
 
-      {/* Public Calendar Login Modal Overlay */}
-      {isPublicLoginModalOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200 select-none">
-          <div className="relative max-w-md w-full bg-white rounded-2xl p-6 md:p-8 border border-slate-200 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <button
-              type="button"
-              onClick={() => {
-                setIsPublicLoginModalOpen(false);
-                setInlineLoginError(null);
-              }}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 cursor-pointer"
-            >
-              <i className="fa-solid fa-xmark text-lg"></i>
-            </button>
-
-            <div className="text-center space-y-2 pt-2">
-              <div
-                className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto shadow-md text-white text-xl"
-                style={{ backgroundColor: settings?.primaryColor || "var(--color-primary)" }}
-              >
-                {settings?.logoUrl || settings?.headerLogoUrl ? (
-                  <img
-                    src={settings?.headerLogoUrl || settings?.logoUrl}
-                    alt="Logo"
-                    className="w-9 h-9 object-contain"
-                  />
-                ) : (
-                  <i className="fa-solid fa-right-to-bracket"></i>
-                )}
-              </div>
-              <h3 className="text-lg font-black uppercase tracking-tight text-slate-800">
-                Vereinslogin
-              </h3>
-              <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                {inlineLoginPrompt || "Melde dich an, um Plätze zu reservieren und alle Details einzusehen."}
-              </p>
-            </div>
-
-            {inlineLoginError && (
-              <div className="bg-rose-50 border-x-4 border-rose-500 text-rose-700 p-3 rounded-r-xl flex items-center gap-3 text-xs font-bold shadow-sm">
-                <i className="fa-solid fa-circle-exclamation text-base shrink-0"></i>
-                <span>{inlineLoginError}</span>
-              </div>
-            )}
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setInlineLoginError(null);
-                setIsInlineLoggingIn(true);
-                try {
-                  const loggedInUser = await loginWithUsername(
-                    inlineUsername,
-                    inlinePassword,
-                    settings?.id || "djk-furth"
-                  );
-                  setIsPublicLoginModalOpen(false);
-                  if (onPublicLoginSuccess) {
-                    onPublicLoginSuccess(loggedInUser);
-                  }
-                  if (pendingBookingSlot) {
-                    const pending = pendingBookingSlot;
-                    setPendingBookingSlot(null);
-                    setTimeout(() => {
-                      handleSlotClick(pending.date, pending.time, pending.court);
-                    }, 200);
-                  }
-                } catch (err: any) {
-                  setInlineLoginError(
-                    err.message || "Benutzername oder Passwort falsch."
-                  );
-                } finally {
-                  setIsInlineLoggingIn(false);
-                }
-              }}
-              className="space-y-4 pt-1"
-            >
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
-                  {t("auth.usernameOrEmail", "Benutzername")}
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  value={inlineUsername}
-                  onChange={(e) => setInlineUsername(e.target.value)}
-                  className="w-full p-3 border-2 border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-primary)] bg-slate-50 focus:bg-white transition-colors font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  placeholder="z. B. max.mustermann"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5">
-                  Passwort
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={inlinePassword}
-                  onChange={(e) => setInlinePassword(e.target.value)}
-                  className="w-full p-3 border-2 border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-primary)] bg-slate-50 focus:bg-white transition-colors font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  placeholder="••••••••"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isInlineLoggingIn}
-                style={{
-                  backgroundColor:
-                    settings?.primaryColor || "var(--color-primary)",
-                }}
-                className="w-full text-white hover:brightness-95 disabled:opacity-50 rounded-xl shadow-md transition-all active:scale-[0.98] uppercase tracking-widest flex items-center justify-center gap-2 h-10 text-sm font-black cursor-pointer"
-              >
-                {isInlineLoggingIn ? (
-                  <>
-                    <i className="fa-solid fa-spinner animate-spin"></i>
-                    <span>Anmeldung läuft...</span>
-                  </>
-                ) : (
-                  <>
-                    <i className="fa-solid fa-right-to-bracket"></i>
-                    <span>Anmelden</span>
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* --- GUEST FEE RULE EXPLANATION INFO MODAL --- */}
-      {showFeeInfoModal && liveFeeResult && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150 font-sans">
-            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-              <div className="flex items-center gap-2 text-emerald-700">
-                <i className="fa-solid fa-circle-info text-base"></i>
-                <h3 className="font-bold text-slate-900 text-sm">
-                  Berechnungsgrundlage Gastgebühr
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowFeeInfoModal(false)}
-                className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 text-xs font-bold transition-colors"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Angewendete Regel ({liveFeeResult.mode === 'ADVANCED' ? 'Erweiterter Modus' : 'Einfacher Modus'})
-                </div>
-                <div className="font-bold text-slate-800 text-sm">
-                  {liveFeeResult.matchedRuleName || (liveFeeResult.mode === 'ADVANCED' ? 'Standardregel' : 'Standardtarif')}
-                </div>
-                <div className="text-emerald-950 font-bold bg-white p-2.5 rounded-xl border border-emerald-200/90 flex items-center gap-2 text-xs shadow-3xs">
-                  <i className="fa-solid fa-tag text-emerald-600 shrink-0 text-xs"></i>
-                  <span>{liveFeeResult.appliedRateText || formatAppliedRate(liveFeeResult.action)}</span>
-                </div>
-                {liveFeeResult.matchedRuleId && liveFeeResult.matchedRuleId !== 'DEFAULT_RULE' && liveFeeResult.ruleSentence && (
-                  <div className="text-slate-600 text-[11px] font-medium italic pt-1 leading-relaxed">
-                    {liveFeeResult.ruleSentence}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-slate-600">
-                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Gäste gebucht</span>
-                  <span className="font-bold text-slate-800">
-                    {isYouthRulesActive ? `${adultGuestCount} Erw. / ${youthGuestCount} Jugendl.` : (guestCount === 1 ? '1 Gast' : `${guestCount} Gäste`)}
-                  </span>
-                </div>
-                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Berechneter Betrag</span>
-                  <span className="font-black text-emerald-700 text-sm">
-                    {liveFeeResult.totalEuro.toFixed(2).replace('.', ',')} €
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowFeeInfoModal(false)}
-                className="px-4 py-2 bg-slate-900 text-white font-bold text-xs rounded-xl hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
-              >
-                Schließen
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {publicLoginModal}
+      {feeInfoModal}
     </div>
   );
 };

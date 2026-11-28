@@ -5,6 +5,7 @@ import { LeaguePlayer, User, LeagueMatch } from '../types';
 import { createLeagueMatch, updateLeagueMatchResult, editLeagueMatchResult, abortLeagueMatch, getLeagueConfigVersions } from '../services/league';
 import { calculatePoints, applyDecay, LeaguePointConfig, getConfigForDate } from '../services/leagueEngine';
 import { KNOWN_CLUBS_STAMMDATEN } from '../lib/userUtils';
+import { MobileBackButton } from './MobileBackButton';
 
 interface LeagueResultDrawerProps {
   match?: LeagueMatch | null;
@@ -543,7 +544,7 @@ export function LeagueResultDrawer({
           >
             {/* Header with primary color (Grün) */}
             <div
-              className="p-4 px-5 text-white flex justify-between items-start relative shrink-0 shadow-md overflow-hidden"
+              className="py-2 pr-2 pl-3.5 lg:px-5 lg:py-4 text-white flex justify-between items-center gap-3 relative shrink-0 shadow-md overflow-hidden"
               style={{ backgroundColor: primaryColor || 'var(--color-primary)' }}
             >
               {/* Background Relief Watermark */}
@@ -563,13 +564,13 @@ export function LeagueResultDrawer({
                 </svg>
               </div>
 
-              <div className="relative z-10 min-w-0 pr-4">
-                <div className="text-[11px] uppercase font-black tracking-widest text-white/80 flex items-center gap-1.5">
+              <div className="min-w-0 flex-1 pr-2 relative z-10">
+                <div className="text-[10px] uppercase font-black tracking-widest text-white/80 flex items-center gap-1.5 leading-tight">
                   <i className="fa-solid fa-trophy text-amber-300"></i>
                   {isEditMode ? 'Ergebnis bearbeiten' : 'Ergebnis eintragen'}
                 </div>
-                <div className="text-lg font-black flex items-center gap-2 mt-0.5 text-white truncate">
-                  <span>{formattedDate || 'Hobbyligamatch'}</span>
+                <div className="text-base lg:text-lg font-black flex items-center gap-2 mt-0.5 leading-tight text-white truncate">
+                  <span className="truncate">{formattedDate || 'Hobbyligamatch'}</span>
                   {displayCourt && (
                     <>
                       <span>•</span>
@@ -577,14 +578,22 @@ export function LeagueResultDrawer({
                     </>
                   )}
                 </div>
-                <div className="text-xs text-white/80 mt-0.5 font-medium">
+                <div className="hidden lg:block text-xs text-white/80 mt-0.5 font-medium truncate">
                   {isEditMode ? 'Korrektur innerhalb der 24h-Frist' : 'Hobbyligamatch erfassen'}
                 </div>
               </div>
+
+              <MobileBackButton
+                onClick={onClose}
+                label="Zurück"
+                size="tall"
+                className="lg:hidden relative z-10"
+              />
+
               <button
                 type="button"
                 onClick={onClose}
-                className="text-white/80 hover:text-white transition-colors bg-white/10 hover:bg-white/20 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm shrink-0 relative z-10 text-base font-medium cursor-pointer"
+                className="hidden lg:flex text-white/80 hover:text-white transition-colors bg-white/10 hover:bg-white/20 w-8 h-8 rounded-full items-center justify-center backdrop-blur-sm shrink-0 relative z-10 text-base font-medium cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-base"></i>
               </button>

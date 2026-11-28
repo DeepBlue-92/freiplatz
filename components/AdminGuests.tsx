@@ -895,10 +895,10 @@ const AdminGuests: React.FC<AdminGuestsProps> = ({
 
   return (
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
-      {/* 1. TOP HEADER CARD (Matches Ranking.tsx) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 md:p-5">
-        <div className={`flex flex-row justify-between items-center gap-2 md:gap-4 ${!isAdmin ? "hidden md:flex" : "flex"}`}>
-          <div className="hidden md:flex items-center gap-3">
+      {/* 1. TOP HEADER CARD (Für Mitglieder mobil komplett ausgeblendet, für Admins kompakt nur Export) */}
+      <div className={`bg-white rounded-2xl border border-slate-200/80 shadow-sm ${!isAdmin ? "hidden lg:block lg:p-5" : "p-2.5 sm:p-3 lg:p-5"}`}>
+        <div className="flex flex-row justify-between items-center gap-2 lg:gap-4">
+          <div className="hidden lg:flex items-center gap-3">
             <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] flex items-center justify-center shrink-0">
               <Ticket className="w-5 h-5 text-[var(--color-primary)]" strokeWidth={1.8} />
             </div>
@@ -917,15 +917,15 @@ const AdminGuests: React.FC<AdminGuestsProps> = ({
           </div>
 
           {isAdmin && (
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto justify-end">
               <button
                 type="button"
                 onClick={handleDownloadCSV}
-                className="bg-[var(--color-primary)] text-white hover:bg-black uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-medium"
+                className="w-full lg:w-auto bg-[var(--color-primary)] text-white hover:bg-black uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-medium"
                 title="CSV Export"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">{t("guests.csvExport", "CSV EXPORT")}</span>
+                <span>{t("guests.csvExport", "CSV EXPORT")}</span>
               </button>
             </div>
           )}

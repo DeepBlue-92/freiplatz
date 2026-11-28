@@ -572,10 +572,10 @@ export const ChampionshipTournamentStartWizard: React.FC<ChampionshipTournamentS
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer font-bold text-xs"
+              className="min-h-[44px] px-3 text-slate-700 hover:text-slate-900 bg-slate-100 lg:bg-transparent hover:bg-slate-200/80 lg:hover:bg-slate-100 border border-slate-200 lg:border-transparent rounded-xl transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer font-black uppercase text-[10px] tracking-wider shrink-0"
               title="Zurück zur Übersicht"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
               <span>Zurück</span>
             </button>
             <div className="h-6 w-px bg-slate-200 hidden sm:block" />

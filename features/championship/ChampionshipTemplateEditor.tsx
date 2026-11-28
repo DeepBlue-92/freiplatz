@@ -547,11 +547,12 @@ export const ChampionshipTemplateEditor: React.FC<ChampionshipTemplateEditorProp
           <button
             type="button"
             onClick={onBack}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-bold text-xs transition-all cursor-pointer shadow-xs flex items-center gap-2 shrink-0"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-100 lg:bg-white hover:bg-slate-200/70 lg:hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-black uppercase text-[10px] tracking-wider transition-all active:scale-95 cursor-pointer shadow-xs flex items-center gap-1.5 shrink-0"
             title="Zurück zur Vorlagenübersicht"
           >
-            <ArrowLeft className="w-4 h-4 text-slate-500" />
-            <span>← Zurück zur Vorlagenübersicht</span>
+            <ArrowLeft className="w-3.5 h-3.5 text-slate-600 shrink-0" strokeWidth={2.25} />
+            <span className="lg:hidden">Zurück</span>
+            <span className="hidden lg:inline">Zurück zur Vorlagenübersicht</span>
           </button>
 
           <div>

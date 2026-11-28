@@ -8,7 +8,7 @@ import {
   deleteArbeitseinsatz,
 } from "../services/db";
 import { motion, AnimatePresence } from "motion/react";
-import { Briefcase, Search } from "lucide-react";
+import { Briefcase, Search, ChevronLeft, ChevronRight } from "lucide-react";
 
 interface ArbeitseinsaetzeProps {
   currentUser: User;
@@ -796,10 +796,10 @@ const Arbeitseinsaetze: React.FC<ArbeitseinsaetzeProps> = ({
 
   return (
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full select-none font-sans flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 md:p-6 space-y-5 lg:space-y-6 flex flex-col">
-        {/* Integrated Page Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pb-4 md:pb-6 border-b border-slate-100">
-          <div className="flex items-center gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-3.5 sm:p-4 lg:p-6 space-y-4 lg:space-y-6 flex flex-col">
+        {/* Integrated Page Header (Titelblock mobil ausgeblendet) */}
+        <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 lg:pb-6 lg:border-b lg:border-slate-100">
+          <div className="hidden lg:flex items-center gap-3">
             <div className="p-3 bg-emerald-50 rounded-2xl items-center justify-center shrink-0 text-[var(--color-primary)]">
               <Briefcase className="w-5 h-5 text-[var(--color-primary)]" />
             </div>
@@ -815,12 +815,12 @@ const Arbeitseinsaetze: React.FC<ArbeitseinsaetzeProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-stretch md:self-auto justify-end">
+          <div className="flex items-center gap-2 w-full lg:w-auto justify-end">
             <button
               type="button"
               onClick={handleOpenSlider}
               style={{ backgroundColor: primaryColor || "var(--color-primary)" }}
-              className="bg-[var(--color-primary)] text-white hover:bg-black uppercase tracking-widest px-3.5 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-bold"
+              className="w-full lg:w-auto bg-[var(--color-primary)] text-white hover:bg-black uppercase tracking-widest px-3.5 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-bold"
             >
               <i className="fa-solid fa-plus text-xs"></i>
               <span>EINSATZ EINTRAGEN</span>
@@ -1294,22 +1294,30 @@ const Arbeitseinsaetze: React.FC<ArbeitseinsaetzeProps> = ({
           {/* Pagination Controls */}
           {filteredEntries.length > ITEMS_PER_PAGE && (
             <div className="flex justify-between items-center mt-2 px-1">
-              <button 
+              <button
+                type="button"
                 disabled={entriesPage === 1}
                 onClick={() => setEntriesPage(p => Math.max(1, p - 1))}
-                className="px-3 py-1.5 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Vorherige Seite"
+                title="Vorherige Seite"
+                className="min-w-[44px] min-h-[44px] sm:px-3 sm:py-1.5 flex items-center justify-center gap-1 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer active:scale-95 transition-all"
               >
-                <i className="fa-solid fa-chevron-left mr-1"></i> Zurück
+                <ChevronLeft className="w-4 h-4" strokeWidth={2.25} />
+                <span className="hidden sm:inline">Vorherige</span>
               </button>
               <div className="text-xs font-medium text-slate-500">
                 Seite {entriesPage} von {Math.ceil(filteredEntries.length / ITEMS_PER_PAGE)}
               </div>
-              <button 
+              <button
+                type="button"
                 disabled={entriesPage >= Math.ceil(filteredEntries.length / ITEMS_PER_PAGE)}
                 onClick={() => setEntriesPage(p => p + 1)}
-                className="px-3 py-1.5 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Nächste Seite"
+                title="Nächste Seite"
+                className="min-w-[44px] min-h-[44px] sm:px-3 sm:py-1.5 flex items-center justify-center gap-1 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer active:scale-95 transition-all"
               >
-                Weiter <i className="fa-solid fa-chevron-right ml-1"></i>
+                <span className="hidden sm:inline">Nächste</span>
+                <ChevronRight className="w-4 h-4" strokeWidth={2.25} />
               </button>
             </div>
           )}
@@ -1417,22 +1425,30 @@ const Arbeitseinsaetze: React.FC<ArbeitseinsaetzeProps> = ({
             {/* Pagination for Members */}
             {userStats.length > ITEMS_PER_PAGE && (
               <div className="flex justify-between items-center mt-3 px-1">
-                <button 
+                <button
+                  type="button"
                   disabled={usersPage === 1}
                   onClick={() => setUsersPage(p => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  aria-label="Vorherige Seite"
+                  title="Vorherige Seite"
+                  className="min-w-[44px] min-h-[44px] sm:px-3 sm:py-1.5 flex items-center justify-center gap-1 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer active:scale-95 transition-all"
                 >
-                  <i className="fa-solid fa-chevron-left mr-1"></i> Zurück
+                  <ChevronLeft className="w-4 h-4" strokeWidth={2.25} />
+                  <span className="hidden sm:inline">Vorherige</span>
                 </button>
                 <div className="text-xs font-medium text-slate-500">
                   Seite {usersPage} von {Math.ceil(userStats.length / ITEMS_PER_PAGE)}
                 </div>
-                <button 
+                <button
+                  type="button"
                   disabled={usersPage >= Math.ceil(userStats.length / ITEMS_PER_PAGE)}
                   onClick={() => setUsersPage(p => p + 1)}
-                  className="px-3 py-1.5 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  aria-label="Nächste Seite"
+                  title="Nächste Seite"
+                  className="min-w-[44px] min-h-[44px] sm:px-3 sm:py-1.5 flex items-center justify-center gap-1 text-xs font-bold text-slate-600 uppercase bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer active:scale-95 transition-all"
                 >
-                  Weiter <i className="fa-solid fa-chevron-right ml-1"></i>
+                  <span className="hidden sm:inline">Nächste</span>
+                  <ChevronRight className="w-4 h-4" strokeWidth={2.25} />
                 </button>
               </div>
             )}

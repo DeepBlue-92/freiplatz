@@ -387,8 +387,8 @@ const AdminReports: React.FC<AdminReportsProps> = ({
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden p-4 md:p-6">
         {/* Upper Dashboard header area */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-0 md:gap-4 mb-3 pb-3 md:mb-6 md:pb-6 border-b border-slate-100">
-          <div className="hidden md:flex items-center gap-3">
+        <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-0 lg:gap-4 mb-4 pb-3 lg:mb-6 lg:pb-6 border-b border-slate-100">
+          <div className="hidden lg:flex items-center gap-3">
             <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] animate-pulse-subtle">
               <BarChart3 className="w-5 h-5 text-[var(--color-primary)]" />
             </div>
@@ -405,11 +405,11 @@ const AdminReports: React.FC<AdminReportsProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 md:gap-4 w-full md:w-auto self-stretch md:self-auto justify-between md:justify-end mt-1 md:mt-0">
+          <div className="flex items-center gap-2 lg:gap-4 w-full lg:w-auto self-stretch lg:self-auto justify-end">
             <button
               onClick={downloadCSV}
               type="button"
-              className="bg-[var(--color-primary)] text-white hover:bg-black uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-medium"
+              className="w-full lg:w-auto bg-[var(--color-primary)] text-white hover:bg-black uppercase tracking-widest px-3 md:px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5 md:gap-2 cursor-pointer border border-transparent outline-none whitespace-nowrap text-xs font-medium"
             >
               <Download className="w-3.5 h-3.5" />{" "}
               {t("reports.csvExport", "CSV EXPORT")}

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { USER_HELP_CATEGORIES, HelpCategory, HelpArticle } from '../../data/docs/userHelpData';
 import { RichTextRenderer } from '../RichText';
+import { MobileBackButton } from '../MobileBackButton';
 
 interface UserHelpModalProps {
   isOpen?: boolean;
@@ -92,40 +93,49 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
   const content = (
     <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl overflow-hidden flex flex-col h-full max-h-[90dvh] select-text">
       {/* Top Header */}
-      <div className="bg-gradient-to-r from-emerald-950 via-[#1b4332] to-[#2d6a4f] text-white p-5 sm:p-7 relative shrink-0">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      <div className="bg-gradient-to-r from-emerald-950 via-[#1b4332] to-[#2d6a4f] text-white pt-2 pr-2 pl-3.5 pb-3.5 lg:p-7 relative shrink-0">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer mr-1"
+                className="hidden lg:flex w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white items-center justify-center transition-colors cursor-pointer mr-1 shrink-0"
                 title="Zurück"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <div className="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 flex items-center justify-center text-lime-400">
-              <HelpCircle className="w-6 h-6" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 flex items-center justify-center text-lime-400 shrink-0">
+              <HelpCircle className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white flex items-center gap-2">
-                Hilfe &amp; Funktionen
-                <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-lime-400 text-slate-950">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-2xl font-black uppercase tracking-tight text-white flex items-center gap-2 truncate leading-tight">
+                <span className="truncate">Hilfe &amp; Funktionen</span>
+                <span className="hidden sm:inline-block text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-lime-400 text-slate-950 shrink-0">
                   Offiziell
                 </span>
               </h2>
-              <p className="text-xs text-emerald-100 font-medium mt-0.5">
+              <p className="text-xs text-emerald-100 font-medium mt-0.5 truncate leading-tight">
                 Schritt-für-Schritt-Anleitungen für alle Club-Mitglieder
               </p>
             </div>
           </div>
 
+          {(onBack || onClose) && (
+            <MobileBackButton
+              onClick={onBack || onClose!}
+              label="Zurück"
+              size="tall"
+              className="lg:hidden"
+            />
+          )}
+
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="hidden lg:flex w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white items-center justify-center transition-colors cursor-pointer shrink-0"
               title="Schließen"
             >
               <X className="w-5 h-5" />

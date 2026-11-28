@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { collection, query, limit, getDocs, doc, getDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, isFirebaseConfigured } from '../lib/firebase';
 
 export interface SystemStatus {
   isInitialized: boolean;
@@ -28,14 +28,29 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const checkSystemInitialization = async () => {
     setIsLoading(true);
     setError(null);
+
+    if (!isFirebaseConfigured) {
+      setIsInitialized(false);
+      setMultiTenantMode(true);
+      setIsLoading(false);
+      return;
+    }
+
+    let usersTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    let statusTimeoutId: ReturnType<typeof setTimeout> | undefined;
+
     try {
-      // 1. limit(1) Abfrage auf Firestore 'users'-Collection with 2.5s timeout guard
+      // 1. limit(1) Abfrage auf Firestore 'users'-Collection with 8s timeout guard
       const usersRef = collection(db, 'users');
       const usersQuery = query(usersRef, limit(1));
-      const usersTimeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Timeout checking users collection")), 2500)
-      );
+      const usersTimeoutPromise = new Promise<never>((_, reject) => {
+        usersTimeoutId = setTimeout(
+          () => reject(new Error("Timeout checking users collection")),
+          8000
+        );
+      });
       const usersSnap = await Promise.race([getDocs(usersQuery), usersTimeoutPromise]);
+      if (usersTimeoutId) clearTimeout(usersTimeoutId);
 
       if (usersSnap.empty) {
         // Fall A: 0 Nutzer gefunden -> Frisches System, Setup erforderlich
@@ -48,10 +63,14 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
         // Lade optionales system/status Dokument
         try {
           const statusDocRef = doc(db, 'system', 'status');
-          const statusTimeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Timeout checking system/status")), 1500)
-          );
+          const statusTimeoutPromise = new Promise<never>((_, reject) => {
+            statusTimeoutId = setTimeout(
+              () => reject(new Error("Timeout checking system/status")),
+              4000
+            );
+          });
           const statusSnap = await Promise.race([getDoc(statusDocRef), statusTimeoutPromise]);
+          if (statusTimeoutId) clearTimeout(statusTimeoutId);
 
           if (statusSnap.exists()) {
             const data = statusSnap.data();
@@ -61,17 +80,32 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
             setMultiTenantMode(true);
           }
         } catch (statusErr) {
+          if (statusTimeoutId) clearTimeout(statusTimeoutId);
           console.warn("Could not read system/status document, fallback to multiTenantMode=true:", statusErr);
           setMultiTenantMode(true);
         }
       }
     } catch (err: any) {
-      console.error("Error checking system initialization status:", err);
-      setError(err instanceof Error ? err : new Error(String(err)));
+      if (usersTimeoutId) clearTimeout(usersTimeoutId);
+      const errMsg = String(err?.message || err);
+      const isTransient =
+        errMsg.includes("Timeout") ||
+        errMsg.includes("offline") ||
+        errMsg.includes("unavailable") ||
+        err?.code === "unavailable";
+
+      if (isTransient) {
+        console.warn("System initialization check timed out or offline, using default initialized state:", errMsg);
+      } else {
+        console.warn("System initialization check fallback triggered:", err);
+      }
+      setError(err instanceof Error ? err : new Error(errMsg));
       // Im Zweifel bei bestehendem System nicht fälschlich in Setup sperren
       setIsInitialized(true);
       setMultiTenantMode(true);
     } finally {
+      if (usersTimeoutId) clearTimeout(usersTimeoutId);
+      if (statusTimeoutId) clearTimeout(statusTimeoutId);
       setIsLoading(false);
     }
   };
