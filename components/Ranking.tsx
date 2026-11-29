@@ -4,6 +4,7 @@ import { RankingState, User, RankingEntry, Role, Person } from "../types";
 import { ClubSettings } from "../services/db";
 import { motion, AnimatePresence } from "motion/react";
 import { PlayerContactModal } from "./PlayerContactModal";
+import { UserAvatar, preloadAvatarUrls } from "./UserAvatar";
 
 interface RankingProps {
   data: RankingState;
@@ -57,11 +58,10 @@ const getUserObject = (
   );
 };
 
-const getUserDisplayName = (
+const formatResolvedDisplayName = (
   rawName: string,
-  users: Record<string, User> = {}
+  u: User | null
 ): string => {
-  const u = getUserObject(rawName, users);
   if (u) {
     const fullName = `${u.firstName || ""} ${u.lastName || ""}`.trim();
     if (fullName) return fullName;
@@ -162,6 +162,59 @@ const RankingView: React.FC<RankingProps> = ({
     return currentCategory.entries || [];
   }, [currentCategory]);
 
+  // O(1) Lookup-Index für alle Vereinsmitglieder (verhindert wiederholte Linearsuchen je Zeile)
+  const userLookupMap = useMemo(() => {
+    const map = new Map<string, User>();
+    if (!users) return map;
+
+    for (const [key, u] of Object.entries(users) as Array<[string, User]>) {
+      if (!u) continue;
+      const cleanKey = key.trim().toLowerCase();
+      if (cleanKey && !map.has(cleanKey)) map.set(cleanKey, u);
+    }
+
+    for (const u of Object.values(users) as User[]) {
+      if (!u) continue;
+      const full = `${u.firstName || ""} ${u.lastName || ""}`.trim().toLowerCase();
+      const reverseFull = `${u.lastName || ""}, ${u.firstName || ""}`
+        .trim()
+        .replace(/^, |,$/, "")
+        .toLowerCase();
+      const candidates = [
+        (u.id || "").trim().toLowerCase(),
+        (u.name || "").trim().toLowerCase(),
+        ((u as any).username || "").trim().toLowerCase(),
+        (u.klarname || "").trim().toLowerCase(),
+        full,
+        reverseFull,
+      ];
+      for (const candidate of candidates) {
+        if (candidate && !map.has(candidate)) {
+          map.set(candidate, u);
+        }
+      }
+    }
+    return map;
+  }, [users]);
+
+  const resolveRankingUser = (rawName: string): User | null => {
+    if (!rawName || !users) return null;
+    const trimmed = rawName.trim();
+    const lower = trimmed.toLowerCase();
+    return users[trimmed] || users[lower] || userLookupMap.get(lower) || null;
+  };
+
+  // Profilbilder der aktiven Kategorie priorisiert vorwärmen (Top-Ränge zuerst)
+  useEffect(() => {
+    if (!rawEntries.length) return;
+    const urls = rawEntries
+      .map((entry) => resolveRankingUser(entry.userName)?.avatarUrl)
+      .filter((url): url is string => Boolean(url));
+    if (urls.length > 0) {
+      preloadAvatarUrls(urls, 60);
+    }
+  }, [rawEntries, userLookupMap]);
+
   const filteredEntries = rawEntries;
 
   // Pyramid data structure (based on all raw entries)
@@ -257,8 +310,8 @@ const RankingView: React.FC<RankingProps> = ({
     );
   };
 
-  const handleOpenContact = (entry: RankingEntry, rank: number) => {
-    const u = getUserObject(entry.userName, users);
+  const handleOpenContact = (entry: RankingEntry, rank: number, preResolved?: User | null) => {
+    const u = preResolved !== undefined ? preResolved : resolveRankingUser(entry.userName);
     if (u) {
       setSelectedContactUser(u);
       setSelectedContactRank(rank);
@@ -277,9 +330,9 @@ const RankingView: React.FC<RankingProps> = ({
     }
   };
 
-  const isEntryCurrentUser = (entry: RankingEntry): boolean => {
+  const isEntryCurrentUser = (entry: RankingEntry, preResolved?: User | null): boolean => {
     if (!currentUser) return false;
-    const u = getUserObject(entry.userName, users);
+    const u = preResolved !== undefined ? preResolved : resolveRankingUser(entry.userName);
     if (u && u.id === currentUser.id) return true;
     const eLower = (entry.userName || "").toLowerCase().trim();
     return (
@@ -392,7 +445,7 @@ const RankingView: React.FC<RankingProps> = ({
                             return (
                               <div
                                 key={`empty-${rowIndex}-${colIndex}`}
-                                className="w-[125px] md:w-[180px] invisible h-px shrink-0"
+                                className="w-[156px] md:w-[196px] invisible h-px shrink-0"
                               ></div>
                             );
                           const absoluteIdx =
@@ -408,21 +461,22 @@ const RankingView: React.FC<RankingProps> = ({
                           const isFirst = absoluteIdx === 0;
                           const isSecond = absoluteIdx === 1;
                           const isThird = absoluteIdx === 2;
-                          const isCurrent = isEntryCurrentUser(entry);
-                          const displayName = getUserDisplayName(entry.userName, users);
+                          const resolvedUser = resolveRankingUser(entry.userName);
+                          const isCurrent = isEntryCurrentUser(entry, resolvedUser);
+                          const displayName = formatResolvedDisplayName(entry.userName, resolvedUser);
 
                           return (
                             <div
                               key={entry.id}
-                              className="w-[125px] md:w-[180px] relative group flex flex-col items-center transition-all duration-300 shrink-0"
+                              className="w-[156px] md:w-[196px] relative group flex flex-col items-center transition-all duration-200 shrink-0"
                             >
                               {/* Rank Badge */}
                               <div
-                                className={`absolute -top-1.5 -left-1.5 w-5.5 h-5.5 md:w-6 md:h-6 text-[8.5px] md:text-[10px] rounded-lg flex items-center justify-center font-black z-20 shadow-xs border ${
+                                className={`absolute -top-2 -left-2 w-5.5 h-5.5 md:w-6 md:h-6 text-[8.5px] md:text-[10px] rounded-lg flex items-center justify-center font-black tabular-nums z-20 shadow-xs border ${
                                   isFirst
                                     ? "bg-amber-400 text-amber-950 border-amber-300 ring-2 ring-amber-400/30"
                                     : isSecond
-                                    ? "bg-slate-200 text-slate-800 border-slate-300"
+                                    ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-2 ring-slate-300/60"
                                     : isThird
                                     ? "bg-amber-600 text-white border-amber-500"
                                     : "bg-slate-100 text-slate-700 border-slate-200"
@@ -432,30 +486,46 @@ const RankingView: React.FC<RankingProps> = ({
                               </div>
 
                               <div
-                                onClick={() => handleOpenContact(entry, rankNum)}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => handleOpenContact(entry, rankNum, resolvedUser)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    handleOpenContact(entry, rankNum, resolvedUser);
+                                  }
+                                }}
                                 className={`
-                                  w-full px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl border transition-all relative overflow-visible cursor-pointer hover:shadow-md active:scale-[0.98]
+                                  w-full pl-3.5 pr-2.5 py-2 rounded-xl border transition-all relative overflow-visible cursor-pointer hover:shadow-md active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50
                                   ${
                                     isCurrent
                                       ? "bg-emerald-50/80 border-emerald-400 text-emerald-950 ring-2 ring-emerald-500/30 shadow-xs"
                                       : isFirst
                                       ? "bg-amber-50/80 border-amber-300 text-amber-950 shadow-xs"
                                       : isSecond
-                                      ? "bg-slate-50 border-slate-200 text-slate-900 shadow-xs"
+                                      ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-xs"
                                       : isThird
                                       ? "bg-orange-50/70 border-orange-200 text-orange-950 shadow-xs"
                                       : "bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50/80 shadow-xs"
                                   }
                                 `}
                               >
-                                <div className="flex flex-col items-center justify-center min-h-[30px] md:min-h-[34px] min-w-0">
-                                  {isFirst && (
-                                    <i className="fa-solid fa-crown text-amber-500 text-[9px] mb-0.5"></i>
-                                  )}
-                                  <div className="flex items-center justify-center gap-1 w-full px-1">
-                                    <span className="font-bold text-xs md:text-sm text-slate-800 truncate text-center leading-snug">
+                                <div className="flex items-center gap-2 min-h-[30px] md:min-h-[32px] min-w-0">
+                                  <UserAvatar
+                                    user={resolvedUser}
+                                    name={displayName}
+                                    size={28}
+                                    loading={absoluteIdx < 15 ? "eager" : "lazy"}
+                                    fetchPriority={absoluteIdx < 8 ? "high" : "auto"}
+                                    className="ring-1 ring-slate-900/10"
+                                  />
+                                  <div className="flex items-center gap-1 min-w-0 flex-1">
+                                    <span className="font-bold text-xs md:text-[13px] text-slate-800 truncate leading-snug">
                                       {displayName}
                                     </span>
+                                    {isFirst && (
+                                      <i className="fa-solid fa-crown text-amber-500 text-[9px] shrink-0" aria-hidden="true"></i>
+                                    )}
                                     {isCurrent && (
                                       <span className="text-[7.5px] bg-emerald-600 text-white px-1 py-0.2 rounded font-black tracking-wider uppercase shrink-0">
                                         DU
@@ -503,37 +573,46 @@ const RankingView: React.FC<RankingProps> = ({
                             const isFirst = absoluteIdx === 0;
                             const isSecond = absoluteIdx === 1;
                             const isThird = absoluteIdx === 2;
-                            const isCurrent = isEntryCurrentUser(entry);
-                            const displayName = getUserDisplayName(entry.userName, users);
+                            const resolvedUser = resolveRankingUser(entry.userName);
+                            const isCurrent = isEntryCurrentUser(entry, resolvedUser);
+                            const displayName = formatResolvedDisplayName(entry.userName, resolvedUser);
 
                             return (
                               <div
                                 key={entry.id}
-                                onClick={() => handleOpenContact(entry, rankNum)}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => handleOpenContact(entry, rankNum, resolvedUser)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    handleOpenContact(entry, rankNum, resolvedUser);
+                                  }
+                                }}
                                 className={`
-                                  flex items-center justify-between px-3 py-2 rounded-xl border transition-all duration-200 relative overflow-visible cursor-pointer active:scale-[0.99]
+                                  flex items-center justify-between px-3 py-2 min-h-[46px] rounded-xl border transition-all duration-200 relative overflow-visible cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50
                                   ${
                                     isCurrent
                                       ? "bg-emerald-50/80 border-emerald-400 text-emerald-950 ring-1 ring-emerald-500 shadow-xs"
                                       : isFirst
                                       ? "bg-amber-50/80 border-amber-300 text-amber-950 shadow-xs"
                                       : isSecond
-                                      ? "bg-slate-50 border-slate-200 text-slate-900 shadow-xs"
+                                      ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-xs"
                                       : isThird
                                       ? "bg-orange-50/70 border-orange-200 text-orange-950 shadow-xs"
                                       : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-xs"
                                   }
                                 `}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <div
                                     className={`
-                                      w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black border shrink-0
+                                      w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black tabular-nums border shrink-0
                                       ${
                                         isFirst
                                           ? "bg-amber-400 text-amber-950 border-amber-300"
                                           : isSecond
-                                          ? "bg-slate-200 text-slate-800 border-slate-300"
+                                          ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/60"
                                           : isThird
                                           ? "bg-orange-500 text-white border-orange-400"
                                           : "bg-slate-100 text-slate-700 border-slate-200"
@@ -542,12 +621,23 @@ const RankingView: React.FC<RankingProps> = ({
                                   >
                                     {rankNum}
                                   </div>
-                                  <div className="flex items-center gap-1.5 truncate">
+                                  <UserAvatar
+                                    user={resolvedUser}
+                                    name={displayName}
+                                    size={30}
+                                    loading={absoluteIdx < 15 ? "eager" : "lazy"}
+                                    fetchPriority={absoluteIdx < 8 ? "high" : "auto"}
+                                    className="ring-1 ring-slate-900/10"
+                                  />
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
                                     <span className="font-bold text-xs text-slate-800 truncate">
                                       {displayName}
                                     </span>
+                                    {isFirst && (
+                                      <i className="fa-solid fa-crown text-amber-500 text-[10px] shrink-0" aria-hidden="true"></i>
+                                    )}
                                     {isCurrent && (
-                                      <span className="text-[7.5px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black tracking-wider uppercase">
+                                      <span className="text-[7.5px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black tracking-wider uppercase shrink-0">
                                         DU
                                       </span>
                                     )}
@@ -570,37 +660,46 @@ const RankingView: React.FC<RankingProps> = ({
                     const isFirst = index === 0;
                     const isSecond = index === 1;
                     const isThird = index === 2;
-                    const isCurrent = isEntryCurrentUser(entry);
-                    const displayName = getUserDisplayName(entry.userName, users);
+                    const resolvedUser = resolveRankingUser(entry.userName);
+                    const isCurrent = isEntryCurrentUser(entry, resolvedUser);
+                    const displayName = formatResolvedDisplayName(entry.userName, resolvedUser);
 
                     return (
                       <div
                         key={entry.id}
-                        onClick={() => handleOpenContact(entry, index + 1)}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleOpenContact(entry, index + 1, resolvedUser)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleOpenContact(entry, index + 1, resolvedUser);
+                          }
+                        }}
                         className={`
-                          w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border transition-all duration-200 relative overflow-visible cursor-pointer select-none
+                          w-full flex items-center justify-between px-3.5 py-2.5 min-h-[50px] rounded-xl border transition-all duration-200 relative overflow-visible cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50
                           ${
                             isCurrent
                               ? "bg-emerald-50/70 border-emerald-400 text-emerald-950 ring-1 ring-emerald-500/40 shadow-sm"
                               : isFirst
                               ? "bg-amber-50/70 border-amber-300 text-amber-950 shadow-2xs"
                               : isSecond
-                              ? "bg-slate-50 border-slate-200 text-slate-900 shadow-2xs"
+                              ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-2xs"
                               : isThird
                               ? "bg-orange-50/60 border-orange-200 text-orange-950 shadow-2xs"
                               : "bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50 shadow-2xs"
                           }
                         `}
                       >
-                        <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div
                             className={`
-                              w-7 h-7 md:w-8 md:h-8 rounded-xl flex items-center justify-center text-xs font-black border shrink-0
+                              w-7 h-7 md:w-8 md:h-8 rounded-xl flex items-center justify-center text-xs font-black tabular-nums border shrink-0
                               ${
                                 isFirst
                                   ? "bg-amber-400 text-amber-950 border-amber-300 shadow-2xs"
                                   : isSecond
-                                  ? "bg-slate-200 text-slate-800 border-slate-300 shadow-2xs"
+                                  ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/60 shadow-2xs"
                                   : isThird
                                   ? "bg-orange-500 text-white border-orange-400 shadow-2xs"
                                   : "bg-slate-100 text-slate-700 border-slate-200"
@@ -609,12 +708,23 @@ const RankingView: React.FC<RankingProps> = ({
                           >
                             {index + 1}
                           </div>
-                          <div className="flex items-center gap-2 truncate">
+                          <UserAvatar
+                            user={resolvedUser}
+                            name={displayName}
+                            size="sm"
+                            loading={index < 15 ? "eager" : "lazy"}
+                            fetchPriority={index < 8 ? "high" : "auto"}
+                            className="ring-1 ring-slate-900/10"
+                          />
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
                             <span className="font-bold text-xs md:text-sm text-slate-800 truncate">
                               {displayName}
                             </span>
+                            {isFirst && (
+                              <i className="fa-solid fa-crown text-amber-500 text-[11px] shrink-0" aria-hidden="true"></i>
+                            )}
                             {isCurrent && (
-                              <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black tracking-wider uppercase">
+                              <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black tracking-wider uppercase shrink-0">
                                 DU
                               </span>
                             )}

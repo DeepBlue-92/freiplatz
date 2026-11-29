@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { User, Person } from "../types";
 import {
   Trophy,
@@ -40,6 +40,46 @@ const KNOWN_ICON_IDS = new Set([
   "user",
 ]);
 
+// Modulweiter Cache bereits geladener / fehlgeschlagener Bild-URLs für 0ms-Anzeige bei Tab-/Modalwechsel
+const loadedAvatarUrls = new Set<string>();
+const failedAvatarUrls = new Set<string>();
+const preloadingAvatarUrls = new Set<string>();
+
+/**
+ * Lädt eindeutige Avatar-URLs priorisiert im Hintergrund vor,
+ * damit Ranglisten und Kontaktmodals Bilder ohne Verzögerung darstellen.
+ */
+export function preloadAvatarUrls(urls: Array<string | null | undefined>, maxCount = 60): void {
+  if (typeof window === "undefined" || !Array.isArray(urls)) return;
+  let queued = 0;
+  for (const rawUrl of urls) {
+    if (queued >= maxCount) break;
+    if (!rawUrl || typeof rawUrl !== "string") continue;
+    const url = rawUrl.trim();
+    if (!url || loadedAvatarUrls.has(url) || failedAvatarUrls.has(url) || preloadingAvatarUrls.has(url)) {
+      continue;
+    }
+    if (url.startsWith("data:") || url.startsWith("blob:")) {
+      loadedAvatarUrls.add(url);
+      continue;
+    }
+    preloadingAvatarUrls.add(url);
+    queued++;
+    const img = new Image();
+    img.referrerPolicy = "no-referrer";
+    img.decoding = "async";
+    img.onload = () => {
+      loadedAvatarUrls.add(url);
+      preloadingAvatarUrls.delete(url);
+    };
+    img.onerror = () => {
+      failedAvatarUrls.add(url);
+      preloadingAvatarUrls.delete(url);
+    };
+    img.src = url;
+  }
+}
+
 export interface UserAvatarProps {
   user?: Partial<User | Person> | null;
   avatarUrl?: string | null;
@@ -53,6 +93,8 @@ export interface UserAvatarProps {
   borderColor?: string;
   fallbackMode?: "initials" | "icon";
   variant?: "green" | "dark" | "neutral" | "default";
+  loading?: "eager" | "lazy";
+  fetchPriority?: "high" | "low" | "auto";
 }
 
 export function hexToRgba(hex: string, alpha = 0.15): string {
@@ -165,15 +207,44 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   borderColor = "border-white",
   fallbackMode = "initials",
   variant = "default",
+  loading = "lazy",
+  fetchPriority = "auto",
 }) => {
   const url = explicitUrl !== undefined ? explicitUrl : user?.avatarUrl;
   const rawIconId = explicitIcon !== undefined ? explicitIcon : user?.avatarIcon;
   const rawColor = explicitColor !== undefined ? explicitColor : (user as any)?.avatarColor;
 
-  const [imageError, setImageError] = useState(false);
+  const isDataOrCached = Boolean(
+    url && (url.startsWith("data:") || url.startsWith("blob:") || loadedAvatarUrls.has(url))
+  );
+  const [imageError, setImageError] = useState<boolean>(() => Boolean(url && failedAvatarUrls.has(url)));
+  const [imageLoaded, setImageLoaded] = useState<boolean>(isDataOrCached);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
+    if (!url) {
+      setImageError(false);
+      setImageLoaded(false);
+      return;
+    }
+    if (failedAvatarUrls.has(url)) {
+      setImageError(true);
+      setImageLoaded(false);
+      return;
+    }
     setImageError(false);
+    const alreadyCached =
+      url.startsWith("data:") || url.startsWith("blob:") || loadedAvatarUrls.has(url);
+    if (alreadyCached) {
+      setImageLoaded(true);
+      return;
+    }
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      loadedAvatarUrls.add(url);
+      setImageLoaded(true);
+      return;
+    }
+    setImageLoaded(false);
   }, [url]);
 
   // Name ermitteln für Initialen oder Alt-Text
@@ -203,6 +274,17 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   const sizeConfig =
     typeof size === "string" ? sizeClasses[size] || sizeClasses.md : null;
 
+  const numericTextClass =
+    typeof size === "number"
+      ? size <= 24
+        ? "text-[9px]"
+        : size <= 32
+        ? "text-[10.5px]"
+        : size <= 44
+        ? "text-sm"
+        : "text-lg"
+      : "text-xs";
+
   const dynamicStyle: React.CSSProperties =
     typeof size === "number"
       ? { width: `${size}px`, height: `${size}px`, minWidth: `${size}px`, minHeight: `${size}px` }
@@ -210,30 +292,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
 
   const borderClass = showBorder ? `border-2 ${borderColor}` : "";
 
-  // 1. HIERARCHIE-STUFE 1: Wenn Bild-URL vorhanden ist und noch kein Ladefehler aufgetreten ist:
-  // Rendere WebP/Bild im runden Badge mit object-cover rounded-full
-  if (url && !imageError) {
-    return (
-      <div
-        className={`relative inline-flex items-center justify-center rounded-full overflow-hidden shrink-0 select-none shadow-xs ${
-          sizeConfig ? sizeConfig.box : ""
-        } ${borderClass} ${className}`}
-        style={dynamicStyle}
-        title={displayName}
-      >
-        <img
-          src={url}
-          alt={displayName}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setImageError(true)}
-          className="w-full h-full object-cover rounded-full"
-        />
-      </div>
-    );
-  }
-
-  // 2. HIERARCHIE-STUFE 2: Welches Icon soll angezeigt werden?
+  // 2. HIERARCHIE-STUFE 2 (auch als Sofort-Unterbau beim Laden von Stufe 1): Welches Icon soll angezeigt werden?
   let iconId = "user"; // Standard fallback
   
   if (rawIconId === "initials" && initials) {
@@ -284,69 +343,106 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     iconBg = ICON_DEFAULT_STYLES[iconId] || defaultBg;
   }
 
+  const showImage = Boolean(url && !imageError);
+
   return (
     <div
-      className={`relative inline-flex items-center justify-center rounded-full shrink-0 select-none transition-colors shadow-xs ${
+      className={`relative inline-flex items-center justify-center rounded-full overflow-hidden shrink-0 select-none transition-colors shadow-xs ${
         sizeConfig ? sizeConfig.box : ""
       } ${borderClass} ${hasCustomBg ? "" : iconBg} ${className}`}
       style={customStyle}
       title={displayName}
     >
-      {iconId === "tennis-ball" && (
-        <TennisBallSvg className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} color={rawColor || undefined} />
+      {/* Sofort sichtbarer Icon-/Initialen-Unterbau (kein Layout-Sprung während des Bild-Ladens) */}
+      {(!showImage || !imageLoaded) && (
+        <>
+          {iconId === "tennis-ball" && (
+            <TennisBallSvg className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} color={rawColor || undefined} />
+          )}
+          {iconId === "racket" && (
+            <TennisRacketSvg className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} />
+          )}
+          {iconId === "trophy" && (
+            <Trophy className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "medal" && (
+            <Medal className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "flame" && (
+            <Flame className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "zap" && (
+            <Zap className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "shield" && (
+            <Shield className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "crown" && (
+            <Crown className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "star" && (
+            <Star className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "beer" && (
+            <Beer className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "coffee" && (
+            <Coffee className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "sunglasses" && (
+            <Sunglasses className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "dumbbell" && (
+            <Dumbbell className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "target" && (
+            <Target className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "rocket" && (
+            <Rocket className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "heart" && (
+            <Heart className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "user" && (
+            <UserIcon className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+          )}
+          {iconId === "initials" && (
+            <span className={`font-semibold tracking-wider uppercase ${sizeConfig ? sizeConfig.text : numericTextClass}`}>
+              {initials}
+            </span>
+          )}
+        </>
       )}
-      {iconId === "racket" && (
-        <TennisRacketSvg className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} />
-      )}
-      {iconId === "trophy" && (
-        <Trophy className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "medal" && (
-        <Medal className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "flame" && (
-        <Flame className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "zap" && (
-        <Zap className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "shield" && (
-        <Shield className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "crown" && (
-        <Crown className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "star" && (
-        <Star className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "beer" && (
-        <Beer className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "coffee" && (
-        <Coffee className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "sunglasses" && (
-        <Sunglasses className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "dumbbell" && (
-        <Dumbbell className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "target" && (
-        <Target className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "rocket" && (
-        <Rocket className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "heart" && (
-        <Heart className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "user" && (
-        <UserIcon className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
-      )}
-      {iconId === "initials" && (
-        <span className={`font-semibold tracking-wider uppercase ${sizeConfig ? sizeConfig.text : "text-xs"}`}>
-          {initials}
-        </span>
+
+      {/* Stufe 1: Hochgeladenes Profilbild (0ms bei Cache-Hit, sonst sanft eingeblendet) */}
+      {showImage && (
+        <img
+          ref={imgRef}
+          src={url!}
+          alt={displayName}
+          loading={loading}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          {...(fetchPriority !== "auto" ? ({ fetchPriority } as Record<string, string>) : {})}
+          onLoad={() => {
+            if (url) {
+              loadedAvatarUrls.add(url);
+              failedAvatarUrls.delete(url);
+            }
+            setImageLoaded(true);
+          }}
+          onError={() => {
+            if (url) {
+              failedAvatarUrls.add(url);
+            }
+            setImageError(true);
+            setImageLoaded(false);
+          }}
+          className={`absolute inset-0 w-full h-full object-cover rounded-full ${
+            isDataOrCached ? "opacity-100" : "transition-opacity duration-150 motion-reduce:transition-none"
+          } ${imageLoaded ? "opacity-100" : "opacity-0"}`}
+        />
       )}
     </div>
   );
