@@ -188,16 +188,23 @@ export async function cropAndCompressAvatar(
   };
 }
 
+let isStorageUnavailable = false;
+
 /**
  * Lädt das komprimierte Avatarbild in Firebase Storage hoch.
- * Besitzt ein Timeout, damit der Vorgang bei Netzwerkproblemen niemals unendlich hängen bleibt.
+ * Besitzt ein kurzes Timeout und Session-Fallback, damit der Vorgang bei deaktiviertem
+ * oder blockiertem Cloudspeicher nicht verzögert.
  */
 export async function uploadAvatarToStorage(
   userId: string,
   blob: Blob,
   oldAvatarUrl?: string | null,
-  timeoutMs: number = 5000
+  timeoutMs: number = 1200
 ): Promise<string> {
+  if (isStorageUnavailable) {
+    throw new Error("Cloudspeicher in dieser Sitzung nicht verfügbar (Fallback aktiv).");
+  }
+
   const safeUserId = userId ? userId.replace(/[^a-zA-Z0-9_-]/g, "_") : "user";
   const timestamp = Date.now();
   const filePath = `avatars/${safeUserId}_v${timestamp}.webp`;
@@ -208,22 +215,31 @@ export async function uploadAvatarToStorage(
     cacheControl: "public, max-age=31536000, immutable",
   };
 
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
   const uploadTask = async (): Promise<string> => {
-    await uploadBytes(storageRef, blob, metadata);
-    const downloadUrl = await getDownloadURL(storageRef);
+    try {
+      await uploadBytes(storageRef, blob, metadata);
+      const downloadUrl = await getDownloadURL(storageRef);
 
-    if (oldAvatarUrl) {
-      deleteAvatarFromStorage(oldAvatarUrl).catch(() => {});
+      if (oldAvatarUrl) {
+        deleteAvatarFromStorage(oldAvatarUrl).catch(() => {});
+      }
+
+      return downloadUrl;
+    } catch (err) {
+      isStorageUnavailable = true;
+      throw err;
+    } finally {
+      if (timerId !== null) clearTimeout(timerId);
     }
-
-    return downloadUrl;
   };
 
   const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(
-      () => reject(new Error("Timeout beim Hochladen in den Cloudspeicher.")),
-      timeoutMs
-    );
+    timerId = setTimeout(() => {
+      isStorageUnavailable = true;
+      reject(new Error("Timeout beim Hochladen in den Cloudspeicher."));
+    }, timeoutMs);
   });
 
   return await Promise.race([uploadTask(), timeoutPromise]);

@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { getTenantTranslation } from "../services/tenantTranslations";
 import { EquipmentSelector } from "./booking/EquipmentSelector";
 import { GuestCountStepper } from "./booking/GuestCountStepper";
+import { BookingPlayer1Card } from "./booking/BookingPlayer1Card";
 import { EquipmentResource } from "../types";
 import { Lock } from "lucide-react";
 import { MobileBackButton } from "./MobileBackButton";
@@ -1737,6 +1738,54 @@ const Dashboard: React.FC<DashboardProps> = ({
     return currentUserFullName;
   }, [editingBooking, currentUserFullName]);
 
+  const spieler1User = useMemo((): User | null => {
+    if (!editingBooking) return currentUser || null;
+    if (isCreator && currentUser) return currentUser;
+
+    const candidates = [
+      editingBooking.userId,
+      editingBooking.bookedBy,
+      editingBooking.createdBy,
+      editingBooking.players?.[0],
+    ]
+      .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+      .map((v) => v.trim().toLowerCase());
+
+    if (candidates.length === 0) return null;
+
+    const formattedFirst = editingBooking.players?.[0]
+      ? formatPlayerName(editingBooking.players[0]).trim().toLowerCase()
+      : "";
+
+    return (
+      userList.find((u) => {
+        const id = (u.id || "").trim().toLowerCase();
+        const name = (u.name || "").trim().toLowerCase();
+        const fullName = getFullName(u).trim().toLowerCase();
+        const klarname = (u.klarname || "").trim().toLowerCase();
+        const resolved = resolvePlayerDisplayName(u).trim().toLowerCase();
+
+        return (
+          candidates.some(
+            (c) =>
+              c === id ||
+              c === name ||
+              c === fullName ||
+              (klarname && c === klarname) ||
+              (resolved && c === resolved),
+          ) ||
+          Boolean(formattedFirst && (formattedFirst === fullName || formattedFirst === resolved))
+        );
+      }) || null
+    );
+  }, [editingBooking, isCreator, currentUser, userList, getFullName, formatPlayerName]);
+
+  const isSpieler1Self = Boolean(
+    !editingBooking ||
+      isCreator ||
+      (currentUser?.id && spieler1User?.id === currentUser.id),
+  );
+
   const handleAddPlayer = useCallback(
     (name: string) => {
       const trimmed = name.trim();
@@ -1790,14 +1839,15 @@ const Dashboard: React.FC<DashboardProps> = ({
   }, []);
 
   const getFilteredUsers = useCallback(
-    (query: string) => {
+    (query: string): Array<{ user: User; displayName: string }> => {
       if (!query || query.length < 1) return [];
       const q = query.toLowerCase();
-      const matches: string[] = [];
+      const matches: Array<{ user: User; displayName: string }> = [];
       const alreadyAdded = [
         ...additionalPlayers.map((p) => p.toLowerCase()),
         currentUserFullName.toLowerCase(),
         (currentUser?.name || "").toLowerCase(),
+        spieler1Name.toLowerCase(),
       ];
       for (const u of userList) {
         const fullName = getFullName(u);
@@ -1813,22 +1863,27 @@ const Dashboard: React.FC<DashboardProps> = ({
           !isCurrentUser &&
           (lowerFullName.includes(q) || lowerUserName.includes(q)) &&
           !alreadyAdded.includes(lowerFullName) &&
-          !matches.some(m => m.toLowerCase() === lowerFullName)
+          !matches.some((m) => m.displayName.toLowerCase() === lowerFullName)
         ) {
-          matches.push(fullName);
+          matches.push({ user: u, displayName: fullName });
           if (matches.length >= 5) break;
         }
       }
-      const results = matches;
-      return results.slice(0, 5);
+      return matches.slice(0, 5);
     },
     [
       userList,
       currentUser,
       currentUserFullName,
+      spieler1Name,
       getFullName,
       additionalPlayers,
     ],
+  );
+
+  const filteredPlayerSuggestions = useMemo(
+    () => getFilteredUsers(playerQuery),
+    [getFilteredUsers, playerQuery],
   );
 
   const handleAddPlayerFromInput = useCallback(() => {
@@ -1837,7 +1892,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
     const suggestions = getFilteredUsers(query);
     if (suggestions.length > 0) {
-      handleAddPlayer(suggestions[0]);
+      handleAddPlayer(suggestions[0].displayName);
     } else {
       handleAddPlayer(query);
     }
@@ -4433,14 +4488,13 @@ const Dashboard: React.FC<DashboardProps> = ({
                         <i className="fa-solid fa-users text-slate-400 text-xs shrink-0"></i>
                         <span>{t("dashboard.players", "Spieler")}</span>
                       </label>
-                      <div className="bg-slate-50 h-8 px-3 py-1 rounded-lg border border-slate-200 font-sans font-medium mb-2.5">
-                        <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">
-                          {selectedSlot?.editingId ? t("dashboard.player1Creator") : t("dashboard.player1LoggedIn")}
-                        </label>
-                        <div className="font-bold text-sm text-slate-800">
-                          {spieler1Name}
-                        </div>
-                      </div>
+                      <BookingPlayer1Card
+                        label={selectedSlot?.editingId ? t("dashboard.player1Creator") : t("dashboard.player1LoggedIn")}
+                        playerName={spieler1Name}
+                        user={spieler1User}
+                        isSelf={isSpieler1Self}
+                        className="bg-slate-50 border-slate-200 mb-2.5"
+                      />
                       <div className="space-y-2.5 relative">
                           <div className="relative">
                           <div className="relative flex items-center w-full">
@@ -4465,8 +4519,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                           </div>
 
                           {showSuggestions && playerQuery.trim().length > 0 && isUserAuthorizedToEdit && (
-                            <div className="absolute top-full left-0 right-0 z-[120] mt-1 bg-white border border-slate-300 rounded-xl shadow-lg overflow-hidden max-h-[150px] overflow-y-auto">
-                              {getFilteredUsers(playerQuery).length === 0 ? (
+                            <div className="absolute top-full left-0 right-0 z-[120] mt-1 bg-white border border-slate-300 rounded-xl shadow-lg overflow-hidden max-h-[190px] overflow-y-auto">
+                              {filteredPlayerSuggestions.length === 0 ? (
                                 canBookHobbyLeague ? (
                                   <div className="p-3 text-center flex flex-col items-center gap-2">
                                     <span className="text-[10px] text-slate-500 font-bold">{t("dashboard.noCoPlayersFound")}</span>
@@ -4482,18 +4536,18 @@ const Dashboard: React.FC<DashboardProps> = ({
                                   <div className="p-3 text-[10px] text-slate-500 font-bold text-center">{t("dashboard.noCoPlayersFound")}</div>
                                 )
                               ) : (
-                                getFilteredUsers(playerQuery).map((s) => (
+                                filteredPlayerSuggestions.map(({ user: u, displayName }) => (
                                   <button
-                                    key={s}
+                                    key={u.id || displayName}
                                     type="button"
                                     onMouseDown={(e) => {
                                       e.preventDefault();
-                                      handleAddPlayer(s);
+                                      handleAddPlayer(displayName);
                                     }}
-                                    className="w-full text-left px-3 py-2 text-[11px] hover:bg-slate-100 font-bold text-slate-700 border-b last:border-0 flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    className="w-full text-left px-3 py-2 min-h-[44px] text-xs hover:bg-slate-100 font-bold text-slate-700 border-b border-slate-100 last:border-0 flex items-center gap-2.5 transition-colors cursor-pointer"
                                   >
-                                    <i className="fa-solid fa-user-plus text-[var(--color-primary)] opacity-75"></i>
-                                    <span>{formatPlayerName(s)}</span>
+                                    <UserAvatar user={u} name={displayName} size="xs" className="shrink-0" />
+                                    <span className="truncate">{formatPlayerName(displayName)}</span>
                                   </button>
                                 ))
                               )}
@@ -4700,12 +4754,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                       </label>
                     </div>
                   )}
-                  {!isUserAuthorizedToEdit && (
+                  {!isUserAuthorizedToEdit && !isParticipant && (
                     <p className="text-center text-xs text-slate-500 font-semibold font-sans py-1">
                       <i className="fa-solid fa-circle-info mr-1.5 text-slate-400"></i>
-                      {isParticipant
-                        ? t("dashboard.participantNotAuthorizedNote")
-                        : t("dashboard.onlyCreatorCanEdit")}
+                      {t("dashboard.onlyCreatorCanEdit")}
                     </p>
                   )}
                   {selectedSlot?.editingId && isUserAuthorizedToEdit && !isCreator && isParticipant && (
@@ -4906,14 +4958,12 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                       {/* League Opponent Search */}
                       <div className="space-y-4 mt-4">
-                        <div className="bg-slate-50 h-8 px-3 py-1 rounded-lg border border-slate-200 font-sans font-medium">
-                          <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">
-                            {selectedSlot?.editingId ? "Spieler 1 (Ersteller)" : "Spieler 1 (Eingeloggt)"}
-                          </label>
-                          <div className="font-bold text-sm text-slate-800">
-                            {spieler1Name}
-                          </div>
-                        </div>
+                        <BookingPlayer1Card
+                          label={selectedSlot?.editingId ? "Spieler 1 (Ersteller)" : "Spieler 1 (Eingeloggt)"}
+                          playerName={spieler1Name}
+                          user={spieler1User}
+                          isSelf={isSpieler1Self}
+                        />
                         <div className="space-y-2.5 relative">
                           <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">
                             Gegner
@@ -5870,14 +5920,13 @@ const Dashboard: React.FC<DashboardProps> = ({
                         <i className="fa-solid fa-users text-slate-400 text-xs shrink-0"></i>
                         <span>{t("dashboard.players", "Spieler")}</span>
                       </label>
-                      <div className="bg-slate-100 p-1.5 px-3 rounded-xl border-2 border-slate-200 mb-2.5">
-                        <label className="block text-[9px] font-black text-slate-500 uppercase">
-                          {selectedSlot?.editingId ? t("dashboard.player1Creator", "Spieler 1 (Ersteller)") : t("dashboard.player1LoggedIn", "Spieler 1 (Eingeloggt)")}
-                        </label>
-                        <div className="font-bold text-sm text-slate-800 mt-0.5">
-                          {spieler1Name}
-                        </div>
-                      </div>
+                      <BookingPlayer1Card
+                        label={selectedSlot?.editingId ? t("dashboard.player1Creator", "Spieler 1 (Ersteller)") : t("dashboard.player1LoggedIn", "Spieler 1 (Eingeloggt)")}
+                        playerName={spieler1Name}
+                        user={spieler1User}
+                        isSelf={isSpieler1Self}
+                        className="bg-slate-100 border-2 border-slate-200 mb-2.5"
+                      />
                       <div className="space-y-2 relative">
 
                       <div className="relative">
@@ -5903,8 +5952,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                         </div>
 
                         {showSuggestions && playerQuery.trim().length > 0 && isUserAuthorizedToEdit && (
-                          <div className="absolute top-full left-0 right-0 z-[120] mt-1 bg-white border-none rounded-2xl shadow-md overflow-hidden max-h-[190px] overflow-y-auto">
-                            {getFilteredUsers(playerQuery).length === 0 ? (
+                          <div className="absolute top-full left-0 right-0 z-[120] mt-1 bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden max-h-[190px] overflow-y-auto">
+                            {filteredPlayerSuggestions.length === 0 ? (
                               canBookHobbyLeague ? (
                                 <div className="p-3 text-center flex flex-col items-center gap-2">
                                   <span className="text-xs text-slate-500 font-bold">{t("dashboard.noCoPlayersFound", "Kein Mitspieler gefunden.")}</span>
@@ -5920,18 +5969,18 @@ const Dashboard: React.FC<DashboardProps> = ({
                                 <div className="p-3 text-xs text-slate-500 font-bold text-center">{t("dashboard.noCoPlayersFound", "Kein Mitspieler gefunden.")}</div>
                               )
                             ) : (
-                              getFilteredUsers(playerQuery).map((s) => (
+                              filteredPlayerSuggestions.map(({ user: u, displayName }) => (
                                 <button
-                                  key={s}
+                                  key={u.id || displayName}
                                   type="button"
                                   onMouseDown={(e) => {
                                     e.preventDefault();
-                                    handleAddPlayer(s);
+                                    handleAddPlayer(displayName);
                                   }}
-                                  className="w-full text-left px-3 py-1.5 text-xs hover:bg-slate-100 font-bold text-slate-700 border-b last:border-0 flex items-center gap-2 transition-colors cursor-pointer"
+                                  className="w-full text-left px-3 py-2 text-xs hover:bg-slate-100 font-bold text-slate-700 border-b border-slate-100 last:border-0 flex items-center gap-2.5 transition-colors cursor-pointer"
                                 >
-                                  <i className="fa-solid fa-user-plus text-[var(--color-primary)] opacity-75"></i>
-                                  <span>{formatPlayerName(s)}</span>
+                                  <UserAvatar user={u} name={displayName} size="xs" className="shrink-0" />
+                                  <span className="truncate">{formatPlayerName(displayName)}</span>
                                 </button>
                               ))
                             )}
@@ -6126,6 +6175,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               </div>
 
               {/* Sticky Footer for Action Buttons */}
+              {(isUserAuthorizedToEdit || !isParticipant) && (
               <div className="px-5 py-4 border-t-2 border-slate-200 bg-slate-50 shrink-0 space-y-3 shadow-[0_-4px_15px_-5px_rgba(0,0,0,0.05)] z-10">
                 {selectedSlot?.editingId && isUserAuthorizedToEdit && !isLockMode && (
                   <div className="flex items-center gap-2 px-1 text-slate-700">
@@ -6188,13 +6238,12 @@ const Dashboard: React.FC<DashboardProps> = ({
                   <div className="bg-slate-100 border border-slate-200 rounded-xl p-3 flex items-start gap-3 shadow-sm">
                     <i className="fa-solid fa-circle-info text-slate-400 text-base mt-0.5"></i>
                     <span className="text-[11px] text-slate-500 font-sans font-semibold leading-relaxed">
-                      {isParticipant
-                        ? t("dashboard.participantNotAuthorizedNote")
-                        : t("dashboard.onlyCreatorCanEdit")}
+                      {t("dashboard.onlyCreatorCanEdit")}
                     </span>
                   </div>
                 )}
               </div>
+              )}
               </div>
 
               {/* League Booking Tab Content (Desktop) */}
@@ -6364,14 +6413,12 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                       {/* League Opponent Search */}
                       <div className="space-y-4 mt-4">
-                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                          <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">
-                            {selectedSlot?.editingId ? "Spieler 1 (Ersteller)" : "Spieler 1 (Eingeloggt)"}
-                          </label>
-                          <div className="font-bold text-[13px] text-slate-800">
-                            {spieler1Name}
-                          </div>
-                        </div>
+                        <BookingPlayer1Card
+                          label={selectedSlot?.editingId ? "Spieler 1 (Ersteller)" : "Spieler 1 (Eingeloggt)"}
+                          playerName={spieler1Name}
+                          user={spieler1User}
+                          isSelf={isSpieler1Self}
+                        />
                         <div className="space-y-2.5 relative">
                           <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">
                             Gegner
@@ -6458,6 +6505,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     </div>
                   </div>
 
+                  {(isUserAuthorizedToEdit || !isParticipant) && (
                   <div className="px-5 py-4 border-t-2 border-slate-200 bg-slate-50 shrink-0 space-y-3 shadow-[0_-4px_15px_-5px_rgba(0,0,0,0.05)] z-10">
                     {isUserAuthorizedToEdit ? (
                       <div className="flex gap-2 w-full">
@@ -6473,13 +6521,12 @@ const Dashboard: React.FC<DashboardProps> = ({
                       <div className="bg-slate-100 border border-slate-200 rounded-xl p-3 flex items-start gap-3 shadow-sm">
                         <i className="fa-solid fa-circle-info text-slate-400 text-base mt-0.5"></i>
                         <span className="text-[11px] text-slate-500 font-sans font-semibold leading-relaxed">
-                          {isParticipant
-                            ? t("dashboard.participantNotAuthorizedNote")
-                            : t("dashboard.onlyCreatorCanEdit", "Diese Reservierung kann nur vom Ersteller oder Admin bearbeitet werden.")}
+                          {t("dashboard.onlyCreatorCanEdit", "Diese Reservierung kann nur vom Ersteller oder Admin bearbeitet werden.")}
                         </span>
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
               )}
             </>

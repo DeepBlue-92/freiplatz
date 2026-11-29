@@ -262,6 +262,7 @@ export const TRANSLATIONS: TranslationDictionary = {
     emptyDesc: { de: "Lade ein Foto hoch oder wähle eines unserer Icons als Profilbild.", en: "Upload a photo or choose one of our icons as your profile picture." },
     uploadPhoto: { de: "Bild hochladen", en: "Upload Photo" },
     chooseIconColor: { de: "Icon & Farbe wählen", en: "Choose Icon & Color" },
+    chooseIconShort: { de: "Icon & Farbe wählen", en: "Choose Icon & Color" },
     removePhoto: { de: "Entfernen", en: "Remove" },
     removePhotoTitle: { de: "Foto entfernen", en: "Remove photo" },
     adjustCrop: { de: "Ausschnitt anpassen", en: "Adjust crop" },

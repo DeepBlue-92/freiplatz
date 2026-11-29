@@ -240,6 +240,7 @@
     "emptyDesc": "Upload a photo or choose one of our icons as your profile picture.",
     "uploadPhoto": "Upload Photo",
     "chooseIconColor": "Choose Icon & Color",
+    "chooseIconShort": "Choose Icon & Color",
     "removePhoto": "Remove",
     "removePhotoTitle": "Remove photo",
     "adjustCrop": "Adjust crop",

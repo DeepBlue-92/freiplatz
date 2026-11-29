@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import Cropper, { Area } from "react-easy-crop";
 import {
   cropAndCompressAvatar,
@@ -69,7 +70,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
           userId,
           result.blob,
           currentAvatarUrl,
-          5000
+          1200
         );
       } catch (uploadErr) {
         console.warn(
@@ -108,9 +109,9 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={(e) => {
         if (!isProcessing && e.target === e.currentTarget) onClose();
       }}
@@ -271,4 +272,8 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };

@@ -387,13 +387,15 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                 avatarIcon={avatarIcon}
                 avatarColor={avatarColor}
                 onChange={({ avatarUrl: newUrl, avatarIcon: newIcon, avatarColor: newColor }) => {
-                  if (newUrl !== undefined) {
+                  if (newUrl !== undefined && newUrl !== null) {
                     setAvatarUrl(newUrl);
-                    if (newUrl) setAvatarIcon(null);
-                  }
-                  if (newIcon !== undefined) {
+                    setAvatarIcon(null);
+                  } else if (newIcon !== undefined && newIcon !== null) {
                     setAvatarIcon(newIcon);
-                    if (newIcon) setAvatarUrl(null);
+                    setAvatarUrl(null);
+                  } else {
+                    if (newUrl === null) setAvatarUrl(null);
+                    if (newIcon === null) setAvatarIcon(null);
                   }
                   if (newColor !== undefined) {
                     setAvatarColor(newColor);

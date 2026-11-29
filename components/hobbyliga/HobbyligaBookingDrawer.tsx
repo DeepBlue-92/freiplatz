@@ -16,6 +16,7 @@ import {
   PlayerCollision,
 } from '../../services/collisionService';
 import { MobileBackButton } from '../MobileBackButton';
+import { BookingPlayer1Card } from '../booking/BookingPlayer1Card';
 
 interface HobbyligaBookingDrawerProps {
   isOpen: boolean;
@@ -1063,15 +1064,13 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
 
               {/* Spieler 1 & Gegner */}
               <div className="space-y-3">
-                <div className="bg-white p-3 rounded-xl border border-slate-200">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">
-                    Spieler 1 (Eingeloggt)
-                  </label>
-                  <div className="font-bold text-sm text-[var(--color-primary)] flex items-center gap-1.5">
-                    <i className="fa-solid fa-user-check text-[var(--color-primary)]"></i>
-                    {spieler1Name}
-                  </div>
-                </div>
+                <BookingPlayer1Card
+                  label="Spieler 1 (Eingeloggt)"
+                  playerName={spieler1Name}
+                  user={currentUser}
+                  isSelf
+                  className="bg-white border-slate-200"
+                />
 
                 <div className="space-y-1.5 relative">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">
@@ -1461,15 +1460,12 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
 
                 {/* Spieler 1 & Gegner Search */}
                 <div className="space-y-4 mt-4">
-                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">
-                      Spieler 1 (Eingeloggt)
-                    </label>
-                    <div className="font-bold text-[13px] text-[var(--color-primary)] flex items-center gap-1.5">
-                      <i className="fa-solid fa-user-check text-[var(--color-primary)]"></i>
-                      {spieler1Name}
-                    </div>
-                  </div>
+                  <BookingPlayer1Card
+                    label="Spieler 1 (Eingeloggt)"
+                    playerName={spieler1Name}
+                    user={currentUser}
+                    isSelf
+                  />
 
                   <div className="space-y-2.5 relative">
                     <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">

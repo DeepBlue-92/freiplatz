@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 
 interface SpielpartnerViewProps {
-  currentUser: User;
+  currentUser?: User | null;
   clubId?: string;
   users: Record<string, User> | User[];
   settings?: any;
@@ -33,13 +33,14 @@ interface SpielpartnerViewProps {
 }
 
 export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
-  currentUser,
+  currentUser: propsCurrentUser,
   clubId,
   users,
   settings,
   onSelectPartnerForBooking,
   userClubs = [],
 }) => {
+  const currentUser = propsCurrentUser || { id: 'guest', name: 'Gast', role: Role.MITGLIED, vereinsId: clubId || 'sv-neuhausen' };
   const { t } = useTranslation();
   const [searches, setSearches] = useState<LeaguePartnerSearch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);

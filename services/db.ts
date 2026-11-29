@@ -1,4 +1,4 @@
-import { collection, doc, query, where, onSnapshot, getDoc, getDocs, setDoc, updateDoc, deleteDoc, runTransaction, deleteField, writeBatch, increment } from 'firebase/firestore';
+import { collection, doc, query, where, onSnapshot, getDoc, getDocFromCache, getDocs, setDoc, updateDoc, deleteDoc, runTransaction, deleteField, writeBatch, increment } from 'firebase/firestore';
 import { db, auth, testConnection, handleFirestoreError, OperationType, waitForAuth, ensureServerAuthenticated } from '../lib/firebase';
 import { Booking, Tournament, RankingState, User, Role, RegularLock, RangeLock, ArbeitsEinsatz, PlannedWorkShift, Gender, Person, Mitgliedschaft, Verein, UserClub, ClubFeeSettings, ClubOnboardingSettings } from '../types';
 import { UserNotificationSettings } from '../types/notifications';
@@ -774,11 +774,35 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
   const q = query(collection(db, 'users'), where('tenantId', '==', normalizedId));
   return onSnapshot(q, (snapshot) => {
     const data: Record<string, User> = {};
+    const docMeta: Record<string, { score: number; updatedAt: string }> = {};
+
+    const computeDocPriority = (dId: string, docData: any): number => {
+      let score = 0;
+      if (auth.currentUser?.uid && dId === auth.currentUser.uid) score += 100;
+      if (!(docData.onboarding_pending ?? docData.onboardingPending ?? docData.onboardingRequired)) score += 20;
+      if (docData.avatarUrl) score += 10;
+      if (docData.avatarIcon && docData.avatarIcon !== 'initials') score += 5;
+      if (docData.avatarColor) score += 2;
+      return score;
+    };
+
     snapshot.docs.forEach(d => {
       const docData = d.data();
       const username = docData.username || docData.name;
       if (!username) return;
       const key = username.toLowerCase().replace(/\s/g, '');
+      const updatedAt = typeof docData.updatedAt === 'string' ? docData.updatedAt : '';
+      const score = computeDocPriority(d.id, docData);
+
+      if (data[key]) {
+        const existingMeta = docMeta[key];
+        const isFresherTimestamp = updatedAt && (!existingMeta.updatedAt || updatedAt > existingMeta.updatedAt);
+        const isSameOrNoTimestamp = !updatedAt && !existingMeta.updatedAt;
+        if (!isFresherTimestamp && (existingMeta.updatedAt > updatedAt || (isSameOrNoTimestamp && existingMeta.score >= score) || (updatedAt === existingMeta.updatedAt && existingMeta.score >= score))) {
+          return;
+        }
+      }
+
       const rawRole = (docData.role || '').toString().toLowerCase();
       let resolvedRole: Role = Role.MITGLIED;
       if (rawRole === 'admin' || rawRole === Role.ADMIN) {
@@ -793,6 +817,7 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
       }
 
       const userClubs = getUserClubs(docData);
+      docMeta[key] = { score, updatedAt };
       data[key] = {
         id: d.id,
         name: username,
@@ -1194,25 +1219,35 @@ export async function saveUser(vereinsId: string, user: User) {
 
   let docId = '';
   let existingData: any = {};
+  let snap: any = { empty: true, docs: [] };
 
   if (user.id) {
-    const directDoc = await getDoc(doc(db, 'users', user.id));
-    if (directDoc.exists()) {
+    const userDocRef = doc(db, 'users', user.id);
+    let directDoc: any = null;
+    try {
+      directDoc = await getDocFromCache(userDocRef);
+    } catch {
+      directDoc = null;
+    }
+    if (!directDoc || !directDoc.exists()) {
+      directDoc = await getDoc(userDocRef);
+    }
+    if (directDoc && directDoc.exists()) {
       docId = user.id;
       existingData = directDoc.data();
     }
   }
 
-  const q = query(
-    collection(db, 'users'),
-    where('username', '==', normalizedUsername)
-  );
-  const snap = await getDocs(q);
-
   if (!docId) {
+    const q = query(
+      collection(db, 'users'),
+      where('username', '==', normalizedUsername)
+    );
+    snap = await getDocs(q);
     if (!snap.empty) {
-      // Username exists globally (Option A: Global uniqueness)
-      const matchedDoc = snap.docs[0];
+      const matchedDoc = snap.docs.find(
+        (d: any) => d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId
+      ) || snap.docs[0];
       docId = matchedDoc.id;
       existingData = matchedDoc.data();
     } else {
@@ -1222,12 +1257,18 @@ export async function saveUser(vereinsId: string, user: User) {
     // If editing existing user by ID, verify username isn't stolen from a different account in this tenant
     const existingUsername = (existingData.username || existingData.name || '').toLowerCase().replace(/\s/g, '');
     const isChangingUsername = !!existingUsername && existingUsername !== normalizedUsername;
-    const isConflict = (!existingUsername || isChangingUsername) &&
-      !snap.empty &&
-      snap.docs.some(d => d.id !== docId && (d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId));
+    if (isChangingUsername) {
+      const q = query(
+        collection(db, 'users'),
+        where('username', '==', normalizedUsername)
+      );
+      snap = await getDocs(q);
+      const isConflict = !snap.empty &&
+        snap.docs.some((d: any) => d.id !== docId && (d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId));
 
-    if (isConflict) {
-      throw new Error(`Der Benutzername "${user.name}" ist bereits an einen anderen Account vergeben.`);
+      if (isConflict) {
+        throw new Error(`Der Benutzername "${user.name}" ist bereits an einen anderen Account vergeben.`);
+      }
     }
   }
 
@@ -1249,7 +1290,8 @@ export async function saveUser(vereinsId: string, user: User) {
     vereinsId: existingData.vereinsId || normalizedId,
     password: user.password || existingData.password || existingData.passwort || '',
     passwort: user.password || existingData.passwort || existingData.password || '',
-    createdAt: user.createdAt || existingData.createdAt || new Date().toISOString()
+    createdAt: user.createdAt || existingData.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
   };
 
   if (user.firstName !== undefined) {
@@ -1372,22 +1414,38 @@ export async function saveUser(vereinsId: string, user: User) {
 
   await setDoc(doc(db, 'users', docId), safeDoc, { merge: true });
 
-  // If there are duplicate legacy records in Firestore with the exact same username for this tenant,
-  // ensure their onboarding_pending flag is kept in sync to prevent desynchronization
-  if (!snap.empty) {
-    const duplicateDocs = snap.docs.filter(
-      d => d.id !== docId && (d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId)
-    );
-    for (const dup of duplicateDocs) {
-      if ((dup.data().username || dup.data().name || '').toLowerCase().replace(/\s/g, '') === normalizedUsername) {
-        try {
-          await setDoc(doc(db, 'users', dup.id), { onboarding_pending: safeDoc.onboarding_pending }, { merge: true });
-        } catch (e) {
-          console.warn(`Could not sync duplicate user doc ${dup.id}:`, e);
-        }
+  // Asynchronously keep any duplicate legacy records for the same username & tenant in sync
+  // (including avatarUrl, avatarIcon, avatarColor, onboarding_pending) without blocking UI save.
+  void (async () => {
+    try {
+      const dupSnap = !snap.empty
+        ? snap
+        : await getDocs(query(collection(db, 'users'), where('username', '==', normalizedUsername)));
+      if (dupSnap.empty) return;
+      const duplicateDocs = dupSnap.docs.filter(
+        (d: any) =>
+          d.id !== docId &&
+          (d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId) &&
+          (d.data().username || d.data().name || '').toLowerCase().replace(/\s/g, '') === normalizedUsername
+      );
+      for (const dup of duplicateDocs) {
+        const syncPayload = sanitizeForFirestore({
+          onboarding_pending: safeDoc.onboarding_pending,
+          onboardingPending: safeDoc.onboardingPending,
+          avatarUrl: safeDoc.avatarUrl ?? null,
+          avatarIcon: safeDoc.avatarIcon ?? null,
+          avatarColor: safeDoc.avatarColor ?? null,
+          firstName: safeDoc.firstName ?? null,
+          lastName: safeDoc.lastName ?? null,
+          klarname: safeDoc.klarname ?? null,
+          updatedAt: safeDoc.updatedAt,
+        });
+        await setDoc(doc(db, 'users', dup.id), syncPayload, { merge: true }).catch(() => {});
       }
+    } catch (e) {
+      console.warn('Background duplicate user sync skipped:', e);
     }
-  }
+  })();
 }
 
 export async function updateUserAiAssistant(userId: string, showAiAssistant: boolean): Promise<void> {

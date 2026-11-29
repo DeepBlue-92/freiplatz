@@ -107,6 +107,10 @@ export const db = isBrowser
 
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+if (isBrowser) {
+  storage.maxUploadRetryTime = 1200;
+  storage.maxOperationRetryTime = 1200;
+}
 
 export const googleProvider = new GoogleAuthProvider();
 
@@ -323,7 +327,9 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
             };
             await setDoc(doc(db, 'users', uid), migratedDoc);
             if (docId !== uid) {
-              await setDoc(doc(db, 'users', docId), { ...migratedDoc, authUid: uid }, { merge: true });
+              await deleteDoc(doc(db, 'users', docId)).catch(async () => {
+                await setDoc(doc(db, 'users', docId), { ...migratedDoc, authUid: uid }, { merge: true }).catch(() => {});
+              });
             }
             authSuccess = true;
           } catch {
@@ -432,8 +438,16 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
       const qSnap = await getDocs(qAuth);
       if (!qSnap.empty) {
         const found = qSnap.docs[0];
-        docId = found.id;
         userData = found.data();
+        docId = uid;
+        try {
+          await setDoc(doc(db, 'users', uid), { ...userData, id: uid }, { merge: true });
+          if (found.id !== uid) {
+            await deleteDoc(doc(db, 'users', found.id)).catch(() => {});
+          }
+        } catch {
+          docId = found.id;
+        }
       }
     }
 
@@ -556,11 +570,9 @@ export async function ensureServerAuthenticated(): Promise<boolean> {
       const snap = await getDocs(q);
       snap.docs.forEach((d) => candidates.push(d.data()));
 
-      if (candidates.length === 0) {
-        const directSnap = await getDoc(doc(db, 'users', 'superadmin'));
-        if (directSnap.exists()) {
-          candidates.push(directSnap.data());
-        }
+      const directSnap = await getDoc(doc(db, 'users', 'superadmin'));
+      if (directSnap.exists()) {
+        candidates.push(directSnap.data());
       }
 
       for (const u of candidates) {

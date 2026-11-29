@@ -479,7 +479,7 @@ const RankingView: React.FC<RankingProps> = ({
                                     ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-2 ring-slate-300/60"
                                     : isThird
                                     ? "bg-amber-600 text-white border-amber-500"
-                                    : "bg-slate-100 text-slate-700 border-slate-200"
+                                    : "bg-slate-200/90 text-slate-700 border-slate-300"
                                 }`}
                               >
                                 {rankNum}
@@ -506,7 +506,7 @@ const RankingView: React.FC<RankingProps> = ({
                                       ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-xs"
                                       : isThird
                                       ? "bg-orange-50/70 border-orange-200 text-orange-950 shadow-xs"
-                                      : "bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50/80 shadow-xs"
+                                      : "bg-slate-100/90 border-slate-300/80 text-slate-800 hover:border-slate-400 hover:bg-slate-200/70 shadow-xs"
                                   }
                                 `}
                               >
@@ -517,7 +517,7 @@ const RankingView: React.FC<RankingProps> = ({
                                     size={28}
                                     loading={absoluteIdx < 15 ? "eager" : "lazy"}
                                     fetchPriority={absoluteIdx < 8 ? "high" : "auto"}
-                                    className="ring-1 ring-slate-900/10"
+                                    className="ring-1 ring-slate-900/15"
                                   />
                                   <div className="flex items-center gap-1 min-w-0 flex-1">
                                     <span className="font-bold text-xs md:text-[13px] text-slate-800 truncate leading-snug">
@@ -600,7 +600,7 @@ const RankingView: React.FC<RankingProps> = ({
                                       ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-xs"
                                       : isThird
                                       ? "bg-orange-50/70 border-orange-200 text-orange-950 shadow-xs"
-                                      : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-xs"
+                                      : "bg-slate-100/90 border-slate-300/80 text-slate-800 hover:bg-slate-200/70 shadow-xs"
                                   }
                                 `}
                               >
@@ -615,7 +615,7 @@ const RankingView: React.FC<RankingProps> = ({
                                           ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/60"
                                           : isThird
                                           ? "bg-orange-500 text-white border-orange-400"
-                                          : "bg-slate-100 text-slate-700 border-slate-200"
+                                          : "bg-slate-200/90 text-slate-700 border-slate-300"
                                       }
                                     `}
                                   >
@@ -627,7 +627,7 @@ const RankingView: React.FC<RankingProps> = ({
                                     size={30}
                                     loading={absoluteIdx < 15 ? "eager" : "lazy"}
                                     fetchPriority={absoluteIdx < 8 ? "high" : "auto"}
-                                    className="ring-1 ring-slate-900/10"
+                                    className="ring-1 ring-slate-900/15"
                                   />
                                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
                                     <span className="font-bold text-xs text-slate-800 truncate">
@@ -687,7 +687,7 @@ const RankingView: React.FC<RankingProps> = ({
                               ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-2xs"
                               : isThird
                               ? "bg-orange-50/60 border-orange-200 text-orange-950 shadow-2xs"
-                              : "bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50 shadow-2xs"
+                              : "bg-slate-100/90 border-slate-300/80 text-slate-800 hover:border-slate-400 hover:bg-slate-200/70 shadow-2xs"
                           }
                         `}
                       >
@@ -702,7 +702,7 @@ const RankingView: React.FC<RankingProps> = ({
                                   ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/60 shadow-2xs"
                                   : isThird
                                   ? "bg-orange-500 text-white border-orange-400 shadow-2xs"
-                                  : "bg-slate-100 text-slate-700 border-slate-200"
+                                  : "bg-slate-200/90 text-slate-700 border-slate-300"
                               }
                             `}
                           >
@@ -714,7 +714,7 @@ const RankingView: React.FC<RankingProps> = ({
                             size="sm"
                             loading={index < 15 ? "eager" : "lazy"}
                             fetchPriority={index < 8 ? "high" : "auto"}
-                            className="ring-1 ring-slate-900/10"
+                            className="ring-1 ring-slate-900/15"
                           />
                           <div className="flex items-center gap-2 min-w-0 flex-1">
                             <span className="font-bold text-xs md:text-sm text-slate-800 truncate">
