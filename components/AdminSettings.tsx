@@ -4752,7 +4752,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                           setEditingCategoryIndex(null);
                                         }
                                       }}
-                                      className="w-7 h-7 flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+                                      className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white transition-all cursor-pointer"
                                       title={t("admin.arbeitseinsaetze.saveCategory")}
                                     >
                                       <i className="fa-solid fa-check text-[10px]"></i>
@@ -4898,7 +4898,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                   setIsRemapping(false);
                                 }
                               }}
-                              className="flex-1 h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              className="flex-1 h-10 bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white rounded-xl font-semibold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                             >
                               {isRemapping ? (
                                 <>
@@ -12155,9 +12155,9 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       )}
 
       {duplicateCandidatesModal && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans">
           <div className="border-none outline-none bg-white rounded-2xl w-full max-w-xl shadow-xl p-6 sm:p-8 -200 space-y-5">
-            <h2 className="text-base font-black text-[#1b4332] uppercase tracking-tight flex items-center justify-between">
+            <h2 className="text-base font-black text-[var(--color-primary,#1b4332)] uppercase tracking-tight flex items-center justify-between">
               <span className="flex items-center gap-2">
                 <i className="fa-solid fa-user-shield text-amber-600"></i>
                 {t("admin.duplicateModal.title")}
@@ -12231,9 +12231,9 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                         });
                       }
                     }}
-                    className="w-full bg-[#1b4332] hover:bg-[#153326] text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <i className="fa-solid fa-link text-emerald-300"></i>
+                    <i className="fa-solid fa-link text-white/80"></i>
                     {t("admin.duplicateModal.linkBtn")}
                   </button>
                 </div>
@@ -12265,7 +12265,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
 
       {/* Authentication Mail Confirmation Modal */}
       {authMailModal && authMailModal.isOpen && (
-        <div className="fixed inset-0 bg-[#1b4332]/50 backdrop-blur-sm z-[110] flex items-center justify-center p-3 sm:p-5 font-sans overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[110] flex items-center justify-center p-3 sm:p-5 font-sans overflow-y-auto">
           <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
             {/* Modal Header */}
             <div

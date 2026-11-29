@@ -36,12 +36,12 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
 
     const isNeuhausen = (currentClubId || "").toLowerCase().includes("neuhausen");
 
-    // 2. Settings attached to modal
+    // 2. Settings attached to modal (primär Logo Anmelde- und Ladebildschirm, Fallback Header-Mini-Logo)
     const explicitLogo =
-      settings.customHeaderLogoUrl ||
-      settings.headerLogoUrl ||
       settings.customLogoUrl ||
-      settings.logoUrl;
+      settings.logoUrl ||
+      settings.customHeaderLogoUrl ||
+      settings.headerLogoUrl;
     if (explicitLogo && (isNeuhausen || explicitLogo !== DEFAULT_SETTINGS.logoUrl)) {
       return explicitLogo;
     }
@@ -55,10 +55,10 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
       });
       if (matchedClub) {
         const l =
-          (matchedClub as any).customHeaderLogoUrl ||
-          (matchedClub as any).headerLogoUrl ||
           (matchedClub as any).customLogoUrl ||
-          matchedClub.logoUrl;
+          matchedClub.logoUrl ||
+          (matchedClub as any).customHeaderLogoUrl ||
+          (matchedClub as any).headerLogoUrl;
         if (l) return l;
       }
     }
@@ -86,10 +86,10 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
             (currentClubId || "").toLowerCase().replace(/\s/g, "")
         );
         const l =
-          match?.customHeaderLogoUrl ||
-          match?.headerLogoUrl ||
           match?.customLogoUrl ||
-          match?.logoUrl;
+          match?.logoUrl ||
+          match?.customHeaderLogoUrl ||
+          match?.headerLogoUrl;
         if (l) return l;
       }
     } catch {}
@@ -271,6 +271,39 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
     }
   };
 
+  const renderFooterActions = (idSuffix?: string) => (
+    <>
+      <button
+        type="button"
+        id={idSuffix ? `onboarding-remind-later-button-${idSuffix}` : "onboarding-remind-later-button"}
+        onClick={handleRemindLater}
+        title="Das Onboarding wird für diese Sitzung ausgeblendet und beim nächsten Anmelden erneut angezeigt."
+        className="text-xs sm:text-sm font-medium text-slate-500 hover:text-slate-800 transition-colors px-2 py-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+      >
+        Später anzeigen
+      </button>
+
+      <button
+        type="submit"
+        id={idSuffix ? `onboarding-submit-button-${idSuffix}` : "onboarding-submit-button"}
+        disabled={isSubmitting}
+        className="px-5 sm:px-6 py-2 sm:py-2.5 rounded-xl bg-[var(--color-primary,#1b4332)] hover:bg-black text-white font-bold text-xs sm:text-sm tracking-wide shadow-md hover:shadow-lg transition-all active:scale-98 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        {isSubmitting ? (
+          <>
+            <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            <span>Wird gespeichert...</span>
+          </>
+        ) : (
+          <>
+            <span>Bestätigen</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </>
+        )}
+      </button>
+    </>
+  );
+
   const modalContent = (
     <div
       className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-900/60 backdrop-blur-sm overflow-hidden"
@@ -287,98 +320,91 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
         exit={{ opacity: 0, scale: 0.95, y: 14 }}
         transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
         id="member-onboarding-modal"
-        className="w-full md:max-w-4xl lg:max-w-5xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 overflow-hidden my-auto flex flex-col max-h-[95vh] md:max-h-[90vh] md:min-h-[580px]"
+        className="w-full md:max-w-4xl lg:max-w-5xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 overflow-hidden my-auto flex flex-col max-h-[92dvh] md:max-h-[90vh] md:min-h-[580px]"
       >
-        <div className="flex flex-col md:grid md:grid-cols-12 md:gap-7 lg:gap-8 items-stretch p-4 sm:p-6 lg:p-7 overflow-y-auto md:overflow-hidden h-full">
-          {/* LEFT COLUMN (Hero / Welcome - md:col-span-5) */}
-          <div className="w-full md:col-span-5 mb-4 md:mb-0 shrink-0 flex flex-col justify-center">
-            <OnboardingHero
-              welcomeTitle={onboardingConfig.welcome_title}
-              welcomeDescription={onboardingConfig.welcome_description}
-              primaryColor={primaryColor}
-              showAnimation={true}
-              logoUrl={activeLogoUrl}
-              clubName={clubName || settings.clubName}
-            />
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col flex-1 min-h-0 overflow-hidden md:grid md:grid-cols-12 md:gap-7 lg:gap-8 md:items-stretch md:p-6 lg:p-7"
+        >
+          {/* Mobile: ein gemeinsamer Scrollbereich (Wappen + Text + Felder); Desktop: md:contents für 2-Spalten-Grid */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-5 pb-3 sm:px-6 sm:pt-6 sm:pb-4 space-y-4 md:space-y-0 md:contents">
+            {/* LEFT COLUMN (Hero / Welcome - md:col-span-5) */}
+            <div className="w-full md:col-span-5 shrink-0 flex flex-col justify-center">
+              <OnboardingHero
+                welcomeTitle={onboardingConfig.welcome_title}
+                welcomeDescription={onboardingConfig.welcome_description}
+                primaryColor={primaryColor}
+                showAnimation={true}
+                logoUrl={activeLogoUrl}
+                clubName={clubName || settings.clubName}
+                headerFontFamily={
+                  settings.headerFontFamily ||
+                  ((currentClubId || "").toLowerCase().includes("neuhausen") ? "sans" : "serif")
+                }
+              />
+            </div>
+
+            {/* RIGHT COLUMN (Form & Bento Cards - md:col-span-7) */}
+            <div className="w-full md:col-span-7 md:flex md:flex-col md:h-full md:min-h-0 md:overflow-hidden">
+              {errorMessage && (
+                <div className="hidden md:flex mb-2.5 p-2.5 bg-red-50/90 border border-red-200 rounded-xl text-red-700 text-xs sm:text-sm font-medium items-center gap-2 animate-in fade-in duration-200">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+
+              {/* Scrollable form container on desktop; flows inside unified mobile scroll area */}
+              <div className="md:overflow-y-auto md:max-h-[calc(90vh-110px)] md:pr-1.5 md:py-0.5 md:overscroll-contain">
+                <OnboardingBentoCards
+                  currentUser={currentUser}
+                  fieldName={fieldName}
+                  fieldDemographics={fieldDemographics}
+                  fieldAvatar={fieldAvatar}
+                  fieldPassword={fieldPassword}
+                  firstName={firstName}
+                  setFirstName={setFirstName}
+                  lastName={lastName}
+                  setLastName={setLastName}
+                  gender={gender}
+                  setGender={setGender}
+                  birthDate={birthDate}
+                  setBirthDate={setBirthDate}
+                  avatarUrl={avatarUrl}
+                  setAvatarUrl={setAvatarUrl}
+                  avatarIcon={avatarIcon}
+                  setAvatarIcon={setAvatarIcon}
+                  avatarColor={avatarColor}
+                  setAvatarColor={setAvatarColor}
+                  newPassword={newPassword}
+                  setNewPassword={setNewPassword}
+                  confirmPassword={confirmPassword}
+                  setConfirmPassword={setConfirmPassword}
+                  showPassword={showPassword}
+                  setShowPassword={setShowPassword}
+                  primaryColor={primaryColor}
+                />
+              </div>
+
+              {/* Desktop Footer (bleibt im rechten Grid-Bereich) */}
+              <div className="hidden md:flex pt-3 mt-auto items-center justify-end gap-4 bg-white shrink-0">
+                {renderFooterActions()}
+              </div>
+            </div>
           </div>
 
-          {/* RIGHT COLUMN (Form & Bento Cards - md:col-span-7) */}
-          <form
-            onSubmit={handleSubmit}
-            className="w-full md:col-span-7 flex flex-col h-full overflow-hidden"
-          >
+          {/* Mobile Sticky Footer (außerhalb des Scrollbereichs fest verankert) */}
+          <div className="md:hidden shrink-0 border-t border-slate-100 bg-white px-4 py-3 sm:px-6 flex flex-col gap-2">
             {errorMessage && (
-              <div className="mb-2.5 p-2.5 bg-red-50/90 border border-red-200 rounded-xl text-red-700 text-xs sm:text-sm font-medium flex items-center gap-2 animate-in fade-in duration-200">
+              <div className="p-2.5 bg-red-50/90 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-center gap-2 animate-in fade-in duration-200">
                 <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
                 <span>{errorMessage}</span>
               </div>
             )}
-
-            {/* Scrollable form container with customized smooth scrolling (auto overflow for smaller laptop screens) */}
-            <div className="overflow-y-auto max-h-[55vh] md:max-h-[calc(90vh-110px)] pr-1 md:pr-1.5 py-0.5 overscroll-contain">
-              <OnboardingBentoCards
-                currentUser={currentUser}
-                fieldName={fieldName}
-                fieldDemographics={fieldDemographics}
-                fieldAvatar={fieldAvatar}
-                fieldPassword={fieldPassword}
-                firstName={firstName}
-                setFirstName={setFirstName}
-                lastName={lastName}
-                setLastName={setLastName}
-                gender={gender}
-                setGender={setGender}
-                birthDate={birthDate}
-                setBirthDate={setBirthDate}
-                avatarUrl={avatarUrl}
-                setAvatarUrl={setAvatarUrl}
-                avatarIcon={avatarIcon}
-                setAvatarIcon={setAvatarIcon}
-                avatarColor={avatarColor}
-                setAvatarColor={setAvatarColor}
-                newPassword={newPassword}
-                setNewPassword={setNewPassword}
-                confirmPassword={confirmPassword}
-                setConfirmPassword={setConfirmPassword}
-                showPassword={showPassword}
-                setShowPassword={setShowPassword}
-                primaryColor={primaryColor}
-              />
+            <div className="flex items-center justify-end gap-3">
+              {renderFooterActions("mobile")}
             </div>
-
-            {/* Footer with "Später anzeigen" textlink and green CTA button */}
-            <div className="pt-3 mt-2 sm:mt-auto flex items-center justify-end gap-3 sm:gap-4 bg-white shrink-0">
-              <button
-                type="button"
-                id="onboarding-remind-later-button"
-                onClick={handleRemindLater}
-                title="Das Onboarding wird für diese Sitzung ausgeblendet und beim nächsten Anmelden erneut angezeigt."
-                className="text-xs sm:text-sm font-medium text-slate-500 hover:text-slate-800 transition-colors px-2 py-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
-              >
-                Später anzeigen
-              </button>
-
-              <button
-                type="submit"
-                id="onboarding-submit-button"
-                disabled={isSubmitting}
-                className="px-5 sm:px-6 py-2 sm:py-2.5 rounded-xl bg-[var(--color-primary,#1b4332)] hover:bg-black text-white font-bold text-xs sm:text-sm tracking-wide shadow-md hover:shadow-lg transition-all active:scale-98 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isSubmitting ? (
-                  <>
-                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Wird gespeichert...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Bestätigen</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
+          </div>
+        </form>
       </motion.div>
     </div>
   );

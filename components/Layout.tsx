@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { RichTextRenderer } from "./RichText";
 import { UserClub } from "../types";
-import { getUserClubs } from "../lib/userUtils";
+import { getUserClubs, getCanonicalClubId } from "../lib/userUtils";
 import { UserAvatar } from "./UserAvatar";
 import { useTranslation } from "react-i18next";
 
@@ -183,8 +183,9 @@ const Layout: React.FC<LayoutProps> = ({
       const rawId = typeof c === "string" ? c : (c.vereinsId || c.id);
       if (!rawId) return;
 
-      const normId = String(rawId).trim().toLowerCase().replace(/\s/g, "");
-      if (!normId || ["super-admin", "system"].includes(normId)) return;
+      const rawNorm = String(rawId).trim().toLowerCase().replace(/\s/g, "");
+      const normId = getCanonicalClubId(rawId) || rawNorm;
+      if (!normId || ["super-admin", "system"].includes(rawNorm)) return;
 
       if (!uniqueSet.has(normId)) {
         uniqueSet.add(normId);
@@ -268,8 +269,9 @@ const Layout: React.FC<LayoutProps> = ({
 
   // Find active club name and font
   const activeClubObj = availableClubs.find((c: any) => {
-    const cId = String(c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "");
-    const curId = String(currentVereinsId || "").toLowerCase().replace(/\s/g, "");
+    const rawCId = c.vereinsId || c.id || "";
+    const cId = getCanonicalClubId(rawCId) || String(rawCId).toLowerCase().replace(/\s/g, "");
+    const curId = getCanonicalClubId(currentVereinsId) || String(currentVereinsId || "").toLowerCase().replace(/\s/g, "");
     return cId === curId;
   });
 
@@ -485,7 +487,9 @@ const Layout: React.FC<LayoutProps> = ({
                             const clubId = club.id || club.vereinsId;
                             const clubNameDisplay = getCleanClubName(club, clubName);
                             const targetVereinsId = club.vereinsId || club.id;
-                            const isActive = targetVereinsId === currentVereinsId || String(targetVereinsId).toLowerCase().replace(/\s/g, "") === String(currentVereinsId).toLowerCase().replace(/\s/g, "");
+                            const targetCanon = getCanonicalClubId(targetVereinsId) || String(targetVereinsId).toLowerCase().replace(/\s/g, "");
+                            const currentCanon = getCanonicalClubId(currentVereinsId) || String(currentVereinsId || "").toLowerCase().replace(/\s/g, "");
+                            const isActive = targetVereinsId === currentVereinsId || (Boolean(targetCanon) && targetCanon === currentCanon);
                             return (
                               <button
                                 key={clubId}
@@ -546,14 +550,14 @@ const Layout: React.FC<LayoutProps> = ({
                       <motion.div 
                         layout
                         transition={{ layout: { duration: 0.25, ease: "easeInOut" } }}
-                        className="hidden lg:flex bg-white/10 py-0.5 pl-1 pr-1.5 rounded-full shadow-sm gap-1 w-auto backdrop-blur-sm border border-white/10 relative items-center h-8 transition-all duration-300 ease-in-out"
+                        className="hidden lg:flex bg-white/10 py-0.5 pl-0.5 pr-1.5 rounded-full shadow-sm gap-1 w-auto backdrop-blur-sm border border-white/10 relative items-center h-8 transition-all duration-300 ease-in-out"
                       >
                         {/* Interactive Profile Button (Avatar + Name) */}
                         {onShowProfile ? (
                           <button
                             type="button"
                             onClick={onShowProfile}
-                            className="flex items-center gap-2 pl-1 pr-2.5 h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-all duration-200 cursor-pointer outline-none select-none group"
+                            className="flex items-center gap-2 pl-[1px] pr-2.5 h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-all duration-200 cursor-pointer outline-none select-none group"
                             title={t("profile.title")}
                           >
                             <UserAvatar user={user} size="xs" showBorder borderColor="border-white/40" />
@@ -563,7 +567,7 @@ const Layout: React.FC<LayoutProps> = ({
                           </button>
                         ) : (
                           <div 
-                            className="flex items-center gap-2 pl-1 pr-2.5 h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90"
+                            className="flex items-center gap-2 pl-[1px] pr-2.5 h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90"
                             title={headerDisplayName}
                           >
                             <UserAvatar user={user} size="xs" showBorder borderColor="border-white/40" />

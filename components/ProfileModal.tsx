@@ -364,7 +364,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           className="flex-1 overflow-y-auto flex flex-col justify-between select-text"
         >
           <div className="flex-1 lg:p-6 px-3 sm:px-4 pt-3 pb-4">
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 lg:p-0 lg:border-none lg:bg-transparent lg:rounded-none lg:shadow-none space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-3.5 sm:p-4 lg:p-0 lg:border-none lg:bg-transparent lg:rounded-none lg:shadow-none space-y-4 lg:space-y-6">
               {error && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-bold leading-relaxed flex gap-2 items-start animate-pulse">
                   <i className="fa-solid fa-circle-exclamation mt-0.5 text-red-600"></i>

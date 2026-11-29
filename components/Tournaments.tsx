@@ -506,7 +506,7 @@ const Tournaments: React.FC<TournamentsProps> = ({
               <div className="mt-6">
                 <button
                   onClick={() => handleOpenSlider()}
-                  className="bg-[var(--color-primary)] hover:bg-[#205234] text-white px-6 py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-transform hover:scale-105 active:scale-95 flex items-center gap-3 shadow-md mx-auto"
+                  className="bg-[var(--color-primary)] hover:brightness-110 text-white px-6 py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95 flex items-center gap-3 shadow-md mx-auto"
                 >
                   <i className="fa-solid fa-plus text-base"></i> {t("tournaments.createEvent")}
                 </button>

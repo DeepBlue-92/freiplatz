@@ -41,6 +41,7 @@ import Arbeitseinsaetze from "./components/Arbeitseinsaetze";
 import ProfileModal from "./components/ProfileModal";
 import TennisAssistantWidget from "./components/TennisAssistantWidget";
 import MemberOnboardingModal from "./components/MemberOnboardingModal";
+import ClubSplashScreen from "./components/ClubSplashScreen";
 import SuperAdminDashboard from "./components/SuperAdminDashboard";
 import { SetupWizard } from "./components/SetupWizard";
 import { useSystemConfig } from "./contexts/SystemConfigContext";
@@ -55,7 +56,7 @@ import { RichTextRenderer } from "./components/RichText";
 import { User, Booking, Role, Tournament, RankingState, UserClub, LandingPageConfig, DynamicLeague } from "./types";
 import { getLandingPageConfig, listenToLandingPageConfig, DEFAULT_LANDING_PAGE } from "./services/landingPageService";
 import { listenToDynamicLeagues } from "./services/league";
-import { getUserClubs, isClubAdmin, isSuperAdmin } from "./lib/userUtils";
+import { getUserClubs, isClubAdmin, isSuperAdmin, getCanonicalClubId } from "./lib/userUtils";
 import { calculateBookingFee, buildBookingFeeContext } from "./utils/guestFeeCalculator";
 import { TIME_SLOTS } from "./constants";
 import { getTenantTranslation } from "./services/tenantTranslations";
@@ -97,6 +98,7 @@ import { notifyBookingModifiedApi } from "./services/notificationClient";
 import { extractPartnerUserIds } from "./utils/partnerRecommender";
 import { resolveViewFromSlug, getLocalizedSlugForView } from "./utils/routeHelper";
 import { syncPublicWeekDocuments } from "./services/publicWeekSync";
+import { resolveClubName } from "./services/clubHelper";
 
 const generateTestData = (): Booking[] => {
   return []; // We don't generate test data for Firebase automatically to avoid spamming
@@ -226,21 +228,25 @@ const App: React.FC = () => {
 
     // If a regular user is logged in (not in SuperAdmin proxy session), ensure tenant matches user's clubs
     if (currentUser && currentUser.vereinsId && currentUser.vereinsId !== "super-admin" && !superAdminContext) {
-      const userClubIds = (currentUser.clubs || []).map((c: any) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, ""));
+      const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").toLowerCase().replace(/\s/g, "");
+      const userClubIds = (currentUser.clubs || []).map((c: any) => toCanon(c.vereinsId || c.id));
       if (currentUser.vereinsId) {
-        userClubIds.push(currentUser.vereinsId.toLowerCase().replace(/\s/g, ""));
+        userClubIds.push(toCanon(currentUser.vereinsId));
       }
       if (tenantParam) {
         const cleanParam = tenantParam.toLowerCase().replace(/\s/g, "");
-        if (userClubIds.includes(cleanParam)) {
-          return cleanParam;
+        const canonParam = toCanon(cleanParam);
+        if (userClubIds.includes(canonParam)) {
+          return cleanParam === "tcsportsgeist" ? "tc-sportsgeist" : cleanParam;
         }
       }
-      return currentUser.vereinsId.toLowerCase().replace(/\s/g, "");
+      const homeNorm = currentUser.vereinsId.toLowerCase().replace(/\s/g, "");
+      return homeNorm === "tcsportsgeist" ? "tc-sportsgeist" : homeNorm;
     }
 
     if (tenantParam) {
-      return tenantParam.toLowerCase().replace(/\s/g, "");
+      const cleanParam = tenantParam.toLowerCase().replace(/\s/g, "");
+      return cleanParam === "tcsportsgeist" ? "tc-sportsgeist" : cleanParam;
     }
 
     if (publicWochenplanToken && publicTokenVereinsId) {
@@ -255,7 +261,8 @@ const App: React.FC = () => {
       currentUser.vereinsId &&
       currentUser.vereinsId !== "super-admin"
     ) {
-      return currentUser.vereinsId.toLowerCase().replace(/\s/g, "");
+      const homeNorm = currentUser.vereinsId.toLowerCase().replace(/\s/g, "");
+      return homeNorm === "tcsportsgeist" ? "tc-sportsgeist" : homeNorm;
     }
     const segments = window.location.pathname.split("/").filter(Boolean);
     const rawPath = segments[0] || "";
@@ -1020,7 +1027,13 @@ const App: React.FC = () => {
   useEffect(() => {
     const unsub = listenToClubs((clubsList) => {
       const activeClubs = (clubsList || []).filter(
-        (c) => c.aktiv !== false && c.vereinsId !== "super-admin" && c.vereinsId !== "system"
+        (c) =>
+          c.aktiv !== false &&
+          c.geloescht !== true &&
+          c.deleted !== true &&
+          !c.deletedAt &&
+          c.vereinsId !== "super-admin" &&
+          c.vereinsId !== "system"
       );
       setAllClubs(activeClubs);
       try {
@@ -1129,13 +1142,20 @@ const App: React.FC = () => {
         return "Verein";
       };
 
+      const toCanon = (val: any) => getCanonicalClubId(val) || String(val || "").trim().toLowerCase().replace(/\s/g, "");
+      const findClubMatch = (val: any) => {
+        const target = toCanon(val);
+        return allClubs.find((ac) => toCanon(ac.vereinsId || ac.id) === target);
+      };
+
       const addClubToMap = (vId: string, matched: any, rawItem?: any, overrideRole?: Role) => {
         if (!vId) return;
-        const normKey = String(vId).trim().toLowerCase().replace(/\s/g, "");
-        if (!normKey || normKey === "super-admin" || normKey === "system") return;
+        const rawNorm = String(vId).trim().toLowerCase().replace(/\s/g, "");
+        const normKey = toCanon(vId);
+        if (!normKey || rawNorm === "super-admin" || rawNorm === "system") return;
 
         if (!clubMap.has(normKey)) {
-          const isHomeClub = normKey === (activeUser.vereinsId || "").toLowerCase().replace(/\s/g, "");
+          const isHomeClub = normKey === toCanon(activeUser.vereinsId);
           const isNeuhausen = normKey.includes("neuhausen");
           const resolvedRole = overrideRole || 
             (typeof rawItem === "object" ? rawItem?.role : undefined) || 
@@ -1150,10 +1170,12 @@ const App: React.FC = () => {
           const resolvedPrimaryColor =
             matched?.primaryColor || rawItem?.primaryColor || (isNeuhausen ? "#1b4332" : undefined);
 
+          const resolvedId = matched?.vereinsId || matched?.id || (normKey === "tcsportsgeist" ? "tc-sportsgeist" : vId);
+
           clubMap.set(normKey, {
-            id: vId,
-            vereinsId: vId,
-            clubName: resolveCleanName(vId, matched, rawItem),
+            id: resolvedId,
+            vereinsId: resolvedId,
+            clubName: resolveCleanName(resolvedId, matched, rawItem),
             headerFontFamily: resolvedHeaderFont,
             primaryColor: resolvedPrimaryColor,
             role: resolvedRole,
@@ -1165,7 +1187,7 @@ const App: React.FC = () => {
 
       // A. Active user's current club
       if (activeUser.vereinsId && activeUser.vereinsId !== "super-admin" && activeUser.vereinsId !== "system") {
-        const currentMatch = allClubs.find((c) => c.vereinsId === activeUser.vereinsId || c.id === activeUser.vereinsId);
+        const currentMatch = findClubMatch(activeUser.vereinsId);
         addClubToMap(activeUser.vereinsId, currentMatch, undefined, activeUser.role);
       }
 
@@ -1174,7 +1196,7 @@ const App: React.FC = () => {
         activeUser.clubs.forEach((c: any) => {
           const vId = typeof c === "string" ? c : (c?.id || c?.vereinsId);
           if (vId) {
-            const matched = allClubs.find((ac) => ac.vereinsId === vId || ac.id === vId);
+            const matched = findClubMatch(vId);
             addClubToMap(vId, matched, c);
           }
         });
@@ -1185,7 +1207,7 @@ const App: React.FC = () => {
         (activeUser as any).clubIds.forEach((vId: any) => {
           const rawId = typeof vId === "string" ? vId : (vId?.id || vId?.vereinsId);
           if (rawId) {
-            const matched = allClubs.find((ac) => ac.vereinsId === rawId || ac.id === rawId);
+            const matched = findClubMatch(rawId);
             addClubToMap(rawId, matched, typeof vId === "object" ? vId : undefined);
           }
         });
@@ -1217,7 +1239,7 @@ const App: React.FC = () => {
               const d = docSnap.data();
               const tenantId = d.tenantId || d.vereinsId || d.vereinId || d.clubId;
               if (tenantId) {
-                const matched = allClubs.find((ac) => ac.vereinsId === tenantId || ac.id === tenantId);
+                const matched = findClubMatch(tenantId);
                 addClubToMap(tenantId, matched, d, d.role === "admin" ? Role.ADMIN : Role.MITGLIED);
               }
             });
@@ -1242,15 +1264,16 @@ const App: React.FC = () => {
     const activeUser = proxyUser || currentUser;
     if (!activeUser) return [];
 
+    const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").trim().toLowerCase().replace(/\s/g, "");
     const baseList = getUserClubs(activeUser, allClubs);
 
-    // Merge any dynamically resolved clubs from Firestore queries
+    // Merge any dynamically resolved clubs from Firestore queries without creating canonical duplicates
     if (userClubs && userClubs.length > 0) {
       userClubs.forEach((c) => {
         const cId = c.vereinsId || c.id;
         if (cId) {
-          const normKey = String(cId).toLowerCase().replace(/\s/g, '');
-          if (!baseList.some((existing) => String(existing.vereinsId).toLowerCase().replace(/\s/g, '') === normKey)) {
+          const normKey = toCanon(cId);
+          if (!baseList.some((existing) => toCanon(existing.vereinsId || existing.id) === normKey)) {
             baseList.push(c);
           }
         }
@@ -1265,38 +1288,49 @@ const App: React.FC = () => {
   }, [userClubs, currentUser, proxyUser, allClubs]);
 
   const uniqueUserClubs = useMemo(() => {
-    const isDirectSuperAdmin = !proxyUser && !superAdminContext && (
-      currentUser?.role === Role.SUPER_ADMIN || 
-      (currentUser as any)?.role === 'super-admin' || 
-      currentUser?.vereinsId === 'super-admin'
+    const isDirectSuperAdmin = !proxyUser && !superAdminContext && isSuperAdmin(currentUser);
+    const isSuperAdminAufschalten = !proxyUser && Boolean(superAdminContext) && (
+      isSuperAdmin(currentUser) || String(currentUser?.id || "").startsWith("temp-admin-")
     );
 
-    // 1. Direct Superadmin (when NOT in proxy mode): full access to ALL clubs in system
-    if (isDirectSuperAdmin) {
+    // 1. Superadmin (direct OR via "Aufschalten", and NOT simulating a member via proxyUser):
+    // Always has access to switch between ALL active created clubs.
+    if (isDirectSuperAdmin || isSuperAdminAufschalten) {
       if (allClubs && allClubs.length > 0) {
-        return allClubs.map((c) => {
+        const seen = new Set<string>();
+        const mapped: UserClub[] = [];
+        allClubs.forEach((c) => {
+          if (c.geloescht === true || c.deleted === true || Boolean(c.deletedAt) || c.aktiv === false) return;
           const vId = c.vereinsId || c.id;
+          if (!vId) return;
+          const rawLower = String(vId).trim().toLowerCase();
+          if (rawLower === "super-admin" || rawLower === "system") return;
+          const canon = getCanonicalClubId(vId) || rawLower.replace(/\s/g, "");
+          if (seen.has(canon)) return;
+          seen.add(canon);
+
           const cName = c.clubName || c.vereinsName || c.name || vId;
           const logo = c.customHeaderLogoUrl || c.headerLogoUrl || c.customLogoUrl || c.logoUrl;
-          const isNeuhausen = String(vId).toLowerCase().includes("neuhausen");
-          return {
+          const isNeuhausen = canon.includes("neuhausen");
+          mapped.push({
             id: String(vId),
             vereinsId: String(vId),
             clubName: String(cName),
             logoUrl: logo,
             headerFontFamily: c.headerFontFamily || (isNeuhausen ? "sans" : "serif"),
             primaryColor: c.primaryColor,
-            role: Role.SUPER_ADMIN,
+            role: isDirectSuperAdmin ? Role.SUPER_ADMIN : Role.ADMIN,
             type: 'club',
             is_tenant: true,
-          };
-        }).sort((a, b) => a.clubName.localeCompare(b.clubName, 'de', { sensitivity: 'base' }));
+          });
+        });
+        return mapped.sort((a, b) => a.clubName.localeCompare(b.clubName, 'de', { sensitivity: 'base' }));
       }
       return uniqueUserClubsRaw;
     }
 
-    // 2. Normal user or Proxy User (Superadmin impersonating a specific user):
-    // In proxy mode, the app must strictly reflect the simulated user's actual clubs!
+    // 2. Normal user OR simulated user (via yellow club-proxy `proxyUser` OR red "Login as User"):
+    // Strictly show ONLY the clubs that the simulated user actually belongs to.
     return uniqueUserClubsRaw;
   }, [uniqueUserClubsRaw, currentUser, proxyUser, superAdminContext, allClubs]);
 
@@ -1310,8 +1344,8 @@ const App: React.FC = () => {
 
   const matchedClubFromList = allClubs.find(
     (c) =>
-      (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "") ===
-      currentVereinsId.toLowerCase().replace(/\s/g, ""),
+      (getCanonicalClubId(c.vereinsId || c.id) || (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "")) ===
+      (getCanonicalClubId(currentVereinsId) || currentVereinsId.toLowerCase().replace(/\s/g, "")),
   );
 
   const isClubLeagueActive =
@@ -1553,11 +1587,12 @@ const App: React.FC = () => {
 
   const miniCalClubsList = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
+    const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").toLowerCase().replace(/\s/g, "");
     if (allClubs && allClubs.length > 0) {
       allClubs.forEach((c) => {
         const cId = c.vereinsId || c.id;
         if (cId && !["super-admin", "system"].includes(String(cId).toLowerCase())) {
-          map.set(String(cId).toLowerCase().replace(/\s/g, ""), {
+          map.set(toCanon(cId), {
             id: String(cId),
             name: c.clubName || c.vereinsName || c.name || String(cId),
           });
@@ -1568,7 +1603,7 @@ const App: React.FC = () => {
       uniqueUserClubsRaw.forEach((c) => {
         const cId = c.vereinsId || c.id;
         if (cId && !["super-admin", "system"].includes(String(cId).toLowerCase())) {
-          const key = String(cId).toLowerCase().replace(/\s/g, "");
+          const key = toCanon(cId);
           if (!map.has(key)) {
             map.set(key, {
               id: String(cId),
@@ -1579,7 +1614,7 @@ const App: React.FC = () => {
       });
     }
     if (currentVereinsId) {
-      const key = currentVereinsId.toLowerCase().replace(/\s/g, "");
+      const key = toCanon(currentVereinsId);
       if (!map.has(key)) {
         map.set(key, {
           id: currentVereinsId,
@@ -2151,71 +2186,71 @@ const App: React.FC = () => {
   };
 
   const handleSwitchClub = (newVereinsId: string) => {
-    if (!newVereinsId || newVereinsId === currentVereinsId) return;
+    const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").trim().toLowerCase().replace(/\s/g, "");
+    if (!newVereinsId || toCanon(newVereinsId) === toCanon(currentVereinsId)) return;
 
     const normNewId = newVereinsId.toLowerCase().replace(/\s/g, "");
+    const normCanon = toCanon(newVereinsId);
 
-    // Security check: In proxy mode or as regular user, strictly allow switching ONLY to assigned clubs!
-    const isDirectSuperAdmin = !superAdminContext && !proxyUser && (
-      currentUser?.role === Role.SUPER_ADMIN || 
-      (currentUser as any)?.role === 'super-admin' || 
-      currentUser?.vereinsId === 'super-admin'
+    // Security check: Only allow arbitrary club switching for Superadmin (direct or Aufschalten, NOT when simulating a user).
+    // When simulating a user (proxyUser OR Login as User) or as regular user, strictly allow ONLY their assigned clubs!
+    const isDirectSuperAdmin = !proxyUser && !superAdminContext && isSuperAdmin(currentUser);
+    const isSuperAdminAufschalten = !proxyUser && Boolean(superAdminContext) && (
+      isSuperAdmin(currentUser) || String(currentUser?.id || "").startsWith("temp-admin-")
     );
+    const canSwitchAnyClub = isDirectSuperAdmin || isSuperAdminAufschalten;
 
-    if (!isDirectSuperAdmin) {
-      const allowedClubs = (uniqueUserClubs || []).map((c: any) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, ""));
-      const userObjClubs = (currentUser?.clubs || []).map((c: any) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, ""));
-      if (currentUser?.vereinsId) {
-        userObjClubs.push(currentUser.vereinsId.toLowerCase().replace(/\s/g, ""));
+    if (!canSwitchAnyClub) {
+      const activeUser = proxyUser || currentUser;
+      const allowedClubs = (uniqueUserClubs || []).map((c: any) => toCanon(c.vereinsId || c.id));
+      const userObjClubs = (activeUser?.clubs || []).map((c: any) => toCanon(typeof c === "string" ? c : (c.vereinsId || c.id)));
+      if (activeUser?.vereinsId) {
+        userObjClubs.push(toCanon(activeUser.vereinsId));
       }
-      const allAllowed = Array.from(new Set([...allowedClubs, ...userObjClubs]));
-      if (!allAllowed.includes(normNewId)) {
+      const allAllowed = Array.from(new Set([...allowedClubs, ...userObjClubs].filter(Boolean)));
+      if (!allAllowed.includes(normCanon)) {
         console.warn("Blocked attempt to switch to unassigned club in proxy/user mode:", normNewId);
         return;
       }
     }
 
-    const isNeuhausen = normNewId.includes("neuhausen");
+    const isNeuhausen = normCanon.includes("neuhausen");
 
-    // Lookup target club metadata
-    const targetClub = allClubs.find((c) => {
-      const v = (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "");
-      return v === normNewId;
-    }) || userClubs.find((c) => {
-      const v = (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "");
-      return v === normNewId;
-    });
+    // Lookup target club metadata canonically
+    const targetClub = allClubs.find((c) => toCanon(c.vereinsId || c.id) === normCanon) ||
+      userClubs.find((c) => toCanon(c.vereinsId || c.id) === normCanon);
 
+    const targetVereinsId = targetClub?.vereinsId || targetClub?.id || (normCanon === "tcsportsgeist" ? "tc-sportsgeist" : normNewId);
     const targetLogo = targetClub?.customHeaderLogoUrl || targetClub?.headerLogoUrl || targetClub?.customLogoUrl || targetClub?.logoUrl || (isNeuhausen ? DEFAULT_SETTINGS.logoUrl : "");
-    const targetName = targetClub?.clubName || targetClub?.vereinsName || targetClub?.name || resolveClubName(normNewId, isNeuhausen ? "SV Neuhausen" : undefined, allClubs);
+    const targetName = targetClub?.clubName || targetClub?.vereinsName || targetClub?.name || resolveClubName(targetVereinsId, isNeuhausen ? "SV Neuhausen" : undefined, allClubs);
     const targetColor = targetClub?.primaryColor || "#1b4332";
     const targetFont: "sans" | "serif" | "sporty" = targetClub?.headerFontFamily || (isNeuhausen ? "sans" : "serif");
 
     try {
       const targetMeta = {
-        vereinsId: normNewId,
+        vereinsId: targetVereinsId,
         clubName: targetName,
         logoUrl: targetLogo,
         primaryColor: targetColor,
         headerFontFamily: targetFont,
       };
       localStorage.setItem("v2_switching_target_club", JSON.stringify(targetMeta));
-      localStorage.setItem(`v2_club_badge_${normNewId}`, JSON.stringify(targetMeta));
+      localStorage.setItem(`v2_club_badge_${targetVereinsId}`, JSON.stringify(targetMeta));
 
-      const existingCached = localStorage.getItem(`v2_cached_settings_${normNewId}`);
+      const existingCached = localStorage.getItem(`v2_cached_settings_${targetVereinsId}`);
       const baseObj = existingCached ? JSON.parse(existingCached) : {};
       const newCached = {
         ...DEFAULT_SETTINGS,
         ...baseObj,
         ...(targetClub || {}),
         clubName: targetName,
-        vereinsId: normNewId,
+        vereinsId: targetVereinsId,
         logoUrl: targetLogo,
         headerLogoUrl: targetLogo,
         primaryColor: targetColor,
         headerFontFamily: targetFont,
       };
-      localStorage.setItem(`v2_cached_settings_${normNewId}`, JSON.stringify(newCached));
+      localStorage.setItem(`v2_cached_settings_${targetVereinsId}`, JSON.stringify(newCached));
       localStorage.setItem("v2_cached_settings", JSON.stringify(newCached));
     } catch (e) {
       console.warn("Error caching switch club:", e);
@@ -2224,7 +2259,7 @@ const App: React.FC = () => {
     setSettings((prev) => ({
       ...prev,
       clubName: targetName,
-      vereinsId: normNewId,
+      vereinsId: targetVereinsId,
       logoUrl: targetLogo,
       headerLogoUrl: targetLogo,
       primaryColor: targetColor,
@@ -2232,13 +2267,23 @@ const App: React.FC = () => {
     }));
     setIsLoading(true);
 
-    setSelectedTenantId(normNewId);
+    setSelectedTenantId(targetVereinsId);
     if (isDirectSuperAdmin && currentUser) {
       setSuperAdminContext(currentUser);
       setView("reservation");
+    } else if (isSuperAdminAufschalten && currentUser && String(currentUser.id || "").startsWith("temp-admin-")) {
+      const updatedTempAdmin: User = {
+        ...currentUser,
+        id: `temp-admin-${targetVereinsId}`,
+        vereinsId: targetVereinsId,
+      };
+      setCurrentUser(updatedTempAdmin);
+      try {
+        localStorage.setItem("v2_current_user", JSON.stringify(updatedTempAdmin));
+      } catch {}
     }
     const params = new URLSearchParams(window.location.search);
-    params.set("tenant", normNewId);
+    params.set("tenant", targetVereinsId);
     window.history.pushState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
     setIsLoading(false);
   };
@@ -2251,13 +2296,14 @@ const App: React.FC = () => {
       } catch {}
     }
 
+    const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").trim().toLowerCase().replace(/\s/g, "");
     // Validate and sanitize targetClubId against user's actual database clubs
-    const assignedClubIds = (tenantAdmin.clubs || []).map((c: any) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, ""));
-    if (tenantAdmin.vereinsId) assignedClubIds.push(tenantAdmin.vereinsId.toLowerCase().replace(/\s/g, ""));
+    const assignedClubIds = (tenantAdmin.clubs || []).map((c: any) => toCanon(typeof c === "string" ? c : (c.vereinsId || c.id)));
+    if (tenantAdmin.vereinsId) assignedClubIds.push(toCanon(tenantAdmin.vereinsId));
 
     let safeTargetClubId = targetClubId;
     if (safeTargetClubId) {
-      const normSafe = safeTargetClubId.toLowerCase().replace(/\s/g, "");
+      const normSafe = toCanon(safeTargetClubId);
       if (assignedClubIds.length > 0 && !assignedClubIds.includes(normSafe)) {
         safeTargetClubId = tenantAdmin.vereinsId || assignedClubIds[0];
       }
@@ -3040,10 +3086,10 @@ const App: React.FC = () => {
   const handleDeleteTournament = (id: string) =>
     deleteTournament(currentVereinsId, id);
 
-  // Determine badge and club name for Splash Screen accurately
+  // Determine badge and club name for Splash Screen accurately (primär Logo Anmelde- und Ladebildschirm, Fallback Header-Mini-Logo)
   const splashLogo = useMemo(() => {
     const isNeuhausen = currentVereinsId.includes("neuhausen");
-    const explicitLogo = settings.customHeaderLogoUrl || settings.headerLogoUrl || settings.customLogoUrl || settings.logoUrl;
+    const explicitLogo = settings.customLogoUrl || settings.logoUrl || settings.customHeaderLogoUrl || settings.headerLogoUrl;
     if (explicitLogo && (isNeuhausen || explicitLogo !== DEFAULT_SETTINGS.logoUrl)) {
       return explicitLogo;
     }
@@ -3064,7 +3110,7 @@ const App: React.FC = () => {
       if (clubsCacheStr) {
         const clubs = JSON.parse(clubsCacheStr);
         const match = clubs.find((c: any) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "") === currentVereinsId);
-        const l = match?.customHeaderLogoUrl || match?.headerLogoUrl || match?.customLogoUrl || match?.logoUrl;
+        const l = match?.customLogoUrl || match?.logoUrl || match?.customHeaderLogoUrl || match?.headerLogoUrl;
         if (l) return l;
       }
     } catch {}
@@ -3072,7 +3118,7 @@ const App: React.FC = () => {
       return DEFAULT_SETTINGS.logoUrl;
     }
     return null;
-  }, [settings.customHeaderLogoUrl, settings.headerLogoUrl, settings.customLogoUrl, settings.logoUrl, currentVereinsId]);
+  }, [settings.customLogoUrl, settings.logoUrl, settings.customHeaderLogoUrl, settings.headerLogoUrl, currentVereinsId]);
 
   const splashClubName = useMemo(() => {
     if (settings.clubName && !["Tennisclub", "Tennis Club", "Verein"].includes(settings.clubName)) {
@@ -3244,9 +3290,11 @@ const App: React.FC = () => {
   // First-Run Setup & Auth Loading Guard:
   if (isSystemConfigLoading || (!isAuthReady && !currentUser)) {
     return (
-      <div className="fixed inset-0 bg-[#0f172a] flex items-center justify-center p-6 z-[9999]">
-        <div className="w-8 h-8 border-2 border-white/20 border-t-emerald-500 rounded-full animate-spin"></div>
-      </div>
+      <ClubSplashScreen
+        logoUrl={splashLogo}
+        clubName={splashClubName}
+        primaryColor={splashPrimaryColor}
+      />
     );
   }
 
@@ -3278,7 +3326,12 @@ const App: React.FC = () => {
             opacity: 0.85,
           }}
         ></div>
-        <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-[#1b4332]/90 to-slate-900/40 z-0"></div>
+        <div
+          className="absolute inset-0 z-0"
+          style={{
+            background: `linear-gradient(to top right, #020617, ${settings.primaryColor || "#1b4332"}e6, rgba(15, 23, 42, 0.4))`,
+          }}
+        ></div>
         <div className="relative z-10 max-w-md w-full bg-white rounded-2xl p-8 border border-slate-200/80 shadow-sm text-center space-y-6 animate-in zoom-in-95 duration-200">
           <div className="w-16 h-16 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center text-2xl mx-auto shadow-md border border-rose-150">
             <i className="fa-solid fa-trash-can animate-bounce"></i>
@@ -3315,7 +3368,11 @@ const App: React.FC = () => {
               params.delete("tenant");
               window.location.search = params.toString();
             }}
-            className="w-full py-3.5 bg-[#1b4332] hover:bg-black text-white rounded-xl font-black text-xs uppercase tracking-widest transition-all shadow-md active:scale-95 border border-[#1b4332] cursor-pointer"
+            style={{
+              backgroundColor: settings.primaryColor || "#1b4332",
+              borderColor: settings.primaryColor || "#1b4332",
+            }}
+            className="w-full py-3.5 hover:brightness-110 text-white rounded-xl font-black text-xs uppercase tracking-widest transition-all shadow-md active:scale-95 border cursor-pointer"
           >
             Anderen Verein wählen
           </button>
@@ -3397,16 +3454,16 @@ const App: React.FC = () => {
                 <div className="w-[50px] h-[50px] sm:w-20 sm:h-20 lg:w-[64px] lg:h-[64px] mx-auto flex items-center justify-center mb-3 sm:mb-5 lg:mb-4">
                   {isSuperadminRoute ? (
                     <i className="fa-solid fa-server text-2xl sm:text-4xl lg:text-3xl text-[#1b4332]"></i>
-                  ) : (settings.logoUrl || settings.headerLogoUrl) ? (
+                  ) : (settings.customLogoUrl || settings.logoUrl || settings.customHeaderLogoUrl || settings.headerLogoUrl) ? (
                     <img
-                      src={settings.logoUrl || settings.headerLogoUrl}
+                      src={settings.customLogoUrl || settings.logoUrl || settings.customHeaderLogoUrl || settings.headerLogoUrl}
                       alt="Club Logo"
                       className="w-full h-full object-contain drop-shadow-sm"
                     />
                   ) : !isSettingsLoaded ? (
-                    <div className="w-8 h-8 border-2 border-slate-200 border-t-emerald-600 rounded-full animate-spin"></div>
+                    <div className="w-8 h-8 border-2 border-slate-200 border-t-[var(--color-primary,#1b4332)] rounded-full animate-spin"></div>
                   ) : (
-                    <i className="fa-solid fa-baseball text-3xl sm:text-4xl text-emerald-800"></i>
+                    <i className="fa-solid fa-baseball text-3xl sm:text-4xl text-[var(--color-primary,#1b4332)]"></i>
                   )}
                 </div>
                 <h1
@@ -3637,7 +3694,7 @@ const App: React.FC = () => {
   }
 
   if (
-    (!effectiveCurrentUser || (
+    (!effectiveCurrentUser || Boolean(superAdminContext) || (
       effectiveCurrentUser.role !== Role.SUPER_ADMIN &&
       effectiveCurrentUser.vereinsId !== "super-admin" &&
       effectiveCurrentUser.vereinsId !== "system"
@@ -3645,63 +3702,19 @@ const App: React.FC = () => {
     isLoading
   ) {
     return (
-      <div className="fixed inset-0 bg-slate-50 flex items-center justify-center p-6 z-[9999] select-none">
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-          @keyframes tinderPulse {
-            0% {
-              transform: scale(1);
-              opacity: 0.9;
-            }
-            50% {
-              transform: scale(1.06);
-              opacity: 1;
-              filter: drop-shadow(0 10px 25px rgba(0,0,0,0.08));
-            }
-            100% {
-              transform: scale(1);
-              opacity: 0.9;
-            }
-          }
-          .tinder-pulse-logo {
-            animation: tinderPulse 2s ease-in-out infinite;
-          }
-        `,
-          }}
-        />
-        <div className="flex flex-col items-center justify-center gap-3">
-          {splashLogo ? (
-            <img
-              src={splashLogo}
-              alt={splashClubName || "Club Logo"}
-              className="max-h-36 max-w-[240px] object-contain tinder-pulse-logo p-2"
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center gap-3">
-              <i
-                className="fa-solid fa-baseball text-[96px] tinder-pulse-logo"
-                style={{ color: splashPrimaryColor }}
-              ></i>
-            </div>
-          )}
-          <div className="flex flex-col items-center gap-1 mt-4 text-center px-4">
-            <span className="text-sm md:text-base font-medium text-slate-500 font-sans">
-              Wechsle zu
-            </span>
-            <span 
-              className="text-2xl md:text-3xl font-bold text-slate-800"
-              style={{ fontFamily: "Georgia, Cambria, 'Times New Roman', Times, serif" }}
-            >
-              {splashClubName}
-            </span>
-          </div>
-        </div>
-      </div>
+      <ClubSplashScreen
+        logoUrl={splashLogo}
+        clubName={splashClubName}
+        primaryColor={splashPrimaryColor}
+      />
     );
   }
 
-  if (effectiveCurrentUser && (effectiveCurrentUser.role === Role.SUPER_ADMIN || isSuperAdmin(effectiveCurrentUser))) {
+  if (
+    !superAdminContext &&
+    effectiveCurrentUser &&
+    (effectiveCurrentUser.role === Role.SUPER_ADMIN || isSuperAdmin(effectiveCurrentUser))
+  ) {
     return (
       <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50 top-0 mt-0">
         <ErrorBoundary fallbackTitle="Superadmin Dashboard Fehler" fallbackMessage="Beim Laden des Superadmin Dashboards ist ein unerwarteter Fehler aufgetreten.">
@@ -4071,7 +4084,10 @@ const App: React.FC = () => {
                     </span>{" "}
                     {t("proxy.inClub", "im Verein")}{" "}
                     <span className="font-black text-slate-900">
-                      {uniqueUserClubs.find((c) => (c.vereinsId || c.id) === currentVereinsId || String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, "") === String(currentVereinsId).toLowerCase().replace(/\s/g, ""))?.clubName || settings?.clubName || currentVereinsId}
+                      {uniqueUserClubs.find((c) => {
+                        const cId = c.vereinsId || c.id;
+                        return cId === currentVereinsId || (getCanonicalClubId(cId) && getCanonicalClubId(cId) === getCanonicalClubId(currentVereinsId));
+                      })?.clubName || settings?.clubName || currentVereinsId}
                     </span>
                   </p>
                 </div>
@@ -4151,7 +4167,7 @@ const App: React.FC = () => {
 
           
           {view !== "reservation" && !isMoreMenuOpen && mobileHeaderTitle && (
-            <div className="lg:hidden bg-[var(--color-primary)] h-12 py-1.5 pr-1.5 pl-3.5 flex items-center justify-between gap-2.5 text-white shadow-md relative shrink-0 select-none mb-3 rounded-xl font-sans z-50">
+            <div className="lg:hidden bg-[var(--color-primary)] h-12 py-1.5 pl-3 pr-1.5 sm:pl-4 sm:pr-2 flex items-center justify-between gap-2.5 text-white shadow-md relative shrink-0 select-none mb-3 rounded-xl font-sans z-50">
               <h3 className="text-white font-black tracking-widest uppercase text-[11px] sm:text-xs flex items-center gap-2 min-w-0 truncate">
                 {MobileHeaderIconComp && (
                   <MobileHeaderIconComp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-white" strokeWidth={1.8} />
@@ -5072,7 +5088,9 @@ const App: React.FC = () => {
                                     {uniqueUserClubs.map((club) => {
                                       const clubId = club.id || club.vereinsId;
                                       const targetVereinsId = club.vereinsId || club.id;
-                                      const isActive = targetVereinsId === currentVereinsId || String(targetVereinsId).toLowerCase().replace(/\s/g, "") === String(currentVereinsId).toLowerCase().replace(/\s/g, "");
+                                      const targetCanon = getCanonicalClubId(targetVereinsId) || String(targetVereinsId).toLowerCase().replace(/\s/g, "");
+                                      const currentCanon = getCanonicalClubId(currentVereinsId) || String(currentVereinsId || "").toLowerCase().replace(/\s/g, "");
+                                      const isActive = targetVereinsId === currentVereinsId || (Boolean(targetCanon) && targetCanon === currentCanon);
                                       return (
                                         <button
                                           key={clubId}
@@ -5112,7 +5130,10 @@ const App: React.FC = () => {
                               <i className="fa-solid fa-building-columns text-[var(--color-primary)] text-xs shrink-0"></i>
                               <span className="text-slate-500 font-normal">Verein:</span>
                               <span className="truncate text-slate-800 font-bold">
-                                {uniqueUserClubs.find((c) => (c.vereinsId || c.id) === currentVereinsId || String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, "") === String(currentVereinsId).toLowerCase().replace(/\s/g, ""))?.clubName || settings?.clubName || currentVereinsId}
+                                {uniqueUserClubs.find((c) => {
+                                  const cId = c.vereinsId || c.id;
+                                  return cId === currentVereinsId || (getCanonicalClubId(cId) && getCanonicalClubId(cId) === getCanonicalClubId(currentVereinsId));
+                                })?.clubName || settings?.clubName || currentVereinsId}
                               </span>
                             </div>
                             <i className={`fa-solid fa-chevron-up text-slate-400 text-xs transition-transform duration-200 ${isMobileClubDropdownOpen ? "rotate-180" : ""}`}></i>
@@ -5247,7 +5268,7 @@ const App: React.FC = () => {
                       setPendingView(null);
                     }, 100);
                   }}
-                  className="w-full py-3 bg-[#1b4332] hover:bg-black text-white rounded-xl font-bold text-xs transition-colors"
+                  className="w-full py-3 bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white rounded-xl font-bold text-xs transition-all cursor-pointer"
                 >
                   Speichern & Verlassen
                 </button>
@@ -5318,10 +5339,10 @@ const App: React.FC = () => {
               currentClubId={currentVereinsId}
               logoUrl={
                 splashLogo ||
-                settings.customHeaderLogoUrl ||
-                settings.headerLogoUrl ||
                 settings.customLogoUrl ||
                 settings.logoUrl ||
+                settings.customHeaderLogoUrl ||
+                settings.headerLogoUrl ||
                 (currentVereinsId.includes("neuhausen") ? DEFAULT_SETTINGS.logoUrl : undefined)
               }
               clubName={settings.clubName}
@@ -5519,7 +5540,7 @@ const App: React.FC = () => {
                 className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto shadow-md text-white text-xl"
                 style={{ backgroundColor: settings.primaryColor || "var(--color-primary)" }}
               >
-                {settings.headerLogoUrl || settings.logoUrl || settings.customHeaderLogoUrl || settings.customLogoUrl ? (
+                {settings.customHeaderLogoUrl || settings.headerLogoUrl || settings.customLogoUrl || settings.logoUrl ? (
                   <img
                     src={settings.customHeaderLogoUrl || settings.headerLogoUrl || settings.customLogoUrl || settings.logoUrl}
                     alt="Logo"

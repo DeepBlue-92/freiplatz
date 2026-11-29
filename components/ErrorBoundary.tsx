@@ -71,7 +71,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             <div className="flex flex-wrap gap-3 pt-2">
               <button
                 onClick={this.handleReload}
-                className="px-5 py-2.5 rounded-xl bg-[#1b4332] hover:bg-[#153326] text-white font-bold text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white font-bold text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer"
               >
                 <i className="fa-solid fa-rotate-right"></i>
                 Ansicht neu laden

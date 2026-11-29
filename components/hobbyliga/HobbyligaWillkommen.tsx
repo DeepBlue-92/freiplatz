@@ -51,7 +51,7 @@ export const HobbyligaWillkommen: React.FC<HobbyligaWillkommenProps> = ({
                 </div>
                 <button 
                   onClick={() => onJoinLeague(l.id)}
-                  className="mt-5 w-full py-2.5 bg-[#1b4332] hover:bg-[#112d21] text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-colors"
+                  className="mt-5 w-full py-2.5 bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
                 >
                   Jetzt teilnehmen
                 </button>

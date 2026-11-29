@@ -492,7 +492,7 @@ export const ChampionshipAdmin: React.FC<ChampionshipAdminProps> = ({
                       type="button"
                       onClick={handleGenerateMatches}
                       disabled={saving}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Play className="w-4 h-4" />
                       <span>Spiele generieren / starten</span>

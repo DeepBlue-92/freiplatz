@@ -4,6 +4,10 @@ Die Anzeige des Vereinsnamens wird erst dann geladen, wenn der echte Name aus de
 ### URL-Zugang
 Die Mandantenstruktur erkennt den Verein inzwischen an der entsprechenden URL oder über die Subdomain.
 
+### Lade- & Anmeldebildschirm (Vereinslogo & Begrüßung)
+- **Heller Ladebildschirm:** Beim Öffnen der App oder beim Vereinswechsel erscheint ein heller Ladebildschirm mit einem dezenten Lichtschein in der Vereinsfarbe. In der Mitte wird das Vereinslogo sanft eingeblendet; ist kein Logo hinterlegt, erscheint automatisch ein Tennisball-Symbol.
+- **Logo-Auswahl & Fallback:** Für den Ladebildschirm, die Haupt-Anmeldeseite und das [Mitglieder-Onboarding](#mitglieder-onboarding-begrüßungsfenster) wird immer zuerst das in den Einstellungen unter **Logo Anmelde- und Ladebildschirm** gespeicherte Bild verwendet (mit dem kleineren Kopfzeilen-Logo als Fallback). Im kompakten Anmeldedialog auf farbiger Kachel wird hingegen zuerst das kleine Kopfzeilen-Logo angezeigt.
+
 ### Veranstaltungen & Events (Turniere)
 Die Erstellung und Verwaltung von Veranstaltungen und Turnieren ist direkt auf der Veranstaltungs-Seite (nicht mehr in den System-Einstellungen) möglich.
 
@@ -45,7 +49,7 @@ Administratoren können im Menübereich **Einstellungen** unter dem Reiter **Mit
   4. *Profilbild & Avatar* (optische Personalisierung im aufgeräumten Design vor dem Bestätigen)
 - **Hintergrund-Scrollsperre:** Bei geöffnetem Onboarding-Fenster wird das Scrollen des Seitenhintergrunds im Browser gesperrt, sodass das Scrollrad ausschließlich innerhalb der Onboarding-Karte wirkt.
 - **Modernes Split-Design:** Auf Computern und Bildschirmen ab Desktop-Größe erscheint das Begrüßungsfenster in einem luftigen zweigeteilten Layout. Links begrüßt direkt über der Hauptüberschrift eine lebendige Tennis-Lottie-Animation im Hochkontrast-Look das Mitglied. Rechts befinden sich die persönlichen Datenfelder in kompakten Kacheln, die auf Standard-Desktop-Displays ohne internen Scrollbalken vollständig überblickbar sind.
-- **Smartphone-Optimierung:** Auf mobilen Geräten unterhalb des Desktop-Breakpoints wird die Animation automatisch ausgeblendet und die Spalten werden vertikal gestapelt, damit der Begrüßungstext und alle Formularfelder übersichtlich und ohne Gedränge bedient werden können.
+- **Smartphone-Optimierung:** Auf mobilen Geräten scrollen Vereinswappen, Begrüßungstext und alle Formularfelder gemeinsam in einem durchgehenden Bereich, während die Schaltflächen *„Später anzeigen“* und *„Bestätigen“* unten fest erreichbar bleiben. So steht beim Ausfüllen der Felder der gesamte Bildschirm zur Verfügung.
 - **Passwort-Sicherheit:** Wird im Onboarding die Vergabe eines neuen Passworts genutzt, gilt eine barrierefreie Mindestanforderung von 8 Zeichen (mit passendem Hilfetext und Eingabeüberprüfung).
 - **Klares Avatar-Design:** Der Bereich für das persönliche Profilbild zeigt eine kompakte Kachel ohne doppelte Überschriftenzeilen.
 - **Bestätigen oder Später anzeigen:** Am unteren Rand des Formulars befindet sich links neben dem Button *„Bestätigen“* ein dezenter Textlink *„Später anzeigen“*. Klickt das Mitglied auf *„Später anzeigen“*, schließt sich das Fenster für die laufende Sitzung, ohne die Stammdaten oder die Kennzeichnung „Onboarding ausstehend“ in der Datenbank zu verändern. Beim nächsten Anmelden wird das Begrüßungsfenster automatisch erneut angezeigt. Erst mit Klick auf *„Bestätigen“* werden die aktualisierten Daten in der Datenbank gespeichert und das Onboarding gilt dauerhaft als abgeschlossen.

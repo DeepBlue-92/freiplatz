@@ -93,7 +93,12 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
   const content = (
     <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl overflow-hidden flex flex-col h-full max-h-[90dvh] select-text">
       {/* Top Header */}
-      <div className="bg-gradient-to-r from-emerald-950 via-[#1b4332] to-[#2d6a4f] text-white pt-2 pr-2 pl-3.5 pb-3.5 lg:p-7 relative shrink-0">
+      <div
+        className="text-white pt-2 pr-2 pl-3.5 pb-3.5 lg:p-7 relative shrink-0"
+        style={{
+          background: "linear-gradient(135deg, var(--color-primary, #1b4332) 0%, color-mix(in srgb, var(--color-primary, #1b4332) 78%, #0f172a) 100%)",
+        }}
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             {onBack && (
@@ -116,7 +121,7 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
                   Offiziell
                 </span>
               </h2>
-              <p className="text-xs text-emerald-100 font-medium mt-0.5 truncate leading-tight">
+              <p className="text-xs text-white/80 font-medium mt-0.5 truncate leading-tight">
                 Schritt-für-Schritt-Anleitungen für alle Club-Mitglieder
               </p>
             </div>
@@ -145,13 +150,13 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
 
         {/* Global Search Bar */}
         <div className="mt-4 relative">
-          <Search className="w-4 h-4 text-emerald-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-white/70 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Suchbegriff eingeben (z. B. Stornieren, Gastspieler, Meisterschaft, Passwort)..."
-            className="w-full bg-white/15 hover:bg-white/20 focus:bg-white text-white focus:text-slate-900 placeholder:text-emerald-200/70 focus:placeholder:text-slate-400 text-xs sm:text-sm pl-10 pr-9 py-2.5 rounded-xl border border-white/20 focus:border-white outline-none transition-all"
+            className="w-full bg-white/15 hover:bg-white/20 focus:bg-white text-white focus:text-slate-900 placeholder:text-white/70 focus:placeholder:text-slate-400 text-xs sm:text-sm pl-10 pr-9 py-2.5 rounded-xl border border-white/20 focus:border-white outline-none transition-all"
           />
           {searchQuery && (
             <button
@@ -183,7 +188,7 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
                     onClick={() => setActiveCategoryId(cat.id)}
                     className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-[#1b4332] text-white shadow-sm font-bold'
+                        ? 'bg-[var(--color-primary,#1b4332)] text-white shadow-sm font-bold'
                         : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >
@@ -205,12 +210,12 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                 <span className="text-xs font-bold text-slate-700">
-                  Suchergebnisse für <span className="text-[#1b4332]">„{searchQuery}“</span> ({searchResults.length})
+                  Suchergebnisse für <span className="text-[var(--color-primary,#1b4332)]">„{searchQuery}“</span> ({searchResults.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="text-xs text-[#1b4332] hover:underline font-semibold cursor-pointer"
+                  className="text-xs text-[var(--color-primary,#1b4332)] hover:underline font-semibold cursor-pointer"
                 >
                   Suche zurücksetzen
                 </button>
@@ -239,7 +244,7 @@ export const UserHelpModal: React.FC<UserHelpModalProps> = ({
             <div className="space-y-4">
               {/* Category Header */}
               <div className="pb-3 border-b border-slate-200/80">
-                <div className="flex items-center gap-2 text-xs font-black uppercase text-[#1b4332] tracking-wider mb-1">
+                <div className="flex items-center gap-2 text-xs font-black uppercase text-[var(--color-primary,#1b4332)] tracking-wider mb-1">
                   {getCategoryIcon(activeCategory.iconName)}
                   <span>{activeCategory.title}</span>
                 </div>
@@ -298,7 +303,7 @@ const ArticleAccordionCard: React.FC<ArticleAccordionCardProps> = ({
     <div
       className={`rounded-2xl border transition-all duration-200 overflow-hidden ${
         isExpanded
-          ? 'bg-white border-[#1b4332]/40 shadow-sm ring-1 ring-[#1b4332]/10'
+          ? 'bg-white border-[var(--color-primary,#1b4332)] shadow-sm'
           : 'bg-white border-slate-200/90 hover:border-slate-300 shadow-xs'
       }`}
     >
@@ -309,11 +314,11 @@ const ArticleAccordionCard: React.FC<ArticleAccordionCardProps> = ({
       >
         <div className="space-y-1 pr-2">
           {categoryBadge && (
-            <span className="inline-block text-[10px] font-black uppercase tracking-wider text-[#1b4332] bg-emerald-50 px-2 py-0.5 rounded-md mb-1">
+            <span className="inline-block text-[10px] font-black uppercase tracking-wider text-[var(--color-primary,#1b4332)] bg-slate-100 px-2 py-0.5 rounded-md mb-1">
               {categoryBadge}
             </span>
           )}
-          <h4 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-[#1b4332] transition-colors leading-snug">
+          <h4 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-[var(--color-primary,#1b4332)] transition-colors leading-snug">
             {article.title}
           </h4>
           <p className="text-xs text-slate-500 font-medium leading-relaxed">
@@ -322,7 +327,7 @@ const ArticleAccordionCard: React.FC<ArticleAccordionCardProps> = ({
         </div>
         <div
           className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-transform duration-200 ${
-            isExpanded ? 'rotate-180 bg-slate-100 text-[#1b4332]' : 'text-slate-400 group-hover:text-slate-600'
+            isExpanded ? 'rotate-180 bg-slate-100 text-[var(--color-primary,#1b4332)]' : 'text-slate-400 group-hover:text-slate-600'
           }`}
         >
           <ChevronDown className="w-4 h-4" />

@@ -11,6 +11,7 @@ import {
 } from "../services/accountPurge";
 import { addExistingPersonToClub } from "../services/duplicateDetection";
 import { resolveClubName } from "../services/clubHelper";
+import { getCanonicalClubId } from "../lib/userUtils";
 import SuperAdminCreateUserModal from "./SuperAdminCreateUserModal";
 import { AvatarUploader } from "./AvatarUploader";
 
@@ -289,9 +290,10 @@ export default function SuperAdminUserPurgeTab({
     const assignedClubs = (person.clubs || []).map((c: any) => typeof c === "string" ? c : (c.vereinsId || c.id)).filter(Boolean);
     if (person.vereinsId) assignedClubs.push(person.vereinsId);
     
-    const normTarget = targetClubId.toLowerCase().replace(/\s/g, "");
+    const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").toLowerCase().replace(/\s/g, "");
+    const normTarget = toCanon(targetClubId);
     const isValid = assignedClubs.some(
-      (cId) => cId.toLowerCase().replace(/\s/g, "") === normTarget
+      (cId) => toCanon(cId) === normTarget
     );
 
     if (!isValid && assignedClubs.length > 0) {

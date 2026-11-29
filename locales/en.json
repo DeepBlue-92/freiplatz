@@ -237,7 +237,7 @@
   "avatar": {
     "title": "Profile Picture & Avatar",
     "savedDesc": "Current profile picture saved. You can upload a new photo or select an icon at any time.",
-    "emptyDesc": "Upload a photo or choose one of our sports icons as your profile picture.",
+    "emptyDesc": "Upload a photo or choose one of our icons as your profile picture.",
     "uploadPhoto": "Upload Photo",
     "chooseIconColor": "Choose Icon & Color",
     "removePhoto": "Remove",

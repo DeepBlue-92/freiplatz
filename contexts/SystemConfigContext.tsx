@@ -1,6 +1,54 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { collection, query, limit, getDocs, doc, getDoc } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  limit,
+  getDocs,
+  getDocsFromCache,
+  doc,
+  getDoc,
+  getDocFromCache,
+} from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../lib/firebase';
+
+const STORAGE_KEY_INITIALIZED = 'v2_system_initialized';
+const STORAGE_KEY_MULTI_TENANT = 'v2_system_multi_tenant';
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(`Timeout after ${ms}ms (${label})`)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  });
+}
+
+function readCachedSystemFlags(): { initialized: boolean | null; multiTenant: boolean } {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { initialized: null, multiTenant: true };
+    }
+    const rawInit = window.localStorage.getItem(STORAGE_KEY_INITIALIZED);
+    const rawMt = window.localStorage.getItem(STORAGE_KEY_MULTI_TENANT);
+    return {
+      initialized: rawInit === 'true' ? true : rawInit === 'false' ? false : null,
+      multiTenant: rawMt === 'false' ? false : true,
+    };
+  } catch {
+    return { initialized: null, multiTenant: true };
+  }
+}
+
+function writeCachedSystemFlags(initialized: boolean, multiTenant: boolean) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(STORAGE_KEY_INITIALIZED, String(initialized));
+    window.localStorage.setItem(STORAGE_KEY_MULTI_TENANT, String(multiTenant));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export interface SystemStatus {
   isInitialized: boolean;
@@ -20,13 +68,17 @@ interface SystemConfigContextType {
 const SystemConfigContext = createContext<SystemConfigContextType | undefined>(undefined);
 
 export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [isInitialized, setIsInitialized] = useState<boolean | null>(null);
-  const [multiTenantMode, setMultiTenantMode] = useState<boolean>(true); // Legacy default
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const initialCache = readCachedSystemFlags();
+  const [isInitialized, setIsInitialized] = useState<boolean | null>(initialCache.initialized);
+  const [multiTenantMode, setMultiTenantMode] = useState<boolean>(initialCache.multiTenant);
+  const [isLoading, setIsLoading] = useState<boolean>(initialCache.initialized === null);
   const [error, setError] = useState<Error | null>(null);
 
   const checkSystemInitialization = async () => {
-    setIsLoading(true);
+    const cached = readCachedSystemFlags();
+    if (cached.initialized === null) {
+      setIsLoading(true);
+    }
     setError(null);
 
     if (!isFirebaseConfigured) {
@@ -36,76 +88,79 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return;
     }
 
-    let usersTimeoutId: ReturnType<typeof setTimeout> | undefined;
-    let statusTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    const usersRef = collection(db, 'users');
+    const usersQuery = query(usersRef, limit(1));
+    const statusDocRef = doc(db, 'system', 'status');
 
+    // 1. Cache-First: IndexedDB-Cache prüfen, um sofort ohne Timeout-Blockade zu reagieren
+    let resolvedFromIdbCache = false;
     try {
-      // 1. limit(1) Abfrage auf Firestore 'users'-Collection with 8s timeout guard
-      const usersRef = collection(db, 'users');
-      const usersQuery = query(usersRef, limit(1));
-      const usersTimeoutPromise = new Promise<never>((_, reject) => {
-        usersTimeoutId = setTimeout(
-          () => reject(new Error("Timeout checking users collection")),
-          8000
-        );
-      });
-      const usersSnap = await Promise.race([getDocs(usersQuery), usersTimeoutPromise]);
-      if (usersTimeoutId) clearTimeout(usersTimeoutId);
+      const [usersCacheRes, statusCacheRes] = await Promise.allSettled([
+        getDocsFromCache(usersQuery),
+        getDocFromCache(statusDocRef),
+      ]);
 
-      if (usersSnap.empty) {
-        // Fall A: 0 Nutzer gefunden -> Frisches System, Setup erforderlich
-        setIsInitialized(false);
-        setMultiTenantMode(true);
-      } else {
-        // Fall B: Mindestens 1 Nutzer vorhanden -> System ist bereits initialisiert (Zero-Downtime Schutz)
+      if (usersCacheRes.status === 'fulfilled' && !usersCacheRes.value.empty) {
+        const cachedMt =
+          statusCacheRes.status === 'fulfilled' && statusCacheRes.value.exists()
+            ? statusCacheRes.value.data()?.multiTenantMode !== false
+            : cached.multiTenant;
         setIsInitialized(true);
+        setMultiTenantMode(cachedMt);
+        writeCachedSystemFlags(true, cachedMt);
+        setIsLoading(false);
+        resolvedFromIdbCache = true;
+      }
+    } catch {
+      // Cache miss ist normal beim ersten Start
+    }
 
-        // Lade optionales system/status Dokument
-        try {
-          const statusDocRef = doc(db, 'system', 'status');
-          const statusTimeoutPromise = new Promise<never>((_, reject) => {
-            statusTimeoutId = setTimeout(
-              () => reject(new Error("Timeout checking system/status")),
-              4000
-            );
-          });
-          const statusSnap = await Promise.race([getDoc(statusDocRef), statusTimeoutPromise]);
-          if (statusTimeoutId) clearTimeout(statusTimeoutId);
+    // 2. Parallele Netzwerkabfragen mit 6-Sekunden-Timeout
+    try {
+      const [usersRes, statusRes] = await Promise.allSettled([
+        withTimeout(getDocs(usersQuery), 6000, 'users collection'),
+        withTimeout(getDoc(statusDocRef), 6000, 'system/status'),
+      ]);
 
-          if (statusSnap.exists()) {
-            const data = statusSnap.data();
-            setMultiTenantMode(data?.multiTenantMode !== false);
-          } else {
-            // Legacy-System ohne system/status Dokument: Standardmäßig multiTenantMode = true
-            setMultiTenantMode(true);
-          }
-        } catch (statusErr) {
-          if (statusTimeoutId) clearTimeout(statusTimeoutId);
-          console.warn("Could not read system/status document, fallback to multiTenantMode=true:", statusErr);
-          setMultiTenantMode(true);
+      let nextInitialized = cached.initialized ?? (resolvedFromIdbCache ? true : null);
+      let nextMultiTenant = cached.multiTenant;
+
+      if (usersRes.status === 'fulfilled') {
+        nextInitialized = !usersRes.value.empty;
+      } else {
+        const msg = String(usersRes.reason?.message || usersRes.reason || '');
+        console.warn('System initialization users check warning (using fallback):', msg);
+        if (nextInitialized === null) {
+          // Im Zweifel bei bestehendem System nicht fälschlich in Setup sperren
+          nextInitialized = true;
         }
+        setError(usersRes.reason instanceof Error ? usersRes.reason : new Error(msg));
+      }
+
+      if (statusRes.status === 'fulfilled') {
+        if (statusRes.value.exists()) {
+          nextMultiTenant = statusRes.value.data()?.multiTenantMode !== false;
+        } else {
+          nextMultiTenant = true;
+        }
+      } else {
+        const msg = String(statusRes.reason?.message || statusRes.reason || '');
+        console.warn('Could not read system/status document, fallback to multiTenantMode:', msg);
+      }
+
+      setIsInitialized(nextInitialized);
+      setMultiTenantMode(nextMultiTenant);
+      if (nextInitialized !== null) {
+        writeCachedSystemFlags(nextInitialized, nextMultiTenant);
       }
     } catch (err: any) {
-      if (usersTimeoutId) clearTimeout(usersTimeoutId);
       const errMsg = String(err?.message || err);
-      const isTransient =
-        errMsg.includes("Timeout") ||
-        errMsg.includes("offline") ||
-        errMsg.includes("unavailable") ||
-        err?.code === "unavailable";
-
-      if (isTransient) {
-        console.warn("System initialization check timed out or offline, using default initialized state:", errMsg);
-      } else {
-        console.warn("System initialization check fallback triggered:", err);
-      }
+      console.warn('System initialization check fallback triggered:', errMsg);
       setError(err instanceof Error ? err : new Error(errMsg));
-      // Im Zweifel bei bestehendem System nicht fälschlich in Setup sperren
-      setIsInitialized(true);
-      setMultiTenantMode(true);
+      const fallbackInit = cached.initialized ?? true;
+      setIsInitialized(fallbackInit);
+      setMultiTenantMode(cached.multiTenant);
     } finally {
-      if (usersTimeoutId) clearTimeout(usersTimeoutId);
-      if (statusTimeoutId) clearTimeout(statusTimeoutId);
       setIsLoading(false);
     }
   };
@@ -115,12 +170,21 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   const setSystemConfigState = (status: Partial<SystemStatus>) => {
+    const current = readCachedSystemFlags();
+    const nextInit =
+      typeof status.isInitialized === 'boolean'
+        ? status.isInitialized
+        : (isInitialized ?? current.initialized ?? true);
+    const nextMt =
+      typeof status.multiTenantMode === 'boolean' ? status.multiTenantMode : multiTenantMode;
+
     if (typeof status.isInitialized === 'boolean') {
       setIsInitialized(status.isInitialized);
     }
     if (typeof status.multiTenantMode === 'boolean') {
       setMultiTenantMode(status.multiTenantMode);
     }
+    writeCachedSystemFlags(nextInit, nextMt);
   };
 
   return (

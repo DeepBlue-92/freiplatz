@@ -9,6 +9,7 @@ interface OnboardingHeroProps {
   showAnimation?: boolean;
   logoUrl?: string | null;
   clubName?: string;
+  headerFontFamily?: "sans" | "serif" | "sporty";
 }
 
 export const OnboardingHero: React.FC<OnboardingHeroProps> = ({
@@ -18,6 +19,7 @@ export const OnboardingHero: React.FC<OnboardingHeroProps> = ({
   showAnimation = true,
   logoUrl,
   clubName,
+  headerFontFamily = "serif",
 }) => {
   const [animationData, setAnimationData] = useState<object | null>(null);
   const [lottieFailed, setLottieFailed] = useState(false);
@@ -51,10 +53,24 @@ export const OnboardingHero: React.FC<OnboardingHeroProps> = ({
 
   const LottieComponent = Lottie as any;
 
+  const titleFontClass =
+    headerFontFamily === "sporty"
+      ? "font-black tracking-wider uppercase"
+      : headerFontFamily === "serif"
+      ? "font-bold tracking-tight"
+      : "font-semibold tracking-tight";
+
+  const titleFontStyle: React.CSSProperties = {
+    fontFamily:
+      headerFontFamily === "serif"
+        ? "Georgia, Cambria, 'Times New Roman', Times, serif"
+        : "'Inter', sans-serif",
+  };
+
   return (
     <div
       id="onboarding-hero-column"
-      className="flex flex-col justify-center text-center md:text-left space-y-3 md:space-y-3.5 pr-0 md:pr-2"
+      className="flex flex-col items-center justify-center text-center space-y-3 md:space-y-3.5 pr-0 md:pr-2"
     >
       {/* Club Logo / Animation (Visual Hero) */}
       {showAnimation && (
@@ -67,7 +83,7 @@ export const OnboardingHero: React.FC<OnboardingHeroProps> = ({
               <img
                 src={logoUrl}
                 alt={clubName || "Vereinslogo"}
-                className="max-h-[85px] md:max-h-[130px] max-w-[150px] md:max-w-[185px] object-contain drop-shadow-sm select-none"
+                className="max-h-[85px] md:max-h-[130px] max-w-[150px] md:max-w-[185px] object-contain drop-shadow-sm select-none mx-auto"
                 onError={() => setImageError(true)}
               />
             </div>
@@ -100,10 +116,11 @@ export const OnboardingHero: React.FC<OnboardingHeroProps> = ({
         </div>
       )}
 
-      {/* Welcome Title in Playfair Display / Serif */}
+      {/* Welcome Title aligned with club headerFontFamily */}
       <h2
         id="onboarding-welcome-title"
-        className="font-serif text-xl lg:text-2xl font-semibold text-slate-900 tracking-tight leading-snug whitespace-pre-line"
+        className={`text-xl lg:text-2xl text-slate-900 leading-snug max-w-[310px] mx-auto text-center text-balance whitespace-pre-line ${titleFontClass}`}
+        style={titleFontStyle}
       >
         {welcomeTitle || "Willkommen in unserem Tennisclub!"}
       </h2>
@@ -111,7 +128,7 @@ export const OnboardingHero: React.FC<OnboardingHeroProps> = ({
       {/* Welcome Description Body Text in Clean Sans - Barrierefreies Dunkelgrau (#4B5563 / text-slate-600) */}
       <p
         id="onboarding-welcome-desc"
-        className="font-sans text-xs sm:text-sm font-normal text-slate-600 leading-relaxed max-w-md break-words whitespace-pre-line"
+        className="font-sans text-xs sm:text-sm font-normal text-slate-600 leading-relaxed max-w-[340px] mx-auto text-center break-words whitespace-pre-line"
       >
         {welcomeDescription ||
           "Wir freuen uns, dich auf unserer modernen Plattform zu begrüßen. Bitte nimm dir kurz Zeit, deine Stammdaten zu überprüfen und bei Bedarf zu aktualisieren."}

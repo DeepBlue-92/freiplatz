@@ -839,7 +839,12 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
           className="fixed bottom-20 right-3 sm:right-6 sm:bottom-24 z-50 h-[500px] max-h-[75vh] w-[92vw] sm:w-[380px] md:h-[640px] md:max-h-[82vh] md:w-[420px] bg-white rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.22)] border border-slate-200 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200 select-none print:hidden"
         >
           {/* Header - Cleaned: Only Avatar + Name on left, Menu + Close on right */}
-          <div className="bg-gradient-to-r from-emerald-900 via-[#1b4332] to-[#2d6a4f] text-white p-3.5 px-4 flex items-center justify-between shadow-sm shrink-0 relative">
+          <div
+            className="text-white p-3.5 px-4 flex items-center justify-between shadow-sm shrink-0 relative"
+            style={{
+              background: `linear-gradient(135deg, ${primaryColor || "#1b4332"} 0%, color-mix(in srgb, ${primaryColor || "#1b4332"} 78%, #0f172a) 100%)`,
+            }}
+          >
             {/* Left: Avatar-Icon + Name "Ace" */}
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center p-0.5 border border-white/20">
@@ -865,7 +870,7 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
                   onClick={() => setIsMenuOpen(prev => !prev)}
                   title="Menü öffnen"
                   aria-label="Menü öffnen"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
@@ -902,7 +907,7 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
                 }}
                 title="Schließen"
                 aria-label="Dialog schließen"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -917,9 +922,10 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
                 className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
+                  style={msg.sender === 'user' ? { backgroundColor: primaryColor || '#1b4332' } : undefined}
                   className={`max-w-[88%] rounded-2xl p-3 shadow-xs leading-relaxed ${
                     msg.sender === 'user'
-                      ? 'bg-[#1b4332] text-white rounded-br-xs'
+                      ? 'text-white rounded-br-xs'
                       : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs'
                   }`}
                 >
@@ -933,9 +939,9 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
             {isTyping && (
               <div className="flex flex-col items-start animate-in fade-in duration-200">
                 <div className="bg-white text-slate-500 border border-slate-200/80 rounded-2xl rounded-bl-xs px-3.5 py-2.5 shadow-xs flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce [animation-delay:0.18s]"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce [animation-delay:0.36s]"></span>
+                  <span style={{ backgroundColor: primaryColor || '#1b4332' }} className="w-1.5 h-1.5 rounded-full animate-bounce"></span>
+                  <span style={{ backgroundColor: primaryColor || '#1b4332' }} className="w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0.18s]"></span>
+                  <span style={{ backgroundColor: primaryColor || '#1b4332' }} className="w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0.36s]"></span>
                   <span className="text-[10px] text-slate-400 ml-1 font-medium">Ace liest im Club-Handbuch...</span>
                 </div>
               </div>
@@ -957,12 +963,13 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Frage zu Regeln oder Club stellen..."
-              className="flex-1 bg-slate-100 border border-slate-200 text-slate-800 text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#1b4332] focus:bg-white placeholder:text-slate-400 transition-all"
+              className="flex-1 bg-slate-100 border border-slate-200 text-slate-800 text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary,#1b4332)] focus:bg-white placeholder:text-slate-400 transition-all"
             />
             <button
               type="submit"
               disabled={!inputText.trim()}
-              className="w-9 h-9 rounded-xl bg-[#1b4332] hover:bg-black text-white flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0 shadow-sm active:scale-95"
+              style={{ backgroundColor: primaryColor || '#1b4332' }}
+              className="w-9 h-9 rounded-xl hover:brightness-110 text-white flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0 shadow-sm active:scale-95"
             >
               <Send className="w-4 h-4" />
             </button>

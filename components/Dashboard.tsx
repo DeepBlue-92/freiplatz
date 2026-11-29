@@ -4042,7 +4042,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         setSelectedDate(dateStr);
                         setViewType("day");
                       }}
-                      className={`py-2.5 px-3 rounded-2xl transition-all cursor-pointer active:scale-[0.98] flex items-center justify-between gap-3 ${
+                      className={`py-2 px-3 rounded-2xl transition-all cursor-pointer active:scale-[0.98] flex items-center justify-between gap-3 ${
                         isPastDate
                           ? "bg-slate-50/80 border border-slate-200/80 opacity-60"
                           : isSelected
@@ -4073,7 +4073,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         </div>
 
                         {/* Hourly mini progress visualizer bar */}
-                        <div className="mt-2.5 pt-1.5 border-t border-slate-100">
+                        <div className="mt-1 pt-1 border-t border-slate-100">
                           <div className={`relative h-5 text-[12px] font-semibold tracking-tight mb-0.5 select-none font-sans tabular-nums ${isPastDate ? "text-slate-400" : "text-slate-800"}`}>
                             <span className="absolute left-0">08:00</span>
                             <span className="absolute left-[50%] -translate-x-1/2">
@@ -4090,10 +4090,11 @@ const Dashboard: React.FC<DashboardProps> = ({
                               const courtBookings = mobileCourts.map((c) =>
                                 getBooking(dateStr, time, c),
                               );
-                              const anyBooked = courtBookings.some((b) => b);
-                              const allBooked = courtBookings.every((b) => b);
+                              const anyBooked = courtBookings.some((b) => b && !b.isLocked);
+                               const allBooked = courtBookings.every((b) => b && !b.isLocked);
+                               const anyLocked = courtBookings.some((b) => b?.isLocked);
 
-                              if (isGenuinelyClosed && !anyBooked) {
+                              if (isGenuinelyClosed && !anyBooked && !anyLocked) {
                                 return <div key={time} className="flex-1 h-3 rounded-[3px] bg-transparent"></div>;
                               }
 
@@ -4102,7 +4103,9 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                               if (isPastDate) {
                                 colorClass = "bg-slate-300/80";
-                              } else if (!anyBooked) {
+                              } else if (anyLocked) {
+                                 colorClass = "bg-slate-400";
+                               } else if (!anyBooked) {
                                 // GRÜN (Alle Plätze frei) - sportliches Vereins-Mittelgrün
                                 bgStyle = {
                                   backgroundColor:
@@ -4168,6 +4171,12 @@ const Dashboard: React.FC<DashboardProps> = ({
                   <span className="w-2.5 h-2.5 rounded-full bg-red-600 shadow-sm" />
                   <span>{t("dashboard.fullyBooked", "Ausgebucht")}</span>
                 </div>
+
+                 {/* Grau: Gesperrt */}
+                 <div className="flex items-center gap-1.5">
+                   <span className="w-2.5 h-2.5 rounded-full bg-slate-400 shadow-sm" />
+                   <span>Gesperrt</span>
+                 </div>
               </div>
             </motion.div>
             </motion.div>

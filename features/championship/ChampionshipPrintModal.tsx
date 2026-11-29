@@ -63,7 +63,7 @@ export const ChampionshipPrintModal: React.FC<ChampionshipPrintModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--color-primary,#1b4332)] hover:brightness-110 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
               title="Als PDF herunterladen"
             >
               <Download className="w-3.5 h-3.5" />

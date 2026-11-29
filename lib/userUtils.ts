@@ -158,9 +158,14 @@ export function getUserClubs(user: Partial<User | Person> | null | undefined, sy
         (typeof rawId === 'object' ? rawId.headerFontFamily : undefined) ||
         (canonicalKey.includes('neuhausen') ? 'sans' : 'serif');
 
+      const resolvedVereinsId =
+        sysMeta?.vereinsId ||
+        sysMeta?.id ||
+        (canonicalKey === 'tcsportsgeist' ? 'tc-sportsgeist' : vId || canonicalKey);
+
       clubMap.set(canonicalKey, {
-        id: canonicalKey,
-        vereinsId: canonicalKey,
+        id: resolvedVereinsId,
+        vereinsId: resolvedVereinsId,
         clubName: cleanName || canonicalKey,
         role: resolvedRole,
         logoUrl: cleanLogo,
@@ -288,7 +293,7 @@ export function isClubAdmin(
  */
 export function isUserMemberOfClub(user: Partial<User | Person> | null | undefined, vereinsId: string): boolean {
   if (!user || !vereinsId) return false;
-  const normTarget = String(vereinsId).toLowerCase().replace(/\s/g, '');
+  const normTarget = getCanonicalClubId(vereinsId) || String(vereinsId).toLowerCase().replace(/\s/g, '');
   const clubs = getUserClubs(user);
-  return clubs.some(c => String(c.vereinsId).toLowerCase().replace(/\s/g, '') === normTarget);
+  return clubs.some(c => (getCanonicalClubId(c.vereinsId || (c as any).id) || String(c.vereinsId).toLowerCase().replace(/\s/g, '')) === normTarget);
 }

@@ -197,10 +197,10 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
   return (
     <div
       className={`bg-slate-50/70 border border-slate-200/80 rounded-2xl ${
-        compact ? "p-3 space-y-3" : "p-4 sm:p-5 space-y-4"
+        compact ? "p-3 space-y-2.5 sm:space-y-3" : "p-3 sm:p-5 space-y-2.5 sm:space-y-4"
       }`}
     >
-      <div className={`flex flex-col sm:flex-row items-center ${compact ? "gap-3" : "gap-4"}`}>
+      <div className={`flex flex-col sm:flex-row items-center ${compact ? "gap-2.5 sm:gap-3" : "gap-2.5 sm:gap-4"}`}>
         {/* Avatar Display */}
         <div className="relative group shrink-0">
           <UserAvatar
@@ -210,8 +210,12 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
             avatarColor={activeAvatarColor}
             size={compact ? "lg" : "xl"}
             showBorder
-            borderColor="border-white shadow-xs"
-            className="ring-2 ring-slate-200/80"
+            borderColor="border-white shadow-sm"
+            className={
+              !compact
+                ? "ring-2 ring-slate-200/80 !w-14 !h-14 sm:!w-20 sm:!h-20 [&>svg]:!w-7 [&>svg]:!h-7 sm:[&>svg]:!w-10 sm:[&>svg]:!h-10 [&>span]:!text-lg sm:[&>span]:!text-2xl"
+                : "ring-2 ring-slate-200/80"
+            }
           />
 
           {activeAvatarUrl && (
@@ -221,7 +225,7 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                 setSelectedImageSrc(activeAvatarUrl);
                 setCropModalOpen(true);
               }}
-              className="absolute -bottom-1 -right-1 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white border border-slate-300 shadow-xs flex items-center justify-center text-slate-600 hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-colors cursor-pointer"
+              className="absolute -bottom-1 -right-1 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white border border-slate-300 shadow-sm flex items-center justify-center text-slate-600 hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-colors cursor-pointer"
               title={t("avatar.adjustCrop", "Ausschnitt anpassen")}
             >
               <Crop className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -230,21 +234,21 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
         </div>
 
         {/* Content & Actions */}
-        <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
+        <div className="flex-1 min-w-0 text-center sm:text-left space-y-0.5 sm:space-y-1">
           {!hideTitle && (
             <h4 className="text-sm font-bold text-slate-900 tracking-tight">
               {t("avatar.title", "Profilbild & Avatar")}
             </h4>
           )}
 
-          <p className="text-xs text-slate-500 font-normal leading-relaxed">
+          <p className="text-xs text-slate-500 font-normal leading-snug sm:leading-relaxed">
             {activeAvatarUrl
               ? t("avatar.savedDesc", "Aktuelles Profilbild gespeichert. Du kannst jederzeit ein neues Foto hochladen oder ein Icon wählen.")
-              : t("avatar.emptyDesc", "Lade ein Foto hoch oder wähle eines unserer Sport-Icons als Profilbild.")}
+              : t("avatar.emptyDesc", "Lade ein Foto hoch oder wähle eines unserer Icons als Profilbild.")}
           </p>
 
           {/* Buttons */}
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1.5">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pt-1 sm:pt-1.5">
             <input
               ref={fileInputRef}
               id="avatar-file-upload-input"
@@ -262,9 +266,9 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                 }
                 fileInputRef.current?.click();
               }}
-              className="h-9 px-3.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs active:scale-98 cursor-pointer"
+              className="h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-all shadow-sm active:scale-98 cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5 shrink-0" />
               {t("avatar.uploadPhoto", "Bild hochladen")}
             </button>
 
@@ -272,16 +276,16 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowIconSelector(!showIconSelector)}
-                className={`h-9 px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer ${
+                className={`h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-all shadow-sm cursor-pointer whitespace-nowrap ${
                   showIconSelector
                     ? "bg-amber-50/80 border-amber-300 text-amber-900 ring-2 ring-amber-400/20"
                     : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700"
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <span>{t("avatar.chooseIconColor", "Icon & Farbe wählen")}</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
                     showIconSelector ? "rotate-180 text-amber-700" : "text-slate-400"
                   }`}
                 />
@@ -292,10 +296,10 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
               <button
                 type="button"
                 onClick={handleRemoveAvatar}
-                className="h-9 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200/80 text-rose-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200/80 text-rose-700 text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 title={t("avatar.removePhotoTitle", "Foto entfernen")}
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 {t("avatar.removePhoto", "Entfernen")}
               </button>
             )}
@@ -305,11 +309,11 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
 
       {/* Icon Selector: Inline Compact Mode or Accordion Drawer */}
       {inlineIcons ? (
-        <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 space-y-2.5 mt-2.5 shadow-2xs">
+        <div className="border-t border-slate-200/60 pt-3 space-y-2.5 mt-3">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
               <Sparkles className="w-3 h-3 text-amber-500" />
-              <span>{t("avatar.chooseIconShort", "Sport-Icon & Farbe wählen")}</span>
+              <span>{t("avatar.chooseIconShort", "Icon & Farbe wählen")}</span>
             </span>
             {activeAvatarColor && (
               <button
@@ -324,8 +328,8 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
             )}
           </div>
 
-          {/* 18 Icons in compact 9-column (or 6-col mobile) grid */}
-          <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5 items-center justify-items-center py-0.5">
+          {/* 18 Icons in 3x6 (mobile) / 2x9 (sm+) grid */}
+          <div className="grid grid-cols-6 sm:grid-cols-9 gap-2 items-center justify-items-center py-1">
             {AVATAR_ICON_OPTIONS.map((opt) => {
               const isSelected = !activeAvatarUrl && activeAvatarIcon === opt.id;
               
@@ -351,39 +355,39 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                   onClick={() => handleSelectIcon(opt.id)}
                   title={opt.name}
                   style={buttonCustomStyle}
-                  className={`w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 ${
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                     isSelected && activeAvatarColor ? "" : `${opt.bgClass} ${opt.colorClass}`
-                  } shadow-3xs transition-all duration-150 cursor-pointer outline-none ${
+                  } shadow-sm transition-all duration-150 cursor-pointer outline-none ${
                     isSelected
                       ? "ring-2 ring-[var(--color-primary)] ring-offset-1 ring-offset-white font-bold scale-105"
-                      : "hover:scale-105 active:scale-95 opacity-80 hover:opacity-100"
+                      : "hover:scale-105 active:scale-95 opacity-85 hover:opacity-100"
                   }`}
                 >
-                  {opt.id === "initials" && <span className="font-bold text-[10px] tracking-tight select-none">{initials}</span>}
-                  {opt.id === "user" && <UserIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "tennis-ball" && <TennisBallSvg className="w-3.5 h-3.5 shrink-0" color={isSelected && activeAvatarColor ? activeAvatarColor : undefined} />}
-                  {opt.id === "racket" && <TennisRacketSvg className="w-3.5 h-3.5 shrink-0" />}
-                  {opt.id === "trophy" && <Trophy className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "medal" && <Medal className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "flame" && <Flame className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "shield" && <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "crown" && <Crown className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "star" && <Star className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "coffee" && <Coffee className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "beer" && <Beer className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "sunglasses" && <Sunglasses className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "dumbbell" && <Dumbbell className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "zap" && <Zap className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "target" && <Target className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "rocket" && <Rocket className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "heart" && <Heart className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />}
+                  {opt.id === "initials" && <span className="font-bold text-xs tracking-tight select-none">{initials}</span>}
+                  {opt.id === "user" && <UserIcon className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "tennis-ball" && <TennisBallSvg className="w-[18px] h-[18px] shrink-0" color={isSelected && activeAvatarColor ? activeAvatarColor : undefined} />}
+                  {opt.id === "racket" && <TennisRacketSvg className="w-[18px] h-[18px] shrink-0" />}
+                  {opt.id === "trophy" && <Trophy className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "medal" && <Medal className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "flame" && <Flame className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "shield" && <Shield className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "crown" && <Crown className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "star" && <Star className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "coffee" && <Coffee className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "beer" && <Beer className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "sunglasses" && <Sunglasses className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "dumbbell" && <Dumbbell className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "zap" && <Zap className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "target" && <Target className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "rocket" && <Rocket className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "heart" && <Heart className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
                 </button>
               );
             })}
           </div>
 
-          {/* Color Presets & Pipette (Ultra Compact Row) */}
-          <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200/60 max-w-sm">
+          {/* Color Presets & Pipette */}
+          <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-200/60">
             {AVATAR_COLOR_PRESETS.map((preset) => {
               const isSelected = activeAvatarColor?.toLowerCase() === preset.value.toLowerCase();
               return (
@@ -392,7 +396,7 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                   type="button"
                   onClick={() => handleSelectColor(preset.value)}
                   title={preset.name}
-                  className={`w-5 h-5 rounded-full transition-all duration-150 cursor-pointer relative flex items-center justify-center shadow-3xs outline-none shrink-0 ${
+                  className={`w-6 h-6 rounded-full transition-all duration-150 cursor-pointer relative flex items-center justify-center shadow-sm outline-none shrink-0 ${
                     isSelected
                       ? "ring-2 ring-[var(--color-primary)] ring-offset-1 ring-offset-white scale-110 z-10"
                       : "hover:scale-110 active:scale-95"
@@ -400,7 +404,7 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                   style={{ backgroundColor: preset.value }}
                 >
                   {isSelected && (
-                    <Check className="w-2.5 h-2.5 text-white drop-shadow-xs" strokeWidth={3} />
+                    <Check className="w-3 h-3 text-white drop-shadow-sm" strokeWidth={3} />
                   )}
                 </button>
               );
@@ -409,10 +413,10 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
             {/* Pipette / Regenbogen-Knopf */}
             <label
               title={isCustomColor ? t("avatar.customColorActive", `Eigene Farbe: ${activeAvatarColor}`, { color: activeAvatarColor }) : t("avatar.customColor", "Beliebige eigene Farbe wählen")}
-              className={`w-5 h-5 rounded-full transition-all duration-150 relative flex items-center justify-center cursor-pointer shadow-3xs outline-none shrink-0 ${
+              className={`w-6 h-6 rounded-full transition-all duration-150 relative flex items-center justify-center cursor-pointer shadow-sm outline-none shrink-0 ${
                 isCustomColor
                   ? "ring-2 ring-[var(--color-primary)] ring-offset-1 ring-offset-white scale-110 z-10"
-                  : "border border-slate-300 hover:border-slate-500 hover:scale-110 active:scale-95 bg-linear-to-tr from-rose-400 via-amber-300 via-emerald-400 to-indigo-500"
+                  : "border border-slate-300 hover:border-slate-500 hover:scale-110 active:scale-95 bg-gradient-to-tr from-rose-500 via-amber-400 to-indigo-500"
               }`}
               style={isCustomColor ? { backgroundColor: activeAvatarColor } : {}}
             >
@@ -423,9 +427,9 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                 className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
               />
               {isCustomColor ? (
-                <Check className="w-2.5 h-2.5 text-white drop-shadow-xs" strokeWidth={3} />
+                <Check className="w-3 h-3 text-white drop-shadow-sm" strokeWidth={3} />
               ) : (
-                <Pipette className="w-2.5 h-2.5 text-white drop-shadow-xs" />
+                <Pipette className="w-3 h-3 text-white drop-shadow-sm" />
               )}
             </label>
           </div>
@@ -467,32 +471,32 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                   onClick={() => handleSelectIcon(opt.id)}
                   title={opt.name}
                   style={buttonCustomStyle}
-                  className={`w-9.5 h-9.5 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 ${
                     isSelected && activeAvatarColor ? "" : `${opt.bgClass} ${opt.colorClass}`
-                  } shadow-2xs transition-all duration-150 cursor-pointer outline-none ${
+                  } shadow-sm transition-all duration-150 cursor-pointer outline-none ${
                     isSelected
                       ? "ring-2 ring-[var(--color-primary)] ring-offset-2 ring-offset-white font-bold"
                       : "hover:scale-105 active:scale-95 opacity-85 hover:opacity-100"
                   }`}
                 >
                   {opt.id === "initials" && <span className="font-bold text-xs tracking-wider select-none">{initials}</span>}
-                  {opt.id === "user" && <UserIcon className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "tennis-ball" && <TennisBallSvg className="w-4.5 h-4.5 shrink-0" color={isSelected && activeAvatarColor ? activeAvatarColor : undefined} />}
-                  {opt.id === "racket" && <TennisRacketSvg className="w-4.5 h-4.5 shrink-0" />}
-                  {opt.id === "trophy" && <Trophy className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "medal" && <Medal className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "flame" && <Flame className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "shield" && <Shield className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "crown" && <Crown className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "star" && <Star className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "coffee" && <Coffee className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "beer" && <Beer className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "sunglasses" && <Sunglasses className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "dumbbell" && <Dumbbell className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "zap" && <Zap className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "target" && <Target className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "rocket" && <Rocket className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
-                  {opt.id === "heart" && <Heart className="w-4.5 h-4.5 shrink-0" strokeWidth={2} />}
+                  {opt.id === "user" && <UserIcon className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "tennis-ball" && <TennisBallSvg className="w-[18px] h-[18px] shrink-0" color={isSelected && activeAvatarColor ? activeAvatarColor : undefined} />}
+                  {opt.id === "racket" && <TennisRacketSvg className="w-[18px] h-[18px] shrink-0" />}
+                  {opt.id === "trophy" && <Trophy className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "medal" && <Medal className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "flame" && <Flame className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "shield" && <Shield className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "crown" && <Crown className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "star" && <Star className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "coffee" && <Coffee className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "beer" && <Beer className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "sunglasses" && <Sunglasses className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "dumbbell" && <Dumbbell className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "zap" && <Zap className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "target" && <Target className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "rocket" && <Rocket className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
+                  {opt.id === "heart" && <Heart className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />}
                 </button>
               );
             })}
@@ -545,10 +549,10 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
               {/* Pipette / Regenbogen-Knopf */}
               <label
                 title={isCustomColor ? t("avatar.customColorActive", `Eigene Farbe: ${activeAvatarColor}`, { color: activeAvatarColor }) : t("avatar.customColor", "Beliebige eigene Farbe wählen")}
-                className={`flex-1 aspect-square max-w-[30px] min-w-[20px] rounded-full transition-all duration-150 relative flex items-center justify-center cursor-pointer shadow-2xs outline-none ${
+                className={`flex-1 aspect-square max-w-[30px] min-w-[20px] rounded-full transition-all duration-150 relative flex items-center justify-center cursor-pointer shadow-sm outline-none ${
                   isCustomColor
                     ? "ring-2 ring-[var(--color-primary)] ring-offset-2 ring-offset-white scale-110 z-10"
-                    : "border border-slate-300 hover:border-slate-500 hover:scale-110 active:scale-95 bg-linear-to-tr from-rose-400 via-amber-300 via-emerald-400 to-indigo-500"
+                    : "border border-slate-300 hover:border-slate-500 hover:scale-110 active:scale-95 bg-gradient-to-tr from-rose-500 via-amber-400 to-indigo-500"
                 }`}
                 style={isCustomColor ? { backgroundColor: activeAvatarColor } : {}}
               >
@@ -559,9 +563,9 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
                   className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
                 />
                 {isCustomColor ? (
-                  <Check className="w-3 h-3 text-white drop-shadow-xs" strokeWidth={3} />
+                  <Check className="w-3 h-3 text-white drop-shadow-sm" strokeWidth={3} />
                 ) : (
-                  <Pipette className="w-3 h-3 text-white drop-shadow-xs" />
+                  <Pipette className="w-3 h-3 text-white drop-shadow-sm" />
                 )}
               </label>
             </div>

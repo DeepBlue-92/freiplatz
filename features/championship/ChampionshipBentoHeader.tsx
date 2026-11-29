@@ -210,12 +210,12 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
               }}
               className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 activePhase === 'admin'
-                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  ? 'bg-[var(--color-primary,#1b4332)] text-white border-[var(--color-primary,#1b4332)] shadow-xs'
                   : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
               }`}
               title="Turniereinstellungen & Verwaltung"
             >
-              <Settings className="w-3.5 h-3.5 text-slate-500" />
+              <Settings className={`w-3.5 h-3.5 ${activePhase === 'admin' ? 'text-white' : 'text-slate-500'}`} />
               <span className="hidden sm:inline">Turnierverwaltung</span>
               <span className="inline sm:hidden">Verwaltung</span>
             </button>

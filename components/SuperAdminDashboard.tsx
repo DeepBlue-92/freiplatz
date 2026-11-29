@@ -1675,7 +1675,7 @@ export default function SuperAdminDashboard({
                                     onClick={() => {
                                       onLoginAs({
                                         id: `temp-admin-${club.vereinsId}`,
-                                        name: "Superadmin",
+                                        name: "systemadmin",
                                         klarname: "Systemadmin",
                                         role: Role.ADMIN,
                                         hauptAdmin: true,

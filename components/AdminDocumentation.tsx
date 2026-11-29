@@ -82,7 +82,7 @@ export const AdminDocumentation: React.FC = () => {
           <div>
             <h4 className="text-base font-black text-slate-900 uppercase tracking-wide flex items-center gap-2">
               Administratoren-Handbuch &amp; System-Wiki
-              <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-[#1b4332] text-white">
+              <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-[var(--color-primary,#1b4332)] text-white">
                 Global &amp; Zentral
               </span>
             </h4>

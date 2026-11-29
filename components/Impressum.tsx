@@ -33,12 +33,14 @@ const Impressum: React.FC<ImpressumProps> = ({ onBack, impressumText }) => {
           </div>
 
           {/* Rich content area */}
-          <div className="p-5 sm:p-6 md:p-8 lg:p-10 lg:flex-1 lg:overflow-y-auto relative">
-            <div className="prose max-w-none text-slate-700 font-medium">
+          <div className="px-4 pt-3.5 pb-5 sm:px-6 sm:pt-4 sm:pb-6 lg:p-10 lg:flex-1 lg:overflow-y-auto relative">
+            <div className="prose max-w-none text-slate-700 font-medium [&_.rich-text-content>*:first-child]:max-lg:!mt-0">
               <RichTextRenderer
                 text={
-                  impressumText ||
-                  `Angaben gemäß § 5 TMG\nTennis-Club e.V.\nMusterstraße 1, 12345 Musterstadt\n\nVertreten durch\nVorstand\n\nKontakt\nE-Mail: info@tennis-club.local`
+                  (
+                    impressumText ||
+                    `Angaben gemäß § 5 TMG\nTennis-Club e.V.\nMusterstraße 1, 12345 Musterstadt\n\nVertreten durch\nVorstand\n\nKontakt\nE-Mail: info@tennis-club.local`
+                  ).trimStart()
                 }
               />
             </div>

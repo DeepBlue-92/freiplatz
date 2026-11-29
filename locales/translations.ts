@@ -259,7 +259,7 @@ export const TRANSLATIONS: TranslationDictionary = {
   avatar: {
     title: { de: "Profilbild & Avatar", en: "Profile Picture & Avatar" },
     savedDesc: { de: "Aktuelles Profilbild gespeichert. Du kannst jederzeit ein neues Foto hochladen oder ein Icon wählen.", en: "Current profile picture saved. You can upload a new photo or select an icon at any time." },
-    emptyDesc: { de: "Lade ein Foto hoch oder wähle eines unserer Sporticons als Profilbild.", en: "Upload a photo or choose one of our sports icons as your profile picture." },
+    emptyDesc: { de: "Lade ein Foto hoch oder wähle eines unserer Icons als Profilbild.", en: "Upload a photo or choose one of our icons as your profile picture." },
     uploadPhoto: { de: "Bild hochladen", en: "Upload Photo" },
     chooseIconColor: { de: "Icon & Farbe wählen", en: "Choose Icon & Color" },
     removePhoto: { de: "Entfernen", en: "Remove" },

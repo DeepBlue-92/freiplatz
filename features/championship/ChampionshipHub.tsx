@@ -377,14 +377,14 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
                   }}
                   className={`flex items-center justify-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all cursor-pointer text-center ${
                     isActive
-                      ? 'bg-emerald-50/80 border-emerald-600 text-emerald-950 font-bold ring-1 ring-emerald-500 shadow-2xs'
+                      ? 'bg-slate-50 border-[var(--color-primary,#1b4332)] text-[var(--color-primary,#1b4332)] font-bold shadow-2xs'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   <span
                     className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-full text-[10px] sm:text-[11px] font-bold flex items-center justify-center shrink-0 ${
                       isActive
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-[var(--color-primary,#1b4332)] text-white'
                         : 'bg-slate-100 text-slate-500'
                     }`}
                   >
