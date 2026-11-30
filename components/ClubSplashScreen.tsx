@@ -5,13 +5,15 @@ interface ClubSplashScreenProps {
   clubName?: string;
   primaryColor?: string;
   subtitle?: string;
+  headerFontFamily?: "sans" | "serif" | "sporty";
 }
 
 export const ClubSplashScreen: React.FC<ClubSplashScreenProps> = ({
   logoUrl,
   clubName,
   primaryColor = "#1b4332",
-  subtitle = "Wechsle zu",
+  subtitle = "",
+  headerFontFamily = "sans",
 }) => {
   const [imageError, setImageError] = useState(false);
   const showLogo = Boolean(logoUrl && !imageError);
@@ -90,8 +92,19 @@ export const ClubSplashScreen: React.FC<ClubSplashScreenProps> = ({
               </span>
             )}
             <span
-              className="text-2xl md:text-3xl font-bold text-slate-800"
-              style={{ fontFamily: "Georgia, Cambria, 'Times New Roman', Times, serif" }}
+              className={`text-2xl md:text-3xl text-slate-800 ${
+                headerFontFamily === "sporty"
+                  ? "font-black tracking-wider uppercase"
+                  : headerFontFamily === "serif"
+                  ? "font-bold tracking-tight"
+                  : "font-normal tracking-tight"
+              }`}
+              style={{
+                fontFamily:
+                  headerFontFamily === "serif"
+                    ? "Georgia, Cambria, 'Times New Roman', Times, serif"
+                    : "'Inter', sans-serif",
+              }}
             >
               {clubName}
             </span>

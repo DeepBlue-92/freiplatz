@@ -403,10 +403,10 @@ const RankingView: React.FC<RankingProps> = ({
       </div>
 
       {/* 2. MAIN CONTENT CARD (Pyramid or List - strictly Light Mode) */}
-      <div className="bg-white pt-6 pb-6 sm:pt-8 sm:pb-8 px-4 rounded-2xl border border-slate-200 shadow-sm relative overflow-hidden flex flex-col items-center w-full min-h-[300px]">
+      <div className="bg-white pt-4 pb-4 sm:pt-6 sm:pb-6 px-4 rounded-2xl border border-slate-200 shadow-sm relative overflow-hidden flex flex-col items-center w-full">
         {/* Active Ranking Name Badge (links oben: grüne Feldfarbe, weiße Schriftfarbe) */}
         {currentCategory?.name && (
-          <div className="self-start mb-4 sm:mb-0 sm:absolute sm:top-6 sm:left-6 z-20">
+          <div className="self-start mb-3 sm:mb-0 sm:absolute sm:top-6 sm:left-6 z-20">
             <span
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-black text-xs uppercase tracking-wider text-white shadow-xs select-none"
               style={{ backgroundColor: settings?.primaryColor || "var(--color-primary, #1b4332)" }}
@@ -428,11 +428,11 @@ const RankingView: React.FC<RankingProps> = ({
           >
             {viewLayout === "pyramid" ? (
               /* PYRAMID LAYOUT */
-              <div className="w-full flex-1 px-2 pb-4">
+              <div className="w-full flex-1 px-2 pb-0">
                 {/* Desktop View */}
                 <div className="hidden md:block w-full overflow-x-auto no-scrollbar scrollbar-none">
                   <div
-                    className="flex flex-col items-center gap-2 md:gap-2.5 w-full transition-transform duration-300 origin-top min-w-max mx-auto py-1"
+                    className="flex flex-col items-center gap-2 md:gap-2.5 w-full transition-transform duration-300 origin-top min-w-max mx-auto pt-3 pb-1 px-3"
                     style={{ transform: `scale(${scalingFactor})` }}
                   >
                     {pyramidData.map((row, rowIndex) => (
@@ -476,10 +476,10 @@ const RankingView: React.FC<RankingProps> = ({
                                   isFirst
                                     ? "bg-amber-400 text-amber-950 border-amber-300 ring-2 ring-amber-400/30"
                                     : isSecond
-                                    ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-2 ring-slate-300/60"
+                                    ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-2 ring-slate-300/70"
                                     : isThird
                                     ? "bg-amber-600 text-white border-amber-500"
-                                    : "bg-slate-200/90 text-slate-700 border-slate-300"
+                                    : "bg-slate-100 text-slate-600 border-slate-300"
                                 }`}
                               >
                                 {rankNum}
@@ -503,10 +503,10 @@ const RankingView: React.FC<RankingProps> = ({
                                       : isFirst
                                       ? "bg-amber-50/80 border-amber-300 text-amber-950 shadow-xs"
                                       : isSecond
-                                      ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-xs"
+                                      ? "bg-gradient-to-br from-slate-200 via-slate-100 to-slate-300/90 border-slate-400 ring-1 ring-slate-300/60 text-slate-900 shadow-xs"
                                       : isThird
                                       ? "bg-orange-50/70 border-orange-200 text-orange-950 shadow-xs"
-                                      : "bg-slate-100/90 border-slate-300/80 text-slate-800 hover:border-slate-400 hover:bg-slate-200/70 shadow-xs"
+                                      : "bg-white border-slate-400/80 text-slate-800 hover:border-slate-500 hover:bg-slate-50 shadow-xs"
                                   }
                                 `}
                               >
@@ -597,10 +597,10 @@ const RankingView: React.FC<RankingProps> = ({
                                       : isFirst
                                       ? "bg-amber-50/80 border-amber-300 text-amber-950 shadow-xs"
                                       : isSecond
-                                      ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-xs"
+                                      ? "bg-gradient-to-br from-slate-200 via-slate-100 to-slate-300/90 border-slate-400 ring-1 ring-slate-300/60 text-slate-900 shadow-xs"
                                       : isThird
                                       ? "bg-orange-50/70 border-orange-200 text-orange-950 shadow-xs"
-                                      : "bg-slate-100/90 border-slate-300/80 text-slate-800 hover:bg-slate-200/70 shadow-xs"
+                                      : "bg-white border-slate-400/80 text-slate-800 hover:border-slate-500 hover:bg-slate-50 shadow-xs"
                                   }
                                 `}
                               >
@@ -612,10 +612,10 @@ const RankingView: React.FC<RankingProps> = ({
                                         isFirst
                                           ? "bg-amber-400 text-amber-950 border-amber-300"
                                           : isSecond
-                                          ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/60"
+                                          ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/70"
                                           : isThird
                                           ? "bg-orange-500 text-white border-orange-400"
-                                          : "bg-slate-200/90 text-slate-700 border-slate-300"
+                                          : "bg-slate-100 text-slate-600 border-slate-300"
                                       }
                                     `}
                                   >
@@ -684,10 +684,10 @@ const RankingView: React.FC<RankingProps> = ({
                               : isFirst
                               ? "bg-amber-50/70 border-amber-300 text-amber-950 shadow-2xs"
                               : isSecond
-                              ? "bg-gradient-to-br from-slate-100 to-slate-200/70 border-slate-300 text-slate-900 shadow-2xs"
+                              ? "bg-gradient-to-br from-slate-200 via-slate-100 to-slate-300/90 border-slate-400 ring-1 ring-slate-300/60 text-slate-900 shadow-2xs"
                               : isThird
                               ? "bg-orange-50/60 border-orange-200 text-orange-950 shadow-2xs"
-                              : "bg-slate-100/90 border-slate-300/80 text-slate-800 hover:border-slate-400 hover:bg-slate-200/70 shadow-2xs"
+                              : "bg-white border-slate-400/80 text-slate-800 hover:border-slate-500 hover:bg-slate-50 shadow-2xs"
                           }
                         `}
                       >
@@ -699,10 +699,10 @@ const RankingView: React.FC<RankingProps> = ({
                                 isFirst
                                   ? "bg-amber-400 text-amber-950 border-amber-300 shadow-2xs"
                                   : isSecond
-                                  ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/60 shadow-2xs"
+                                  ? "bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-slate-900 border-slate-400 ring-1 ring-slate-300/70 shadow-2xs"
                                   : isThird
                                   ? "bg-orange-500 text-white border-orange-400 shadow-2xs"
-                                  : "bg-slate-200/90 text-slate-700 border-slate-300"
+                                  : "bg-slate-100 text-slate-600 border-slate-300"
                               }
                             `}
                           >

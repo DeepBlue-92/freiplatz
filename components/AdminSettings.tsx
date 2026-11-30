@@ -11165,13 +11165,13 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                         <i className="fa-solid fa-user-shield text-[var(--color-primary)]"></i> Globale Erfassungsrichtlinien
                       </h3>
                       <p className="text-xs text-slate-500 font-normal mt-0.5">
-                        Steuerung der Erfassung von Kontaktdaten der Mitglieder
+                        Steuerung der Erfassung von Mitgliederdaten und persönlichen Angaben
                       </p>
                     </div>
 
                     <div className="space-y-4 text-left">
                       <p className="text-xs text-slate-600 leading-relaxed font-normal">
-                        Hier können Sie festlegen, ob E-Mail-Adressen und Telefonnummern von Mitgliedern erfasst und angezeigt werden sollen.
+                        Hier können Sie festlegen, ob E-Mail-Adressen, Telefonnummern, Geschlecht und Geburtsdatum von Mitgliedern erfasst und im Benutzerprofil angezeigt werden sollen.
                       </p>
 
                       <div className="space-y-3">
@@ -11236,11 +11236,73 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                             <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--color-primary)]"></div>
                           </label>
                         </div>
+
+                        {/* Toggle Gender Collection */}
+                        <div className="flex items-center justify-between p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+                          <div className="text-left">
+                            <h4 className="text-xs font-semibold text-slate-900">
+                              Geschlecht erfassen
+                            </h4>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Schaltet die Anzeige und Erfassung des Geschlechts im Benutzerprofil für Mitglieder an oder aus.
+                            </p>
+                          </div>
+                          <label className="relative inline-flex items-center cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              className="sr-only peer"
+                              checked={settings.collectGender !== false}
+                              onChange={(e) => {
+                                onUpdateSettings({
+                                  ...settings,
+                                  collectGender: e.target.checked,
+                                });
+                                setMessage({
+                                  text: `Erfassung des Geschlechts wurde ${e.target.checked ? "aktiviert" : "deaktiviert"}.`,
+                                  type: "success",
+                                });
+                                onDirtyChange?.();
+                              }}
+                            />
+                            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--color-primary)]"></div>
+                          </label>
+                        </div>
+
+                        {/* Toggle Birthdate Collection */}
+                        <div className="flex items-center justify-between p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+                          <div className="text-left">
+                            <h4 className="text-xs font-semibold text-slate-900">
+                              Geburtsdatum erfassen
+                            </h4>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Schaltet die Anzeige und Erfassung des Geburtsdatums im Benutzerprofil für Mitglieder an oder aus.
+                            </p>
+                          </div>
+                          <label className="relative inline-flex items-center cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              className="sr-only peer"
+                              checked={settings.collectBirthdate !== false}
+                              onChange={(e) => {
+                                onUpdateSettings({
+                                  ...settings,
+                                  collectBirthdate: e.target.checked,
+                                });
+                                setMessage({
+                                  text: `Erfassung des Geburtsdatums wurde ${e.target.checked ? "aktiviert" : "deaktiviert"}.`,
+                                  type: "success",
+                                });
+                                onDirtyChange?.();
+                              }}
+                            />
+                            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--color-primary)]"></div>
+                          </label>
+                        </div>
                       </div>
 
                       <div className="p-4 bg-amber-50/70 border border-amber-200/80 rounded-xl text-left">
                         <p className="text-xs font-normal text-amber-900 leading-relaxed">
-                          Hinweis: Wenn Sie die Erfassung deaktivieren, werden diese Felder in der gesamten App für Mitglieder ausgeblendet. Bereits erfasste Daten bleiben in der Datenbank erhalten.
+                          Hinweis: Wenn Sie die Erfassung deaktivieren, werden die entsprechenden Felder für reguläre Mitglieder ausgeblendet (für Administratoren bleiben sie sichtbar). Bereits erfasste Daten bleiben im Hintergrund in der Datenbank erhalten.
                         </p>
                       </div>
                     </div>

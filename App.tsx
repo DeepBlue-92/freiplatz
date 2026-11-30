@@ -441,6 +441,7 @@ const App: React.FC = () => {
           logoUrl: badgeObj.logoUrl || (isNeuhausen ? DEFAULT_SETTINGS.logoUrl : ""),
           headerLogoUrl: badgeObj.logoUrl || (isNeuhausen ? DEFAULT_SETTINGS.headerLogoUrl : ""),
           primaryColor: badgeObj.primaryColor || "#1b4332",
+          headerFontFamily: badgeObj.headerFontFamily || (isNeuhausen ? "sans" : "serif"),
           bannerType: isNeuhausen ? "image" : "gradient",
           bannerUrl: isNeuhausen ? DEFAULT_SETTINGS.bannerUrl : "",
           useDefaultBanner: isNeuhausen,
@@ -462,6 +463,7 @@ const App: React.FC = () => {
             logoUrl: matchedLogo,
             headerLogoUrl: matchedLogo,
             primaryColor: matchedClub.primaryColor || "#1b4332",
+            headerFontFamily: matchedClub.headerFontFamily || (isNeuhausen ? "sans" : "serif"),
             bannerType: matchedClub.bannerType || (isNeuhausen ? "image" : "gradient"),
             bannerUrl: matchedClub.bannerUrl || (isNeuhausen ? DEFAULT_SETTINGS.bannerUrl : ""),
             useDefaultBanner: matchedClub.useDefaultBanner !== undefined ? matchedClub.useDefaultBanner : isNeuhausen,
@@ -489,6 +491,7 @@ const App: React.FC = () => {
         clubName: isNeuhausen ? "SV Neuhausen" : targetId,
         logoUrl: isNeuhausen ? DEFAULT_SETTINGS.logoUrl : "",
         headerLogoUrl: isNeuhausen ? DEFAULT_SETTINGS.headerLogoUrl : "",
+        headerFontFamily: isNeuhausen ? "sans" : "serif",
         bannerType: isNeuhausen ? "image" : "gradient",
         bannerUrl: isNeuhausen ? DEFAULT_SETTINGS.bannerUrl : "",
         useDefaultBanner: isNeuhausen,
@@ -824,7 +827,6 @@ const App: React.FC = () => {
       return;
     }
     setShowProfile(true);
-    setIsMoreMenuOpen(false);
   };
 
   const handleMoreTileClick = (targetView: typeof view) => {
@@ -1074,7 +1076,7 @@ const App: React.FC = () => {
               (c) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "") === currentId
             );
             if (!exists && activeClubs[0]?.vereinsId) {
-              handleSwitchClub(activeClubs[0].vereinsId);
+              handleSwitchClub(activeClubs[0].vereinsId, false);
             }
           }
         }
@@ -1401,6 +1403,7 @@ const App: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [isSwitchingClub, setIsSwitchingClub] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isSettingsLoaded, setIsSettingsLoaded] = useState(false);
 
@@ -1815,6 +1818,7 @@ const App: React.FC = () => {
     const safetyTimeout = setTimeout(() => {
       if (isMounted) {
         setIsLoading(false);
+        setIsSwitchingClub(false);
       }
     }, 3500);
 
@@ -1848,6 +1852,7 @@ const App: React.FC = () => {
           }
           setIsSettingsLoaded(true);
           setIsLoading(false);
+          setIsSwitchingClub(false);
 
           if (!currentUser && s?.unauthenticatedViewMode === "anonymous_reservation") {
             const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
@@ -2185,7 +2190,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleSwitchClub = (newVereinsId: string) => {
+  const handleSwitchClub = (newVereinsId: string, isExplicitSwitch = true) => {
     const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").trim().toLowerCase().replace(/\s/g, "");
     if (!newVereinsId || toCanon(newVereinsId) === toCanon(currentVereinsId)) return;
 
@@ -2265,6 +2270,9 @@ const App: React.FC = () => {
       primaryColor: targetColor,
       headerFontFamily: targetFont,
     }));
+    if (isExplicitSwitch) {
+      setIsSwitchingClub(true);
+    }
     setIsLoading(true);
 
     setSelectedTenantId(targetVereinsId);
@@ -2358,6 +2366,7 @@ const App: React.FC = () => {
       primaryColor: targetColor,
       headerFontFamily: targetFont,
     }));
+    setIsSwitchingClub(true);
 
     const params = new URLSearchParams(window.location.search);
     params.set("tenant", normId);
@@ -3145,6 +3154,33 @@ const App: React.FC = () => {
 
   const splashPrimaryColor = settings.primaryColor || "#1b4332";
 
+  const splashHeaderFontFamily = useMemo<"sans" | "serif" | "sporty">(() => {
+    if (settings.headerFontFamily) {
+      return settings.headerFontFamily;
+    }
+    try {
+      const switchingTargetStr = localStorage.getItem("v2_switching_target_club");
+      if (switchingTargetStr) {
+        const parsed = JSON.parse(switchingTargetStr);
+        if (parsed?.vereinsId === currentVereinsId && parsed.headerFontFamily) {
+          return parsed.headerFontFamily;
+        }
+      }
+      const cachedBadgeStr = localStorage.getItem(`v2_club_badge_${currentVereinsId}`);
+      if (cachedBadgeStr) {
+        const cached = JSON.parse(cachedBadgeStr);
+        if (cached?.headerFontFamily) return cached.headerFontFamily;
+      }
+      const clubsCacheStr = localStorage.getItem("v2_clubs_cache");
+      if (clubsCacheStr) {
+        const clubs = JSON.parse(clubsCacheStr);
+        const match = clubs.find((c: any) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "") === currentVereinsId);
+        if (match?.headerFontFamily) return match.headerFontFamily;
+      }
+    } catch {}
+    return String(currentVereinsId || "").toLowerCase().includes("neuhausen") ? "sans" : "serif";
+  }, [settings.headerFontFamily, currentVereinsId]);
+
   const memberNavItems: Array<{
     id: string;
     label: string;
@@ -3294,6 +3330,8 @@ const App: React.FC = () => {
         logoUrl={splashLogo}
         clubName={splashClubName}
         primaryColor={splashPrimaryColor}
+        headerFontFamily={splashHeaderFontFamily}
+        subtitle={isSwitchingClub ? "Wechsle zu" : ""}
       />
     );
   }
@@ -3706,6 +3744,8 @@ const App: React.FC = () => {
         logoUrl={splashLogo}
         clubName={splashClubName}
         primaryColor={splashPrimaryColor}
+        headerFontFamily={splashHeaderFontFamily}
+        subtitle={isSwitchingClub ? "Wechsle zu" : ""}
       />
     );
   }
@@ -3790,7 +3830,13 @@ const App: React.FC = () => {
 
       {hasDropdownItems && (
         <div
-          className="relative"
+          className={`relative shrink-0 ${
+            desktopNavItems.some(
+              (i) => i.show && i.dropdownClass.includes("2xl:hidden")
+            )
+              ? "2xl:hidden"
+              : "xl:hidden"
+          }`}
           onMouseEnter={handleMehrMouseEnter}
           onMouseLeave={handleMehrMouseLeave}
         >
@@ -3805,12 +3851,6 @@ const App: React.FC = () => {
               }
             }}
             className={`relative flex items-center justify-center px-3 h-[26px] text-[10px] font-medium tracking-wide rounded-full transition-colors cursor-pointer outline-none shrink-0 ${
-              desktopNavItems.some(
-                (i) => i.show && i.dropdownClass.includes("2xl:hidden")
-              )
-                ? "2xl:hidden"
-                : "xl:hidden"
-            } ${
               isDropdownActive
                 ? "text-white font-bold"
                 : "text-white/70 hover:text-white/90 hover:bg-white/5"

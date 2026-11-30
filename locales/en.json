@@ -218,6 +218,7 @@
     "credentialsSection": "Credentials & Password",
     "privacySection": "Privacy & App Display",
     "personalDataRequired": "Personal Details (Required)",
+    "contactInfo": "Contact Information",
     "contactInfoOptional": "Contact Information (Optional)",
     "usernameLogin": "Username (Login)",
     "newPassword": "New Password",

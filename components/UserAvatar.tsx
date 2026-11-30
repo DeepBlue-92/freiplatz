@@ -285,6 +285,15 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
         : "text-lg"
       : "text-xs";
 
+  const numericIconClass =
+    typeof size === "number"
+      ? size <= 28
+        ? "w-3.5 h-3.5"
+        : size <= 36
+        ? "w-4 h-4"
+        : "w-1/2 h-1/2"
+      : "w-1/2 h-1/2";
+
   const dynamicStyle: React.CSSProperties =
     typeof size === "number"
       ? { width: `${size}px`, height: `${size}px`, minWidth: `${size}px`, minHeight: `${size}px` }
@@ -357,55 +366,55 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
       {(!showImage || !imageLoaded) && (
         <>
           {iconId === "tennis-ball" && (
-            <TennisBallSvg className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} color={rawColor || undefined} />
+            <TennisBallSvg className={sizeConfig ? sizeConfig.icon : numericIconClass} color={rawColor || undefined} />
           )}
           {iconId === "racket" && (
-            <TennisRacketSvg className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} />
+            <TennisRacketSvg className={sizeConfig ? sizeConfig.icon : numericIconClass} />
           )}
           {iconId === "trophy" && (
-            <Trophy className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Trophy className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "medal" && (
-            <Medal className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Medal className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "flame" && (
-            <Flame className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Flame className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "zap" && (
-            <Zap className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Zap className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "shield" && (
-            <Shield className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Shield className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "crown" && (
-            <Crown className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Crown className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "star" && (
-            <Star className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Star className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "beer" && (
-            <Beer className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Beer className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "coffee" && (
-            <Coffee className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Coffee className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "sunglasses" && (
-            <Sunglasses className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Sunglasses className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "dumbbell" && (
-            <Dumbbell className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Dumbbell className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "target" && (
-            <Target className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Target className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "rocket" && (
-            <Rocket className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Rocket className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "heart" && (
-            <Heart className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <Heart className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "user" && (
-            <UserIcon className={sizeConfig ? sizeConfig.icon : "w-1/2 h-1/2"} strokeWidth={2.2} />
+            <UserIcon className={sizeConfig ? sizeConfig.icon : numericIconClass} strokeWidth={2.2} />
           )}
           {iconId === "initials" && (
             <span className={`font-semibold tracking-wider uppercase ${sizeConfig ? sizeConfig.text : numericTextClass}`}>

@@ -550,27 +550,27 @@ const Layout: React.FC<LayoutProps> = ({
                       <motion.div 
                         layout
                         transition={{ layout: { duration: 0.25, ease: "easeInOut" } }}
-                        className="hidden lg:flex bg-white/10 py-0.5 pl-0.5 pr-1.5 rounded-full shadow-sm gap-1 w-auto backdrop-blur-sm border border-white/10 relative items-center h-8 transition-all duration-300 ease-in-out"
+                        className="hidden lg:flex bg-white/10 p-0.5 rounded-full shadow-sm gap-1 w-auto backdrop-blur-sm border border-white/10 relative items-center h-8 transition-all duration-300 ease-in-out"
                       >
                         {/* Interactive Profile Button (Avatar + Name) */}
                         {onShowProfile ? (
                           <button
                             type="button"
                             onClick={onShowProfile}
-                            className="flex items-center gap-2 pl-[1px] pr-2.5 h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-all duration-200 cursor-pointer outline-none select-none group"
+                            className={`flex items-center gap-2 pl-0 ${hasMultipleLanguages ? "pr-2.5" : "pr-3"} h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90 hover:text-white hover:bg-white/10 transition-all duration-200 cursor-pointer outline-none select-none group`}
                             title={t("profile.title")}
                           >
-                            <UserAvatar user={user} size="xs" showBorder borderColor="border-white/40" />
+                            <UserAvatar user={user} size={26} showBorder borderColor="border-white/40" />
                             <span className="truncate max-w-[120px] group-hover:text-white">
                               {headerDisplayName}
                             </span>
                           </button>
                         ) : (
                           <div 
-                            className="flex items-center gap-2 pl-[1px] pr-2.5 h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90"
+                            className={`flex items-center gap-2 pl-0 ${hasMultipleLanguages ? "pr-2.5" : "pr-3"} h-[26px] text-[10px] font-medium tracking-wide rounded-full text-white/90`}
                             title={headerDisplayName}
                           >
-                            <UserAvatar user={user} size="xs" showBorder borderColor="border-white/40" />
+                            <UserAvatar user={user} size={26} showBorder borderColor="border-white/40" />
                             <span className="truncate max-w-[120px]">
                               {headerDisplayName}
                             </span>

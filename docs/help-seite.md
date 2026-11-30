@@ -20,6 +20,8 @@ Die Erstellung und Verwaltung von Veranstaltungen und Turnieren ist direkt auf d
 ### Buchungs- & Reservierungs-System
 - **Standardansicht nach Gerät (Mobil vs. Desktop):** Auf mobilen Endgeräten (Smartphones und Bildschirmen unter 1024px) öffnet sich die Reservierungsübersicht standardmäßig als übersichtlicher **Tagesplan** mit direkter Stundeneinteilung und Platzspalten. Auf Desktop-Computern bleibt die Standardansicht wie gewohnt der **Wochenplan** mit der gesamten Wochenübersicht. Über die Navigationsleiste kann der Nutzer jederzeit frei zwischen Tages- und Wochenansicht wechseln.
 - **Klarname statt Benutzername:** Im gesamten Buchungs- und Reservierungssystem (inklusive Kalender-Raster, Detail-Overlays und der Buchungslisten im Administrationsbereich) wird für die Darstellung der Spieler und Buchenden primär der echte Name in der gut lesbaren Formatierung "Nachname, Vorname" verwendet, sofern diese Angaben im Benutzerprofil ausgefüllt sind. Der interne Benutzername dient nur noch als automatisches Fallback, falls kein echter Name existiert.
+- **Reservierung bearbeiten oder löschen (Mobil & Desktop):** Beim Klick auf eine eigene Buchung öffnet sich das Bearbeitungsfenster. Oben rechts schließt die Schaltfläche *„Zurück“* bzw. *„×“* die Ansicht ohne Speichern. Unten befinden sich der Speichern-Knopf sowie rechts daneben der rote Papierkorb-Knopf zum vollständigen Löschen der Reservierung.
+- **Änderungs-E-Mail an Mitspieler:** Ist im Verein das [Benachrichtigungs-System](#benachrichtigungs-system--e-mail-verwaltung) für Buchungsänderungen aktiv, erscheint beim Bearbeiten ein Häkchenfeld zum Benachrichtigen der Mitspieler. Sind Benachrichtigungen im Verein deaktiviert oder global pausiert, wird dieses Feld automatisch ausgeblendet.
 
 ### Schnittstellen (Öffentliche Feeds)
 - **Zugriffsschutz bei Inaktivität:** Wird ein öffentlicher Buchungs-Feed deaktiviert, so verweigert der Server den Abruf mit einem sauberen Fehlercode (Status 403 Forbidden - Verboten), statt unautorisierte Aufrufer fälschlicherweise zur Login-Seite des Systems weiterzuleiten. Ist der Feed aktiv, bleibt er ohne Anmeldung erreichbar.
@@ -148,6 +150,15 @@ Jedes Vereinsmitglied kann seine Benachrichtigungen im persönlichen Profil selb
   - *`HOBBYLIGA_NEW_POST` (Hobbyliga: Neuer Beitrag):* Broadcast-Benachrichtigung an alle aktiven Teilnehmer der Hobbyliga, sobald ein neuer Pinnwand-Beitrag erstellt wird. Der Verfasser des Beitrags wird automatisch und strikt aus dem Empfängerkreis ausgeschlossen.
   - *`MATCH_RESULT_SUBMITTED` (Match-Ergebnis eingetragen):* Geht nach der Ergebniseingabe eines Matches strikt und ausschließlich an den gegnerischen Spieler. Der eintragende Spieler selbst erhält niemals eine redundante E-Mail.
   - *`RESERVATION_CONFIRMED` / `RESERVATION_CANCELLED`:* Bestätigungs- und Stornierungs-E-Mails bei Buchungsvorgängen.
+
+### Globale Erfassungsrichtlinien (Mitgliederdaten im Profil)
+Administratoren können in den Systemeinstellungen unter **Einstellungen** ➔ **Allgemein** im Bereich **Globale Erfassungsrichtlinien** für vier Datenfelder getrennt festlegen, ob sie im Profil erfasst und angezeigt werden sollen:
+- **E-Mail-Adressen erfassen:** Schaltet die Erfassung von E-Mail-Adressen ein oder aus.
+- **Telefonnummern erfassen:** Schaltet die Erfassung von Telefonnummern ein oder aus.
+- **Geschlecht erfassen:** Schaltet das Feld *Geschlecht* im Fenster [Profil bearbeiten](#persönliche-benachrichtigungs-einstellungen-spieler-profil) ein oder aus.
+- **Geburtsdatum erfassen:** Schaltet das Feld *Geburtsdatum* im Fenster [Profil bearbeiten](#persönliche-benachrichtigungs-einstellungen-spieler-profil) ein oder aus.
+- **Nur für reguläre Mitglieder ausgeblendet:** Wird *Geschlecht* oder *Geburtsdatum* ausgeschaltet, verschwinden die entsprechenden Felder ausschließlich im persönlichen Profil normaler Mitglieder. Für Administratoren bleiben die Felder weiterhin sichtbar, damit Stammdaten bei Bedarf eingesehen und gepflegt werden können.
+- **Keine Datenverluste:** Bereits gespeicherte Angaben (z. B. ein früher eingetragenes Geburtsdatum) werden beim Ausschalten **nicht** aus der Datenbank gelöscht und beim Speichern anderer Profiländerungen unverändert im Hintergrund behalten.
 
 ### Vereinsmeisterschaft (Modul)
 Das offizielle Vereinsmeisterschafts-Modul ermöglicht die Austragung von Sommer- und Wintermeisterschaften mit automatischer Tabellen- und Turnierbaumberechnung.

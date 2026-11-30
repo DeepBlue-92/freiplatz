@@ -238,6 +238,7 @@ export const TRANSLATIONS: TranslationDictionary = {
     credentialsSection: { de: "Zugangsdaten & Passwort", en: "Credentials & Password" },
     privacySection: { de: "Privatsphäre & Appanzeige", en: "Privacy & App Display" },
     personalDataRequired: { de: "Persönliche Daten (Pflichtfelder)", en: "Personal Details (Required)" },
+    contactInfo: { de: "Kontaktinformationen", en: "Contact Information" },
     contactInfoOptional: { de: "Kontaktinformationen (Optional)", en: "Contact Information (Optional)" },
     usernameLogin: { de: "Benutzername (Login)", en: "Username (Login)" },
     newPassword: { de: "Neues Passwort", en: "New Password" },

@@ -120,35 +120,46 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   const isBirthdateDisabled = !isAdmin && fieldBirthdatePermission === "READ_ONLY";
   const isGenderDisabled = !isAdmin && fieldGenderPermission === "READ_ONLY";
 
+  const isGenderCollected = settings?.collectGender !== false;
+  const isBirthdateCollected = settings?.collectBirthdate !== false;
+
+  const showGenderField = fieldGenderPermission !== "HIDDEN" && (isAdmin || isGenderCollected);
+  const showBirthdateField = fieldBirthdatePermission !== "HIDDEN" && (isAdmin || isBirthdateCollected);
+
   const showSection1 =
-    fieldNamePermission !== "HIDDEN" || fieldBirthdatePermission !== "HIDDEN" || fieldGenderPermission !== "HIDDEN";
+    fieldNamePermission !== "HIDDEN" || showBirthdateField || showGenderField || hasMultipleLanguages;
 
   // Info notice is shown ONLY if at least one displayed field in this section is set to 'READ_ONLY'
   const hasDisplayedReadOnlyField =
     (fieldNamePermission !== "HIDDEN" && fieldNamePermission === "READ_ONLY") ||
-    (fieldBirthdatePermission !== "HIDDEN" && fieldBirthdatePermission === "READ_ONLY") ||
-    (fieldGenderPermission !== "HIDDEN" && fieldGenderPermission === "READ_ONLY");
+    (showBirthdateField && fieldBirthdatePermission === "READ_ONLY") ||
+    (showGenderField && fieldGenderPermission === "READ_ONLY");
 
   const showAdminNotice = !isAdmin && hasDisplayedReadOnlyField;
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsAnimatingIn(true), 10);
-    return () => clearTimeout(timer);
+    let innerRaf = 0;
+    const outerRaf = requestAnimationFrame(() => {
+      innerRaf = requestAnimationFrame(() => {
+        setIsAnimatingIn(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outerRaf);
+      cancelAnimationFrame(innerRaf);
+    };
   }, []);
 
   const handleClose = () => {
     if (onCloseStart) {
       onCloseStart();
     }
-    if (window.innerWidth < 1024) {
-      onClose();
-      return;
-    }
+    const isMobileViewport = window.innerWidth < 1024;
     setIsClosing(true);
     setIsAnimatingIn(false);
     setTimeout(() => {
       onClose();
-    }, 200);
+    }, isMobileViewport ? 250 : 200);
   };
 
   
@@ -277,8 +288,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         lastName: effectiveLastName,
         email: finalEmail,
         phone: phone.trim(),
-        gender,
-        birthDate: birthDate ? birthDate.trim() : null,
+        ...(showGenderField ? { gender } : {}),
+        ...(showBirthdateField ? { birthDate: birthDate ? birthDate.trim() : null } : {}),
         ...(hasMultipleLanguages ? { language } : {}),
         showContactInfo,
         showAiAssistant,
@@ -317,12 +328,12 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[99999] flex justify-end lg:bg-slate-900/60 lg:backdrop-blur-[2px] bg-slate-100 lg:transition-opacity lg:ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        !isAnimatingIn || isClosing ? "lg:opacity-0" : "lg:opacity-100"
+      className={`fixed inset-0 z-[99999] flex justify-end lg:bg-slate-900/60 lg:backdrop-blur-[2px] bg-slate-100 transition-opacity ease-out lg:ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        !isAnimatingIn || isClosing ? "opacity-0" : "opacity-100"
       } ${
         isClosing
-          ? "pointer-events-none lg:duration-200"
-          : "pointer-events-auto lg:duration-[250ms]"
+          ? "pointer-events-none duration-[250ms] lg:duration-200"
+          : "pointer-events-auto duration-[250ms]"
       }`}
       onClick={handleClose}
     >
@@ -409,7 +420,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                 <div className="space-y-4">
                   <h4 className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
                     <i className="fa-solid fa-address-card text-[11px]"></i>
-                    {t("profile.personalData", "Persönliche Daten")} {fieldNamePermission !== "HIDDEN" ? `(${t("common.required", "Pflichtfelder")})` : ""}
+                    {t("profile.personalData", "Persönliche Daten")}
                   </h4>
                   <div className="grid grid-cols-2 gap-4">
                     {fieldNamePermission !== "HIDDEN" && (
@@ -450,7 +461,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                         </div>
                       </>
                     )}
-                    {fieldGenderPermission !== "HIDDEN" && (
+                    {showGenderField && (
                       <div>
                         <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5">
                           {t("profile.gender", "Geschlecht")}
@@ -466,7 +477,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                         </select>
                       </div>
                     )}
-                    {fieldBirthdatePermission !== "HIDDEN" && (
+                    {showBirthdateField && (
                       <div>
                         <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5">
                           {t("profile.birthdate", "Geburtsdatum")}
@@ -534,7 +545,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               <div className="space-y-4 pt-1">
                 <h4 className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
                   <i className="fa-solid fa-address-book text-[11px]"></i>
-                  {t("profile.contactInfoOptional", "Kontaktinformationen (Optional)")}
+                  {t("profile.contactInfo", "Kontaktinformationen")}
                 </h4>
                 <div className="grid grid-cols-1 gap-4">
                   <div>

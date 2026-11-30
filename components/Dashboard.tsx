@@ -29,6 +29,12 @@ import { BookingPlayer1Card } from "./booking/BookingPlayer1Card";
 import { EquipmentResource } from "../types";
 import { Lock } from "lucide-react";
 import { MobileBackButton } from "./MobileBackButton";
+import {
+  loadClubEmailTemplatesData,
+  isEventGloballyActiveSync,
+  isGlobalEmailPausedSync,
+} from "../services/emailTemplateStorage";
+import { SystemwideNotificationSettings } from "../types/notifications";
 
 const FIRST_NAMES_DB = [
   "marcandreterstegen",
@@ -804,6 +810,64 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [showFeeInfoModal, setShowFeeInfoModal] = useState<boolean>(false);
   const [showGuestPriceRules, setShowGuestPriceRules] = useState<boolean>(false);
   const [sendEditNotification, setSendEditNotification] = useState<boolean>(true);
+  const effectiveNotificationClubId =
+    selectedFacilityClubId || settings?.vereinsId || currentUser?.vereinsId || "sv-neuhausen";
+  const effectiveNotificationSettings = currentFacilitySettings || settings;
+
+  const [loadedNotificationClubState, setLoadedNotificationClubState] = useState<{
+    clubId: string;
+    isGlobalEmailPaused: boolean;
+    systemwideActive: SystemwideNotificationSettings | null;
+  } | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const clubId = effectiveNotificationClubId;
+    loadClubEmailTemplatesData(clubId)
+      .then((data) => {
+        if (isMounted) {
+          setLoadedNotificationClubState({
+            clubId,
+            isGlobalEmailPaused: data.isGlobalEmailPaused === true,
+            systemwideActive: data.systemwideActive || null,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [effectiveNotificationClubId, isModalOpen]);
+
+  const isEditNotificationEnabledInTenant = useMemo(() => {
+    const clubId = effectiveNotificationClubId;
+    const loadedForClub =
+      loadedNotificationClubState && loadedNotificationClubState.clubId === clubId
+        ? loadedNotificationClubState
+        : null;
+
+    const isPaused =
+      typeof effectiveNotificationSettings?.is_global_email_paused === "boolean"
+        ? effectiveNotificationSettings.is_global_email_paused
+        : loadedForClub
+          ? loadedForClub.isGlobalEmailPaused
+          : isGlobalEmailPausedSync(clubId);
+
+    if (isPaused) return false;
+
+    const swSettings =
+      effectiveNotificationSettings?.systemwide_active_events &&
+      typeof effectiveNotificationSettings.systemwide_active_events === "object"
+        ? effectiveNotificationSettings.systemwide_active_events
+        : loadedForClub?.systemwideActive;
+
+    if (swSettings && typeof swSettings === "object") {
+      return swSettings.RESERVATION_MODIFIED !== false;
+    }
+
+    return isEventGloballyActiveSync(clubId, "RESERVATION_MODIFIED");
+  }, [effectiveNotificationClubId, effectiveNotificationSettings, loadedNotificationClubState]);
+
   const [error, setError] = useState<string | null>(null);
   const [modalStartTime, setModalStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
@@ -2292,6 +2356,68 @@ const Dashboard: React.FC<DashboardProps> = ({
     return { regions, visited };
   };
 
+  const computeMobilePlayerBookingRegions = (
+    dateStr: string,
+    activeCourts: string[],
+    activeTimes: string[],
+    lockedVisited: boolean[][],
+  ) => {
+    interface PlayerBookingRegion {
+      startCourtIdx: number;
+      startTimeIdx: number;
+      endTimeIdx: number;
+      booking: Booking;
+    }
+    const playerRegionsByKey: Record<string, PlayerBookingRegion> = {};
+    const playerVisited = lockedVisited.map((row) => [...row]);
+
+    const isSamePlayerBooking = (a: Booking, b: Booking): boolean => {
+      if (a.isLocked || b.isLocked) return false;
+      if (a.group_token && b.group_token) {
+        return a.group_token === b.group_token;
+      }
+      if (a.group_token || b.group_token) {
+        return false;
+      }
+      return (
+        JSON.stringify(a.players) === JSON.stringify(b.players) &&
+        (a.reason || "") === (b.reason || "") &&
+        (a.guestCount || 0) === (b.guestCount || 0)
+      );
+    };
+
+    for (let cIdx = 0; cIdx < activeCourts.length; cIdx++) {
+      const court = activeCourts[cIdx];
+      for (let tIdx = 0; tIdx < activeTimes.length; tIdx++) {
+        if (playerVisited[tIdx][cIdx]) continue;
+        const booking = getBooking(dateStr, activeTimes[tIdx], court);
+        if (!booking || booking.isLocked) continue;
+
+        let maxTIdx = tIdx;
+        while (maxTIdx + 1 < activeTimes.length && !playerVisited[maxTIdx + 1][cIdx]) {
+          const nextBooking = getBooking(dateStr, activeTimes[maxTIdx + 1], court);
+          if (!nextBooking || !isSamePlayerBooking(booking, nextBooking)) {
+            break;
+          }
+          maxTIdx++;
+        }
+
+        for (let r = tIdx; r <= maxTIdx; r++) {
+          playerVisited[r][cIdx] = true;
+        }
+
+        playerRegionsByKey[`${tIdx}_${cIdx}`] = {
+          startCourtIdx: cIdx,
+          startTimeIdx: tIdx,
+          endTimeIdx: maxTIdx,
+          booking,
+        };
+      }
+    }
+
+    return { playerRegionsByKey, playerVisited };
+  };
+
   const isBackDisabled = (() => {
     const d = new Date(selectedDate);
     const step = viewType === "day" ? 1 : 7;
@@ -2720,7 +2846,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             effectiveGuestCount,
             selectedSlot.editingId,
             comment,
-            sendEditNotification,
+            isEditNotificationEnabledInTenant && sendEditNotification,
             effectiveAdultGuests,
             effectiveYouthGuests,
             selectedResourceIds,
@@ -3257,10 +3383,10 @@ const Dashboard: React.FC<DashboardProps> = ({
                    }
                 }}
               >
-                <div className="w-full h-full p-[2px] transition-opacity duration-150 opacity-0 group-hover/cell:opacity-100">
+                <div className="w-full h-full p-[2px]">
                    {!isGenuinelyClosed && (!isPassed || isAdmin) && (
                       !currentUser ? (
-                         <div className={`w-full h-full rounded-md bg-emerald-50/95 border border-emerald-300 border-l-4 border-l-emerald-600 flex ${isDayView ? "flex-row gap-1.5 px-2" : "flex-col justify-center px-1"} items-center justify-center text-emerald-950 shadow-xs pointer-events-none select-none overflow-hidden`}>
+                         <div className={`w-full h-full rounded-md bg-emerald-50/95 border border-emerald-300 border-l-4 border-l-emerald-600 flex ${isDayView ? "flex-row gap-1.5 px-2" : "flex-col justify-center px-1"} items-center justify-center text-emerald-950 shadow-xs pointer-events-none select-none overflow-hidden transition-opacity duration-150 opacity-0 group-hover/cell:opacity-100`}>
                             {isDayView ? (
                                <span className="text-[11px] sm:text-xs font-bold tracking-tight leading-none truncate">
                                   Klick für Anmeldung
@@ -3277,7 +3403,13 @@ const Dashboard: React.FC<DashboardProps> = ({
                             )}
                          </div>
                       ) : (
-                         <div className="w-full h-full flex items-center justify-center">
+                         <div
+                           className={`w-full h-full flex items-center justify-center transition-opacity duration-150 ${
+                             isPassed
+                               ? "opacity-0 group-hover/cell:opacity-100"
+                               : "opacity-20 group-hover/cell:opacity-100"
+                           }`}
+                         >
                             <i 
                                className="fa-solid fa-plus text-xs" 
                                style={{ color: settings?.primaryColor || "var(--color-primary)" }}
@@ -3758,11 +3890,18 @@ const Dashboard: React.FC<DashboardProps> = ({
                 </thead>
                 <tbody style={{ height: "100%" }}>
                   {(() => {
-                    const { regions, visited } = computeLockedRegions(
+                    const { regions, visited: lockedVisited } = computeLockedRegions(
                       selectedDate,
                       mobileCourts,
                       startTimes,
                     );
+                    const { playerRegionsByKey, playerVisited } =
+                      computeMobilePlayerBookingRegions(
+                        selectedDate,
+                        mobileCourts,
+                        startTimes,
+                        lockedVisited,
+                      );
                     return startTimes.map((time, tIdx) => {
                       const nextTime = TIME_SLOTS[tIdx + 1];
                       return (
@@ -3781,80 +3920,188 @@ const Dashboard: React.FC<DashboardProps> = ({
                           </td>
 
                           {mobileCourts.map((court, cIdx) => {
-                            if (visited[tIdx][cIdx]) {
-                              const region = regions.find(
-                                (r) =>
-                                  r.startTimeIdx === tIdx &&
-                                  r.startCourtIdx === cIdx,
-                              );
-                              if (region) {
+                            if (playerVisited[tIdx][cIdx]) {
+                              if (lockedVisited[tIdx][cIdx]) {
+                                const region = regions.find(
+                                  (r) =>
+                                    r.startTimeIdx === tIdx &&
+                                    r.startCourtIdx === cIdx,
+                                );
+                                if (region) {
+                                  const rSpan =
+                                    region.endTimeIdx - region.startTimeIdx + 1;
+                                  const cSpan =
+                                    region.endCourtIdx - region.startCourtIdx + 1;
+                                  const isEvent = region.booking?.isEvent;
+                                  const evtStyles = isEvent ? getEventStyles(region.reason || region.booking.reason || "SERIENTERMIN") : null;
+                                  const dynamicProps = getEventStyleProperties(region.booking, settings?.primaryColor);
+                                  const isAtBottom = region.endTimeIdx === startTimes.length - 1;
+                                  const isAtRight = region.endCourtIdx === mobileCourts.length - 1;
+                                  const roundedCornerClass = (isAtBottom && isAtRight)
+                                    ? "rounded-tl-md rounded-tr-md rounded-bl-md rounded-br-[15px]"
+                                    : "rounded-md";
+                                  return (
+                                    <td
+                                      key={court}
+                                      rowSpan={rSpan}
+                                      colSpan={cSpan}
+                                      onClick={() =>
+                                        handleSlotClick(
+                                          selectedDate,
+                                          startTimes[region.startTimeIdx],
+                                          mobileCourts[region.startCourtIdx],
+                                          region.booking,
+                                        )
+                                      }
+                                      className={`relative ${isEvent ? "p-0 cursor-default bg-slate-50" : "p-[1.5px] text-center align-middle hover:bg-transparent"} ${isEvent ? "duration-150 bg-slate-50" : "stripe-closed border-r border-b border-slate-200 select-none cursor-pointer"}`}
+                                      style={{ height: "1px" }}
+                                    >
+                                      {isEvent ? (
+                                        <div
+                                          style={dynamicProps ? {
+                                            backgroundColor: dynamicProps.backgroundColor,
+                                            borderTopColor: dynamicProps.borderColor,
+                                            borderRightColor: dynamicProps.borderColor,
+                                            borderBottomColor: dynamicProps.borderColor,
+                                            borderLeftColor: dynamicProps.borderLeftColor,
+                                          } : {}}
+                                          className={`w-full h-full shadow-[inset_0_0_8px_rgba(0,0,0,0.03)] min-h-[28px] flex flex-col items-start justify-start p-0 pointer-events-none ${evtStyles?.bg} ${evtStyles?.borderAccent} border-slate-200 border-r border-t border-b ${roundedCornerClass} relative cursor-default`}
+                                        >
+                                          <div className="flex items-start justify-start overflow-hidden w-full gap-[3px] h-full min-h-[28px] pt-2 pl-2 pr-1.5">
+                                            {cSpan > 1 ? (
+                                              <span
+                                                className={`block text-left text-[11px] font-black break-normal hyphens-auto ${evtStyles?.textSaturated}`}
+                                                style={dynamicProps ? { color: dynamicProps.color } : {}}
+                                              >
+                                                {formatEventTitle(translateLockReason(region.reason) || "SERIENTERMIN")}
+                                              </span>
+                                            ) : (
+                                              <span
+                                                className={`block text-left text-[11px] font-black leading-tight break-normal hyphens-auto ${evtStyles?.textSaturated}`}
+                                                style={dynamicProps ? { color: dynamicProps.color } : {}}
+                                              >
+                                                {formatEventTitle(translateLockReason(region.reason) || "EVENT")}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <div className="flex items-start justify-start w-full h-full min-h-[28px] pt-1.5 px-1.5 select-none pointer-events-none">
+                                          <div className="inline-flex items-center gap-1.5 max-w-full bg-white/95 backdrop-blur-[2px] border border-slate-300/90 rounded-md px-2 py-1 shadow-xs text-slate-800 leading-tight">
+                                            <i className="fa-solid fa-lock text-slate-600 text-[9px] shrink-0"></i>
+                                            <span className="text-[10px] sm:text-[11px] font-black leading-normal truncate text-slate-900 text-left">
+                                              {formatEventTitle(translateLockReason(region.reason) || "Sperre")}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </td>
+                                  );
+                                }
+                                return null;
+                              }
+
+                              const playerRegion = playerRegionsByKey[`${tIdx}_${cIdx}`];
+                              if (playerRegion) {
+                                const pBooking = playerRegion.booking;
                                 const rSpan =
-                                  region.endTimeIdx - region.startTimeIdx + 1;
-                                const cSpan =
-                                  region.endCourtIdx - region.startCourtIdx + 1;
-                                const isEvent = region.booking?.isEvent;
-                                const evtStyles = isEvent ? getEventStyles(region.reason || region.booking.reason || "SERIENTERMIN") : null;
-                                const dynamicProps = getEventStyleProperties(region.booking, settings?.primaryColor);
-                                const isAtBottom = region.endTimeIdx === startTimes.length - 1;
-                                const isAtRight = region.endCourtIdx === mobileCourts.length - 1;
-                                const roundedCornerClass = (isAtBottom && isAtRight)
-                                  ? "rounded-tl-md rounded-tr-md rounded-bl-md rounded-br-[15px]"
-                                  : "rounded-md";
+                                  playerRegion.endTimeIdx - playerRegion.startTimeIdx + 1;
+                                const isAllPassed = Array.from({ length: rSpan }, (_, k) =>
+                                  isSlotPassed(
+                                    selectedDate,
+                                    startTimes[playerRegion.startTimeIdx + k],
+                                  ),
+                                ).every(Boolean);
+                                const isMyBooking = Boolean(
+                                  currentUser &&
+                                    (pBooking.players.includes(currentUserFullName) ||
+                                      pBooking.players.includes(currentUser.name)),
+                                );
+                                const dynamicProps = getBookingStyleProperties(
+                                  pBooking,
+                                  isMyBooking,
+                                  settings?.primaryColor,
+                                );
+                                const isAtBottom =
+                                  playerRegion.endTimeIdx === startTimes.length - 1;
+                                const isAtRight = cIdx === mobileCourts.length - 1;
+                                const roundedCornerClass =
+                                  isAtBottom && isAtRight
+                                    ? "rounded-tl-md rounded-tr-md rounded-bl-md rounded-br-[15px]"
+                                    : "rounded-md";
+                                const pastVeilClass = isAllPassed
+                                  ? "after:content-[''] after:absolute after:inset-0 after:bg-black/[0.03] after:pointer-events-none"
+                                  : "";
+                                const pastOpacityClass = isAllPassed ? "opacity-90" : "";
+                                const pastPointerClass =
+                                  isAllPassed && !isAdmin && !(!currentUser && pBooking)
+                                    ? "pointer-events-none"
+                                    : "cursor-pointer";
+
                                 return (
                                   <td
                                     key={court}
                                     rowSpan={rSpan}
-                                    colSpan={cSpan}
                                     onClick={() =>
                                       handleSlotClick(
                                         selectedDate,
-                                        startTimes[region.startTimeIdx],
-                                        mobileCourts[region.startCourtIdx],
-                                        region.booking,
+                                        startTimes[playerRegion.startTimeIdx],
+                                        court,
+                                        pBooking,
                                       )
                                     }
-                                    className={`relative ${isEvent ? "p-0 cursor-default bg-slate-50" : "p-[1.5px] text-center align-middle hover:bg-transparent"} ${isEvent ? "duration-150 bg-slate-50" : "stripe-closed border-r border-b border-slate-200 select-none cursor-pointer"}`}
+                                    title={
+                                      !currentUser
+                                        ? "Belegt • Bitte anmelden für Details"
+                                        : pBooking.players.join(", ") +
+                                          (pBooking.guestCount
+                                            ? ` + ${pBooking.guestCount} Gast`
+                                            : "")
+                                    }
+                                    className={`relative p-0 bg-slate-50 duration-150 select-none ${pastVeilClass} ${pastOpacityClass} ${pastPointerClass}`}
                                     style={{ height: "1px" }}
                                   >
-                                    {isEvent ? (
+                                    <div
+                                      style={
+                                        dynamicProps
+                                          ? {
+                                              backgroundColor: dynamicProps.backgroundColor,
+                                              borderTopColor: dynamicProps.borderColor,
+                                              borderRightColor: dynamicProps.borderColor,
+                                              borderBottomColor: dynamicProps.borderColor,
+                                              borderLeftColor: dynamicProps.borderLeftColor,
+                                            }
+                                          : {}
+                                      }
+                                      className={`w-full h-full shadow-[inset_0_0_8px_rgba(0,0,0,0.03)] min-h-[28px] flex flex-col items-start justify-start p-0 ${dynamicProps ? "" : "bg-emerald-50 border-emerald-200 border-l-emerald-600"} border-r border-t border-b border-l-4 ${roundedCornerClass} relative hover:brightness-95 transition-all overflow-hidden`}
+                                    >
                                       <div
-                                        style={dynamicProps ? {
-                                          backgroundColor: dynamicProps.backgroundColor,
-                                          borderTopColor: dynamicProps.borderColor,
-                                          borderRightColor: dynamicProps.borderColor,
-                                          borderBottomColor: dynamicProps.borderColor,
-                                          borderLeftColor: dynamicProps.borderLeftColor,
-                                        } : {}}
-                                        className={`w-full h-full shadow-[inset_0_0_8px_rgba(0,0,0,0.03)] min-h-[28px] flex flex-col items-start justify-start p-0 pointer-events-none ${evtStyles?.bg} ${evtStyles?.borderAccent} border-slate-200 border-r border-t border-b ${roundedCornerClass} relative cursor-default`}
+                                        className={`flex flex-col items-start justify-start overflow-hidden w-full h-full min-h-[28px] ${rSpan > 1 ? "pt-2 pl-2 pr-1.5 pb-1.5" : "pt-1.5 pl-1.5 pr-1 pb-1"}`}
                                       >
-                                        <div className="flex items-start justify-start overflow-hidden w-full gap-[3px] h-full min-h-[28px] pt-2 pl-2 pr-1.5">
-                                          {cSpan > 1 ? (
-                                            <span
-                                              className={`block text-left text-[11px] font-black break-normal hyphens-auto ${evtStyles?.textSaturated}`}
-                                              style={dynamicProps ? { color: dynamicProps.color } : {}}
-                                            >
-                                              {formatEventTitle(translateLockReason(region.reason) || "SERIENTERMIN")}
+                                        <div
+                                          className={`font-extrabold text-[10px] sm:text-[11px] leading-normal pb-[1px] text-left w-full ${rSpan > 1 ? "line-clamp-3 whitespace-normal" : "truncate"} ${dynamicProps ? "" : "text-emerald-950"}`}
+                                          style={
+                                            dynamicProps
+                                              ? { color: dynamicProps.color }
+                                              : {}
+                                          }
+                                        >
+                                          {!currentUser ? (
+                                            <span className="flex items-center gap-1 text-slate-700 font-bold">
+                                              <i className="fa-solid fa-lock text-[8px] opacity-60"></i>
+                                              <span>Belegt</span>
                                             </span>
                                           ) : (
-                                            <span
-                                              className={`block text-left text-[11px] font-black leading-tight break-normal hyphens-auto ${evtStyles?.textSaturated}`}
-                                              style={dynamicProps ? { color: dynamicProps.color } : {}}
-                                            >
-                                              {formatEventTitle(translateLockReason(region.reason) || "EVENT")}
-                                            </span>
+                                            pBooking.players
+                                              .map(formatPlayerNameCompact)
+                                              .join(", ") +
+                                            (pBooking.guestCount > 0
+                                              ? ` + ${pBooking.guestCount} Gast`
+                                              : "")
                                           )}
                                         </div>
                                       </div>
-                                    ) : (
-                                      <div className="flex items-start justify-start w-full h-full min-h-[28px] pt-1.5 px-1.5 select-none pointer-events-none">
-                                        <div className="inline-flex items-center gap-1.5 max-w-full bg-white/95 backdrop-blur-[2px] border border-slate-300/90 rounded-md px-2 py-1 shadow-xs text-slate-800 leading-tight">
-                                          <i className="fa-solid fa-lock text-slate-600 text-[9px] shrink-0"></i>
-                                          <span className="text-[10px] sm:text-[11px] font-black leading-tight truncate text-slate-900 text-left">
-                                            {formatEventTitle(translateLockReason(region.reason) || "Sperre")}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    )}
+                                    </div>
                                   </td>
                                 );
                               }
@@ -3981,7 +4228,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                     ) : (
                                       <div className="flex flex-col items-start justify-start gap-0 w-full">
                                         <div
-                                          className="text-emerald-950 font-extrabold text-[10px] sm:text-[11px] leading-tight text-left w-full truncate"
+                                          className="text-emerald-950 font-extrabold text-[10px] sm:text-[11px] leading-normal pb-[1px] text-left w-full truncate"
                                           title={
                                             !currentUser
                                               ? "Belegt • Bitte anmelden für Details"
@@ -4054,7 +4301,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               initial={isMobile ? { opacity: 0, x: swipeDirection * 45 } : false}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="relative space-y-2 flex-1 overflow-y-auto min-h-0 mb-0 pb-24 hide-scrollbar w-full lg:min-h-0 lg:max-h-none"
+              className="relative space-y-2 flex-1 overflow-y-auto min-h-0 mb-0 pb-0 hide-scrollbar w-full lg:min-h-0 lg:max-h-none"
             >
               {weekDates
                 .map((dateStr) => {
@@ -4738,8 +4985,9 @@ const Dashboard: React.FC<DashboardProps> = ({
                     </div>
                   )}
                 </div>
+                {(isUserAuthorizedToEdit || !isParticipant) && (
                 <div className="p-3 bg-slate-50 border-t border-slate-200 flex flex-col gap-2 shrink-0">
-                  {selectedSlot?.editingId && isUserAuthorizedToEdit && !isLockMode && (
+                  {selectedSlot?.editingId && isUserAuthorizedToEdit && !isLockMode && isEditNotificationEnabledInTenant && (
                     <div className="flex items-center gap-2 px-1 py-0.5 text-slate-700">
                       <input
                         type="checkbox"
@@ -4766,15 +5014,15 @@ const Dashboard: React.FC<DashboardProps> = ({
                       <span>{t("dashboard.participantAuthorizedNote")}</span>
                     </div>
                   )}
-                  <div className="flex gap-3 w-full">
-                    {isUserAuthorizedToEdit && (
+                  {isUserAuthorizedToEdit && (
+                    <div className="flex gap-2 w-full">
                       <button
                         onClick={confirmAction}
-                        className={`flex-1 text-white rounded-xl shadow transition-all uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 h-10 text-sm font-semibold ${isLockMode ? "bg-slate-500 hover:bg-slate-600" : "hover:brightness-95"}`}
+                        className={`flex-1 text-white rounded-xl shadow-md transition-transform active:scale-95 uppercase tracking-widest flex items-center justify-center gap-2 h-10 text-sm font-semibold ${isLockMode ? "bg-slate-500 hover:bg-slate-600" : "hover:brightness-95"}`}
                         style={!isLockMode ? { backgroundColor: settings?.primaryColor || "var(--color-primary)" } : undefined}
                       >
                         <i
-                          className={`fa-solid ${selectedSlot.editingId ? "fa-floppy-disk" : "fa-check-circle"}`}
+                          className={`fa-solid ${selectedSlot.editingId ? "fa-floppy-disk" : "fa-check-circle"} text-[12px]`}
                         ></i>
                         {selectedSlot.editingId
                           ? t("dashboard.saveBooking")
@@ -4782,15 +5030,31 @@ const Dashboard: React.FC<DashboardProps> = ({
                             ? t("dashboard.lockActive")
                             : t("dashboard.reserveCourt")}
                       </button>
-                    )}
-                    <button
-                      onClick={() => setIsModalOpen(false)}
-                      className={`${isUserAuthorizedToEdit ? "px-6 bg-white border border-slate-300 text-slate-700" : "flex-1 bg-slate-200 text-slate-700"} font-bold py-2.5 rounded-xl shadow-sm transition-all uppercase tracking-wider text-[10px] active:scale-95`}
-                    >
-                      {isUserAuthorizedToEdit ? t("common.cancel") : t("common.close")}
-                    </button>
-                  </div>
+
+                      {selectedSlot.editingId && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ids = editingLockIds.length > 0
+                              ? editingLockIds
+                              : (selectedSlot.editingId ? [selectedSlot.editingId] : []);
+                            if (ids.length > 0) {
+                              const errorMsg = await onCancel(ids);
+                              if (errorMsg) setError(errorMsg);
+                              else handleCloseModal();
+                            }
+                          }}
+                          className="px-4 shrink-0 bg-red-600 hover:bg-red-700 text-white font-black py-2.5 rounded-xl shadow-md transition-transform active:scale-95 uppercase tracking-widest text-[10px] flex items-center justify-center gap-1.5"
+                          title={t("dashboard.cancelBookingTooltip")}
+                          aria-label={t("dashboard.cancelBookingTooltip")}
+                        >
+                          <i className="fa-solid fa-trash-can text-[11px]"></i>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
+                )}
                 </div>
 
                 {/* League Booking Tab Content */}
@@ -6177,7 +6441,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               {/* Sticky Footer for Action Buttons */}
               {(isUserAuthorizedToEdit || !isParticipant) && (
               <div className="px-5 py-4 border-t-2 border-slate-200 bg-slate-50 shrink-0 space-y-3 shadow-[0_-4px_15px_-5px_rgba(0,0,0,0.05)] z-10">
-                {selectedSlot?.editingId && isUserAuthorizedToEdit && !isLockMode && (
+                {selectedSlot?.editingId && isUserAuthorizedToEdit && !isLockMode && isEditNotificationEnabledInTenant && (
                   <div className="flex items-center gap-2 px-1 text-slate-700">
                     <input
                       type="checkbox"
