@@ -915,6 +915,116 @@ export async function saveBooking(vereinsId: string, booking: Booking) {
   }
 }
 
+export async function saveBookingsAtomic(
+  vereinsId: string,
+  bookingsToSave: Booking[],
+  idsToDelete?: string[]
+): Promise<void> {
+  const normalizedId = getNormalizedVereinsId(vereinsId);
+  const uniqueById = new Map<string, { finalId: string; booking: Booking; cleanBooking: any }>();
+
+  for (const booking of bookingsToSave || []) {
+    const finalId = `slot_${booking.date}_${booking.time.replace(':', '-')}_${booking.court.replace(/\s+/g, '_')}`;
+    uniqueById.set(finalId, {
+      finalId,
+      booking,
+      cleanBooking: deepCleanUndefined(booking),
+    });
+  }
+
+  const targetItems = Array.from(uniqueById.values()).map((item) => ({
+    ...item,
+    docRef: doc(db, 'vereine', normalizedId, 'bookings', item.finalId),
+  }));
+
+  const idsToDeleteSet = new Set((idsToDelete || []).filter(Boolean));
+  if (targetItems.length === 0 && idsToDeleteSet.size === 0) return;
+
+  try {
+    await runTransaction(db, async (transaction) => {
+      // Firestore requirement: execute all transaction.get calls before any writes
+      const snaps = await Promise.all(
+        targetItems.map((item) => transaction.get(item.docRef))
+      );
+
+      const slotsToWrite: Array<{ finalId: string; docRef: any; cleanBooking: any }> = [];
+      const writtenIds = new Set<string>();
+
+      for (let i = 0; i < targetItems.length; i++) {
+        const item = targetItems[i];
+        const docSnap = snaps[i];
+
+        if (docSnap.exists()) {
+          const existingData = docSnap.data() as Booking;
+
+          if (item.booking.isLocked) {
+            if (!existingData.isLocked) {
+              console.info(
+                `[saveBookingsAtomic] Zeitslot am ${item.booking.date} um ${item.booking.time} Uhr auf ${item.booking.court} ist bereits regulär gebucht. Sperre überspringt diesen Slot.`
+              );
+              continue;
+            }
+            slotsToWrite.push({
+              finalId: item.finalId,
+              docRef: item.docRef,
+              cleanBooking: item.cleanBooking,
+            });
+            writtenIds.add(item.finalId);
+            continue;
+          }
+
+          const isSameId = item.booking.id === item.finalId || item.booking.id === existingData.id;
+          const isEditingThisBooking =
+            item.booking.editingBookingId === existingData.id ||
+            item.booking.editingBookingId === item.finalId;
+          const isSameGroup =
+            !!item.booking.group_token &&
+            !!existingData.group_token &&
+            item.booking.group_token === existingData.group_token;
+          const isOwner =
+            (!!item.booking.bookedBy && !!existingData.bookedBy && item.booking.bookedBy === existingData.bookedBy) ||
+            (!!item.booking.userId && !!existingData.userId && item.booking.userId === existingData.userId) ||
+            (!!item.booking.userId && !!existingData.bookedBy && item.booking.userId === existingData.bookedBy) ||
+            (!!item.booking.bookedBy && !!existingData.userId && item.booking.bookedBy === existingData.userId) ||
+            (!!item.booking.createdBy && !!existingData.createdBy && item.booking.createdBy === existingData.createdBy);
+          const isPrivileged =
+            item.booking.actionPerformedBy === 'superadmin' ||
+            !!item.booking.impersonatedBy;
+          const isExplicitlyReplacing = idsToDeleteSet.has(item.finalId);
+
+          const isAllowedUpdate =
+            isSameId || isEditingThisBooking || isSameGroup || isOwner || isPrivileged || isExplicitlyReplacing;
+
+          if (!isAllowedUpdate) {
+            throw new Error(
+              `Besetzt: Der Zeitslot am ${item.booking.date} um ${item.booking.time} Uhr auf ${item.booking.court} ist bereits von einem anderen Mitglied gebucht oder gesperrt.`
+            );
+          }
+        }
+
+        slotsToWrite.push({
+          finalId: item.finalId,
+          docRef: item.docRef,
+          cleanBooking: item.cleanBooking,
+        });
+        writtenIds.add(item.finalId);
+      }
+
+      for (const slot of slotsToWrite) {
+        transaction.set(slot.docRef, { ...slot.cleanBooking, id: slot.finalId });
+      }
+
+      for (const delId of idsToDeleteSet) {
+        if (!writtenIds.has(delId)) {
+          transaction.delete(doc(db, 'vereine', normalizedId, 'bookings', delId));
+        }
+      }
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `vereine/${normalizedId}/bookings/batch`);
+  }
+}
+
 export async function deleteBooking(vereinsId: string, bookingId: string) {
   const normalizedId = getNormalizedVereinsId(vereinsId);
   const path = `vereine/${normalizedId}/bookings/${bookingId}`;
@@ -941,14 +1051,27 @@ export async function deleteBookingsBatch(vereinsId: string, bookingIds: string[
   }
 }
 
-export async function saveLockRangeBatch(vereinsId: string, bookingsToSave: Booking[]) {
-  if (!bookingsToSave || bookingsToSave.length === 0) return;
+export async function saveLockRangeBatch(
+  vereinsId: string,
+  bookingsToSave: Booking[],
+  idsToDelete?: string[]
+): Promise<string[]> {
   const normalizedId = getNormalizedVereinsId(vereinsId);
+  const uniqueById = new Map<string, Booking>();
+  for (const booking of bookingsToSave || []) {
+    const finalId = `slot_${booking.date}_${booking.time.replace(':', '-')}_${booking.court.replace(/\s+/g, '_')}`;
+    uniqueById.set(finalId, booking);
+  }
+  const dedupedBookings = Array.from(uniqueById.entries());
+  const uniqueDeleteIds = Array.from(new Set((idsToDelete || []).filter(Boolean)));
 
-  // Check existing docs to safely preserve regular member bookings
+  if (dedupedBookings.length === 0 && uniqueDeleteIds.length === 0) {
+    return [];
+  }
+
+  // Check existing docs in parallel to safely preserve regular member bookings
   const checks = await Promise.all(
-    bookingsToSave.map(async (booking) => {
-      const finalId = `slot_${booking.date}_${booking.time.replace(':', '-')}_${booking.court.replace(/\s+/g, '_')}`;
+    dedupedBookings.map(async ([finalId, booking]) => {
       const docRef = doc(db, 'vereine', normalizedId, 'bookings', finalId);
       try {
         const snap = await getDoc(docRef);
@@ -959,24 +1082,42 @@ export async function saveLockRangeBatch(vereinsId: string, bookingsToSave: Book
     })
   );
 
-  const BATCH_SIZE = 400;
-  for (let i = 0; i < checks.length; i += BATCH_SIZE) {
-    const chunk = checks.slice(i, i + BATCH_SIZE);
-    const batch = writeBatch(db);
-    let count = 0;
-    for (const item of chunk) {
-      if (item.exists && item.data && !item.data.isLocked) {
-        console.info(`[saveLockRangeBatch] Zeitslot am ${item.booking.date} um ${item.booking.time} Uhr auf ${item.booking.court} ist bereits regulär gebucht. Überspringe Slot.`);
-        continue;
-      }
-      const cleanBooking = deepCleanUndefined({ ...item.booking, id: item.finalId });
-      batch.set(item.docRef, cleanBooking);
-      count++;
+  const skippedIds: string[] = [];
+  const writtenIds = new Set<string>();
+  const ops: Array<{ type: 'set' | 'delete'; docRef: any; data?: any }> = [];
+
+  for (const item of checks) {
+    if (item.exists && item.data && !item.data.isLocked) {
+      console.info(`[saveLockRangeBatch] Zeitslot am ${item.booking.date} um ${item.booking.time} Uhr auf ${item.booking.court} ist bereits regulär gebucht. Überspringe Slot.`);
+      skippedIds.push(item.finalId);
+      continue;
     }
-    if (count > 0) {
-      await batch.commit();
+    const cleanBooking = deepCleanUndefined({ ...item.booking, id: item.finalId });
+    ops.push({ type: 'set', docRef: item.docRef, data: cleanBooking });
+    writtenIds.add(item.finalId);
+  }
+
+  for (const delId of uniqueDeleteIds) {
+    if (!writtenIds.has(delId)) {
+      ops.push({ type: 'delete', docRef: doc(db, 'vereine', normalizedId, 'bookings', delId) });
     }
   }
+
+  const BATCH_SIZE = 400;
+  for (let i = 0; i < ops.length; i += BATCH_SIZE) {
+    const chunk = ops.slice(i, i + BATCH_SIZE);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      if (op.type === 'set') {
+        batch.set(op.docRef, op.data);
+      } else {
+        batch.delete(op.docRef);
+      }
+    }
+    await batch.commit();
+  }
+
+  return skippedIds;
 }
 
 export async function updateBookingPaidStatus(

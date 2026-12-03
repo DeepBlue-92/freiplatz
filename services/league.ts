@@ -865,10 +865,11 @@ export async function getAllLeagueProfiles(clubId?: string): Promise<LeaguePlaye
 }
 
 export async function createLeagueMatch(
-  match: Omit<LeagueMatch, 'id' | 'createdAt' | 'updatedAt'>
+  match: Omit<LeagueMatch, 'id' | 'createdAt' | 'updatedAt'>,
+  options?: { skipCollisionCheck?: boolean }
 ): Promise<LeagueMatch> {
-  // Validate player-level time collisions across all clubs and matches
-  if (match.scheduledDate && match.scheduledStartTime && match.scheduledEndTime) {
+  // Validate player-level time collisions across all clubs and matches unless already verified
+  if (!options?.skipCollisionCheck && match.scheduledDate && match.scheduledStartTime && match.scheduledEndTime) {
     const collision = await checkPlayerCollisionAsync({
       date: match.scheduledDate,
       startTime: match.scheduledStartTime,

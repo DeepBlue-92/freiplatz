@@ -66,7 +66,7 @@
     "tournaments": "Veranstaltungen",
     "events": "Veranstaltungen",
     "ranking": "Rangliste",
-    "championship": "Clubmeisterschaft",
+    "championship": "Meisterschaft",
     "league": "Hobbyliga",
     "guests": "Gastspiele",
     "spielpartner": "Spielpartner",
@@ -987,6 +987,9 @@
       "youthAgeThreshold": "Altersgrenze für Kinder / Jugendliche",
       "youthAgeThresholdHelp": "Personen unter dieser Altersgrenze zählen als Kinder/Jugendliche.",
       "youthAgeThresholdPlaceholder": "18",
+      "paymentNoteLabel": "Hinweis zur Zahlungsweise (optional)",
+      "paymentNoteHelp": "Wird bei gebührenpflichtigen Gastbuchungen unterhalb der Gastgebühr sowie in der Gastspiele-Übersicht angezeigt. Leer lassen, um keinen Hinweis anzuzeigen.",
+      "paymentNotePlaceholder": "z. B. Bitte bei nächster Gelegenheit beim Vorstand zahlen",
       "standardTariff": "Standardtarif",
       "dragPriorityTitle": "Priorität per Drag-and-Drop verschieben",
       "slotOption1": "1 Slot (60 Min. / 1h)",
@@ -1608,7 +1611,7 @@
     "player": "Spieler"
   },
   "championship": {
-    "title": "Clubmeisterschaft",
+    "title": "Meisterschaft",
     "groups": "Gruppenphase",
     "knockout": "K.-o.-Runde",
     "finals": "Finalspiele",

@@ -1008,6 +1008,18 @@ const AdminGuests: React.FC<AdminGuestsProps> = ({
           </div>
         )}
 
+        {(() => {
+          const guestPaymentNote = (settings?.feeSettings?.payment_note || "").trim();
+          const hasUnpaidEntries = baseBookings.some((b) => !b.isPaid);
+          if (!guestPaymentNote || !hasUnpaidEntries) return null;
+          return (
+            <div className="mb-4 flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
+              <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+              <span className="whitespace-pre-line">{guestPaymentNote}</span>
+            </div>
+          );
+        })()}
+
         {/* Table Content */}
         {baseBookings.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center py-16 px-4">

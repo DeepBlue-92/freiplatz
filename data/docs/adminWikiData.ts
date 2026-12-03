@@ -174,17 +174,17 @@ Administratoren können Plätze jederzeit für die allgemeine Buchung sperren:
         id: 'vereinsmeisterschaft-admin',
         title: 'Vereinsmeisterschaften (Turniervorlagen & Phasenpipeline)',
         summary: 'Strukturierte Turniere mit Vorlagen, Gruppenphasen, K.-o.-Bäumen und Finaltagen organisieren.',
-        keywords: ['meisterschaft', 'pipeline', 'vorlage', 'gruppenphase', 'k.o.', 'finaltag', 'baum'],
+        keywords: ['meisterschaft', 'pipeline', 'vorlage', 'gruppenphase', 'k.o.', 'finaltag', 'baum', 'papierkorb'],
         content: `### Meisterschaftszentrale im Adminbereich
 
 Im Bereich **Einstellungen ➔ Meisterschaft**:
-- **Turniervorlagen (In-Page-Editor):** Erstelle wiederverwendbare Turnierformate (z. B. *Einzel Herren*, *Doppel Damen*).
+- **Turniere (Aktiv, Archiviert, Papierkorb):** Standardmäßig werden aktive Turniere angezeigt. Laufende Turniere müssen zuerst über *„Archivieren“* ins Archiv verschoben werden, bevor sie dort direkt ohne Rückfrage in den 30-Tage-Papierkorb verschoben werden können.
+- **Turniervorlagen (Zweispaltiger Editor & Papierkorb):** Erstelle wiederverwendbare Turnierformate (*Einzel* oder *Doppel*). Links liegen kompakt die **Grunddaten** (Titel, Disziplin, Punktgleichstand-Regel), rechts die **Phasenpipeline** samt kompaktem Prüfhinweis (*„Phasenübergänge schlüssig“*) und den Speicher-Buttons in der oberen Kopfzeile.
 - **Phasenpipeline & UX:** Konfiguriere chronologisch von oben nach unten:
-  1. *Gruppenphase:* Anzahl Gruppen und Spieler pro Gruppe. Die Tabelle führt Sätze und Spiele inklusive Differenz kompakt zusammen (\`4:2 (+2)\`, \`36:24 (+12)\`).
-  2. *K.-o.-Stufen:* Halbfinale mit eigener Frist (*„Zu spielen bis“*). In der Teilnehmeransicht werden Partien fokussiert je Phase unter der Überschrift *„Begegnungen [Phasenname]“* (z. B. *Begegnungen Halbfinale*) dargestellt.
-  3. *Finaltag:* Modulare Ausspielung aller Plätze (Großes Finale um Platz 1 & 2, Kleines Finale um Platz 3) mit konkretem Eventdatum (*„Begegnungen Endrunde / Finaltag“*).
-  4. *Performante Animationen:* Der Wechsel zwischen den Phasen sowie zwischen Ranglistenkategorien erfolgt über eine hardwarebeschleunigte 150-ms-Fade-Animation (AnimatePresence), die harte Übergänge vermeidet und gleichzeitig sofort reagiert.
-- **Vorlagenschutz:** Vorlagen, die in laufenden Meisterschaften aktiv sind, werden schreibgeschützt gesperrt, um Ergebnisverfälschungen zu verhindern.`
+  1. *Gruppenphase:* Anzahl Gruppen, Spieler pro Gruppe und Aufsteiger. Die Tabelle führt Sätze und Spiele inklusive Differenz kompakt zusammen (\`4:2 (+2)\`, \`36:24 (+12)\`).
+  2. *K.-o.-Stufen:* Achtel-, Viertel-, Halbfinale oder Finale mit automatischer Titel-Synchronisation.
+  3. *Finaltag / Event:* Modulare Ausspielung aller Plätze (*„Ausspielung der Plätze bis“*) mit automatischer Match-Berechnung.
+- **Vorlagenschutz & 30-Tage-Papierkorb:** Vorlagen in aktiver oder archivierter Verwendung tragen ein dezentes Schlosssymbol und sind schreibgeschützt (jederzeit duplizierbar). Ungesperrte Vorlagen lassen sich direkt ohne Rückfrage in den 30-Tage-Papierkorb verschieben und dort wiederherstellen.`
       },
       {
         id: 'hobbyliga-rangliste',

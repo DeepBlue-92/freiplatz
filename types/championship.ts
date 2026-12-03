@@ -41,6 +41,8 @@ export interface TournamentTemplate {
   matchFormat: MatchFormat;
   useRankings?: boolean; // Rangliste berücksichtigen: Blendet Ranglisten-Badges neben Spielern ein
   isLocked: boolean; // Tamper protection: locked as soon as used in an instance
+  status?: 'active' | 'trash';
+  deletedAt?: string | null; // For soft-delete (30-day trash retention)
   createdAt: string;
   updatedAt: string;
 }

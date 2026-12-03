@@ -538,9 +538,14 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
             {/* Regular Score Inputs */}
             {!isWalkover && (
               <div className="space-y-3">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Satzergebnisse
-                </label>
+                <div className="flex items-baseline justify-between gap-2">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Satzergebnisse
+                  </label>
+                  <span className="text-[11px] font-medium text-slate-400">
+                    2 Gewinnsätze · 3. Satz bis 10
+                  </span>
+                </div>
 
                 {/* Set 1 */}
                 <div className="flex items-center justify-between gap-3 p-3 bg-white border border-slate-200 rounded-xl">
@@ -558,14 +563,13 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={1}
-                      placeholder="0"
                       value={set1P1}
                       ref={set1P1Ref}
                       onChange={(e) => handleRegularSetChange(e.target.value, setSet1P1, set1P2Ref)}
                       onKeyDown={(e) => handleKeyDown(e, set1P1, null, set1P2Ref)}
                       onFocus={handleFocus}
                       onClick={handleClick}
-                      className="w-14 text-center font-semibold text-lg py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
+                      className="w-14 text-center font-semibold text-lg tabular-nums py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
                     />
                     <span className="text-slate-400 font-bold">:</span>
                     <input
@@ -573,14 +577,13 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={1}
-                      placeholder="0"
                       value={set1P2}
                       ref={set1P2Ref}
                       onChange={(e) => handleRegularSetChange(e.target.value, setSet1P2, set2P1Ref)}
                       onKeyDown={(e) => handleKeyDown(e, set1P2, set1P1Ref, set2P1Ref)}
                       onFocus={handleFocus}
                       onClick={handleClick}
-                      className="w-14 text-center font-semibold text-lg py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
+                      className="w-14 text-center font-semibold text-lg tabular-nums py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -601,14 +604,13 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={1}
-                      placeholder="0"
                       value={set2P1}
                       ref={set2P1Ref}
                       onChange={(e) => handleRegularSetChange(e.target.value, setSet2P1, set2P2Ref)}
                       onKeyDown={(e) => handleKeyDown(e, set2P1, set1P2Ref, set2P2Ref)}
                       onFocus={handleFocus}
                       onClick={handleClick}
-                      className="w-14 text-center font-semibold text-lg py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
+                      className="w-14 text-center font-semibold text-lg tabular-nums py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
                     />
                     <span className="text-slate-400 font-bold">:</span>
                     <input
@@ -616,14 +618,13 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={1}
-                      placeholder="0"
                       value={set2P2}
                       ref={set2P2Ref}
                       onChange={(e) => handleRegularSetChange(e.target.value, setSet2P2, set3P1Ref, true)}
                       onKeyDown={(e) => handleKeyDown(e, set2P2, set2P1Ref, set3P1Ref)}
                       onFocus={handleFocus}
                       onClick={handleClick}
-                      className="w-14 text-center font-semibold text-lg py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
+                      className="w-14 text-center font-semibold text-lg tabular-nums py-1.5 border border-slate-300 rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -653,14 +654,13 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
                           inputMode="numeric"
                           autoComplete="off"
                           maxLength={2}
-                          placeholder="10"
                           value={set3P1}
                           ref={set3P1Ref}
                           onChange={(e) => handleSet3P1Change(e.target.value)}
                           onKeyDown={(e) => handleKeyDown(e, set3P1, set2P2Ref, set3P2Ref)}
                           onFocus={handleFocus}
                           onClick={handleClick}
-                          className="w-16 text-center font-semibold text-lg py-1.5 border border-amber-300 bg-white rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
+                          className="w-16 text-center font-semibold text-lg tabular-nums py-1.5 border border-amber-300 bg-white rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
                         />
                         <span className="text-amber-600 font-bold">:</span>
                         <input
@@ -668,14 +668,13 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
                           inputMode="numeric"
                           autoComplete="off"
                           maxLength={2}
-                          placeholder="8"
                           value={set3P2}
                           ref={set3P2Ref}
                           onChange={(e) => handleSet3P2Change(e.target.value)}
                           onKeyDown={(e) => handleKeyDown(e, set3P2, set3P1Ref, null)}
                           onFocus={handleFocus}
                           onClick={handleClick}
-                          className="w-16 text-center font-semibold text-lg py-1.5 border border-amber-300 bg-white rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
+                          className="w-16 text-center font-semibold text-lg tabular-nums py-1.5 border border-amber-300 bg-white rounded-lg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition-all"
                         />
                       </div>
                     </div>
@@ -718,19 +717,12 @@ export const ChampionshipResultModal: React.FC<ChampionshipResultModalProps> = (
             </div>
           </div>
 
-          {/* Actions Bar at Bottom */}
-          <div className="p-4 px-5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-end gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 rounded-xl transition-colors cursor-pointer"
-            >
-              Abbrechen
-            </button>
+          {/* Actions Bar at Bottom (aligned with Booking Slider) */}
+          <div className="px-5 py-4 border-t-2 border-slate-200 bg-slate-50 shrink-0 shadow-[0_-4px_15px_-5px_rgba(0,0,0,0.05)] z-10">
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 bg-[var(--color-primary)] hover:opacity-90 active:scale-95 text-white font-semibold text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full h-10 bg-[var(--color-primary)] hover:brightness-95 active:scale-95 text-white font-semibold text-sm uppercase tracking-widest rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Check className="w-4 h-4" />
               <span>{saving ? 'Speichern...' : 'Ergebnis speichern'}</span>

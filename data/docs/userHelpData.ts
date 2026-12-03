@@ -241,7 +241,7 @@ Unten rechts findest du unseren interaktiven Clubassistenten **ACE** (das Tennis
     id: 'meisterschaft-ergebnisse',
     title: 'Meisterschaft & Ergebnisse eintragen',
     iconName: 'Trophy',
-    description: 'Austragung der Clubmeisterschaft, Spielfristen, K.-o.-Baum und Ergebniseingabe.',
+    description: 'Austragung der Meisterschaft, Spielfristen, K.-o.-Baum und Ergebniseingabe.',
     articles: [
       {
         id: 'meisterschaft-uebersicht',
@@ -269,7 +269,8 @@ Die Vereinsmeisterschaft wird direkt über die Web-App organisiert:
 Sobald du für eine Meisterschaft eingeteilt bist, siehst du ganz oben deine persönliche Infokarte:
 - Wer ist dein **nächster Gegner**?
 - **Frist (Deadline):** Bis zu welchem Datum muss die Partie gespielt sein?
-- Über den Button **„Freies Spiel reservieren“** gelangst du direkt in den Buchungsplan, um einen Platz für euer Match zu sichern.`
+- Über den Button **„Freies Spiel reservieren“** gelangst du direkt in den Buchungsplan, um einen Platz für euer Match zu sichern.
+- In der Turnierauswahl oben stehen laufende Meisterschaften immer zuerst; ältere, abgeschlossene Wettbewerbe bleiben mit dem Hinweis **(Archiv)** weiterhin einsehbar.`
       },
       {
         id: 'ergebnis-eintragen',
@@ -280,7 +281,7 @@ Sobald du für eine Meisterschaft eingeteilt bist, siehst du ganz oben deine per
 
 Nachdem ihr euer Match beendet habt:
 1. Öffne die Meisterschaftsseite und klicke bei deiner Partie auf **„Ergebnis eintragen“** (oder klicke einfach direkt auf die Bentospielkarte). Der grüne Hoverrahmen und der Klickcursor werden nur angezeigt, wenn du zur Ergebniseingabe für diese Partie berechtigt bist.
-2. Trage die Games für Satz 1 und Satz 2 ein (z. B. 6:4, 3:6).
+2. Die Ergebnisfelder sind anfangs leer. Trage die Games für **Satz 1** und **Satz 2** ein (z. B. 6:4, 3:6) – gespielt wird auf **2 Gewinnsätze**.
 3. Bei Satzgleichstand (1:1 Sätze) wird der 3. Satz als **Match-Tiebreak bis 10 Punkte** ausgetragen und eingetragen (z. B. 10:7).
 4. Klicke auf **„Ergebnis speichern“**.
 5. Die Gruppentabelle bzw. der K.-o.-Baum wird sofort und automatisch in Echtzeit aktualisiert!`
@@ -292,18 +293,18 @@ Nachdem ihr euer Match beendet habt:
         keywords: ['tabelle', 'punktgleich', 'kriterien', 'direkter vergleich', 'satzdifferenz', 'spalten'],
         content: `### Tabellenspalten & Kriterien bei Punktgleichheit
 
-Die Gruppentabelle stellt alle Kennzahlen kompakt dar:
-- **#:** Tabellenplatz (Top-Plätze für K.-o.-Runde sind grün hervorgehoben).
-- **Spieler / Team:** Name des Teilnehmers.
+Die Gruppentabelle stellt alle Kennzahlen kompakt dar (eine kurze Legende findest du zusätzlich direkt unter den Tabellen):
+- **#:** Tabellenplatz (Top-Plätze für die K.-o.-Runde sind grün hervorgehoben).
+- **Spieler:** Name des Teilnehmers. Ein Klick auf die Zeile filtert alle Spiele dieses Spielers.
 - **SP (Gespielte Partien):** Anzahl ausgetragener Matches.
 - **S (Siege) & N (Niederlagen):** Gewonnene und verlorene Partien.
 - **SÄTZE:** Satzverhältnis mit Satzdifferenz in Klammern, z. B. \`4:2 (+2)\`.
 - **SPIELE:** Spieleverhältnis mit Spieldifferenz in Klammern, z. B. \`36:24 (+12)\`.
 - **PKT (Punkte):** Gesamtzahl erreichter Punkte.
 
-Stehen nach Abschluss der Gruppenphase zwei oder mehr Spieler punktgleich, entscheidet automatisch die offizielle DTB-Kaskade:
+Stehen zwei oder mehr Spieler punktgleich, entscheidet je nach Turniereinstellung (einsehbar über das **?**-Symbol neben *Top X qualifizieren sich*) automatisch die folgende Reihenfolge:
 1. **Anzahl der Siege**
-2. **Direkter Vergleich** (bei zwei punktgleichen Spielern)
+2. **Direkter Vergleich** *(nur aktiv, wenn das Turnier auf „Direkter Vergleich“ eingestellt ist und exakt 2 Spieler punktgleich sind)*
 3. **Satzdifferenz** (gewonnene minus verlorene Sätze)
 4. **Spieldifferenz** (gewonnene minus verlorene Spiele)
 5. **Erzielte Spiele gesamt**`

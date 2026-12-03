@@ -438,6 +438,7 @@ export interface AdvancedRule {
 export interface ClubFeeSettings {
   fee_calculation_mode: FeeCalculationMode; // Default: 'SIMPLE'
   youth_age_threshold?: number; // Altersgrenze (Standard: 18). Personen jünger als dieser Wert zählen als Kinder/Jugendliche
+  payment_note?: string | null; // Optionaler Hinweis zur Zahlungsweise bei Gastspielen
   
   // Simple mode configuration
   simple_config?: {

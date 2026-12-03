@@ -9,13 +9,19 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { TIME_SLOTS, INITIAL_USERS } from "../constants";
 import { Booking, User, Role, DynamicLeague } from "../types";
-import { ClubSettings, listenToSettings, listenToBookings, listenToClubs, saveBooking } from "../services/db";
+import { ClubSettings, listenToSettings, listenToBookings, listenToClubs, saveBooking, saveBookingsAtomic } from "../services/db";
 import { getUserClubs, getCanonicalClubId, KNOWN_CLUBS_STAMMDATEN } from "../lib/userUtils";
 import { loginWithUsername, db, auth } from "../lib/firebase";
 import { UserAvatar } from "./UserAvatar";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { createLeagueMatch, listenToDynamicLeagues, isLeagueActiveDoc } from "../services/league";
-import { checkPlayerCollisionAsync } from "../services/collisionService";
+import {
+  checkPlayerCollisionAsync,
+  checkPlayerCollisionSync,
+  getCachedCrossClubAppointments,
+  prefetchCrossClubAppointments,
+  invalidateCollisionCache,
+} from "../services/collisionService";
 import { getWaterfallAssignedLeague, isPlayerEligibleForLeague, resolvePlayerDisplayName } from "../utils/playerHelper";
 import { DEFAULT_DYNAMIC_LEAGUES } from "../services/db";
 import { hasYouthRules, getActiveGuestCategories, buildBookingFeeContext, calculateBookingFee, formatAppliedRate } from "../utils/guestFeeCalculator";
@@ -302,6 +308,7 @@ interface DashboardProps {
     adultGuestCount?: number,
     youthGuestCount?: number,
     selectedResourceIds?: string[],
+    options?: { skipCollisionCheck?: boolean },
   ) => Promise<string | null> | string | null;
   onCancel: (idOrIds: string | string[]) => Promise<string | null> | string | null;
   onLockRange: (
@@ -312,6 +319,7 @@ interface DashboardProps {
     reason: string,
     recurring: boolean,
     recurringUntil?: string,
+    extraIdsToDelete?: string[],
   ) => Promise<void> | void;
   settings?: ClubSettings;
   mobileViewType?: "day" | "week";
@@ -869,6 +877,12 @@ const Dashboard: React.FC<DashboardProps> = ({
   }, [effectiveNotificationClubId, effectiveNotificationSettings, loadedNotificationClubState]);
 
   const [error, setError] = useState<string | null>(null);
+  const [syncErrorToast, setSyncErrorToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!syncErrorToast) return;
+    const t = setTimeout(() => setSyncErrorToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [syncErrorToast]);
   const [modalStartTime, setModalStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [isFullDay, setIsFullDay] = useState(false);
@@ -1109,6 +1123,14 @@ const Dashboard: React.FC<DashboardProps> = ({
       setSelectedFacilityClubId(settings?.vereinsId || 'sv-neuhausen');
     }
   }, [isModalOpen, settings?.vereinsId]);
+
+  // Pre-fetch cross-club appointments when modal opens or selected slot date changes
+  useEffect(() => {
+    if (!isModalOpen || !selectedSlot?.date) return;
+    const knownClubIds = (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
+    const activeClubId = selectedFacilityClubId || settings?.vereinsId;
+    prefetchCrossClubAppointments(selectedSlot.date, knownClubIds, activeClubId);
+  }, [isModalOpen, selectedSlot?.date, selectedFacilityClubId, settings?.vereinsId, availableClubsList]);
 
   // Listen to settings and bookings for the selected facility
   useEffect(() => {
@@ -1672,6 +1694,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     bookingOptions.push({ id: "lock", label: t("dashboard.lockCourtTab", "Platz sperren") });
   }
   const activeMode = isLockMode ? "lock" : bookingTab === "league" ? "league" : "normal";
+  const activeBookingOptionIdx = Math.max(0, bookingOptions.findIndex(o => o.id === activeMode));
 
   const startTimes = useMemo(() => {
     let maxEndIdx = 0;
@@ -2515,6 +2538,11 @@ const Dashboard: React.FC<DashboardProps> = ({
       return;
     }
 
+    if (!isPublicWochenplan && currentUser && date) {
+      const knownClubIds = (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
+      prefetchCrossClubAppointments(date, knownClubIds, settings?.vereinsId);
+    }
+
     let activeBooking = booking;
     const isSyntheticLock =
       booking?.id.startsWith("range-") || booking?.id.startsWith("recurring-");
@@ -2770,10 +2798,6 @@ const Dashboard: React.FC<DashboardProps> = ({
           }
         }
 
-        if (idsToCancel.length > 0) {
-          await onCancel(idsToCancel);
-        }
-
         await onLockRange(
           selectedSlot.date,
           start,
@@ -2782,6 +2806,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           reason,
           false,
           undefined,
+          idsToCancel,
         );
       } catch (err: any) {
         setError(err.message || "Fehler beim Speichern der Sperre.");
@@ -2814,17 +2839,49 @@ const Dashboard: React.FC<DashboardProps> = ({
         (p) => typeof p === "string" && p.trim() !== "",
       );
       try {
-        // Player-level collision detection across all clubs & facilities
-        const playerCollision = await checkPlayerCollisionAsync({
-          date: selectedSlot.date,
-          startTime: modalStartTime,
-          endTime: endTime,
-          players: [currentUser, ...players],
-          editingBookingId: selectedSlot.editingId,
-          currentClubId: selectedFacilityClubId || settings?.vereinsId,
-          currentClubBookings: bookings,
-          knownClubIds: (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean),
-        });
+        const activeClubId = selectedFacilityClubId || settings?.vereinsId;
+        const activeClubBookings = isCurrentClub ? bookings : currentFacilityBookings;
+        const knownClubIds = (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
+        const cachedCrossClub = getCachedCrossClubAppointments(selectedSlot.date);
+
+        // Player-level collision detection (sync from prefetched cache if warm, else async)
+        let playerCollision = null;
+        if (cachedCrossClub) {
+          const bookingsMap: Record<string, Booking[]> = {
+            ...cachedCrossClub.bookingsByClub,
+          };
+          if (settings?.vereinsId) {
+            bookingsMap[getCanonicalClubId(settings.vereinsId)] = bookings;
+          }
+          if (activeClubId) {
+            bookingsMap[getCanonicalClubId(activeClubId)] = activeClubBookings;
+          }
+          playerCollision = checkPlayerCollisionSync(
+            {
+              date: selectedSlot.date,
+              startTime: modalStartTime,
+              endTime: endTime,
+              players: [currentUser, ...players],
+              editingBookingId: selectedSlot.editingId,
+              currentClubId: activeClubId,
+              currentClubBookings: activeClubBookings,
+              knownClubIds,
+            },
+            cachedCrossClub.matches,
+            bookingsMap
+          );
+        } else {
+          playerCollision = await checkPlayerCollisionAsync({
+            date: selectedSlot.date,
+            startTime: modalStartTime,
+            endTime: endTime,
+            players: [currentUser, ...players],
+            editingBookingId: selectedSlot.editingId,
+            currentClubId: activeClubId,
+            currentClubBookings: activeClubBookings,
+            knownClubIds,
+          });
+        }
 
         if (playerCollision) {
           setError(playerCollision.errorMessage);
@@ -2850,37 +2907,58 @@ const Dashboard: React.FC<DashboardProps> = ({
             effectiveAdultGuests,
             effectiveYouthGuests,
             selectedResourceIds,
+            { skipCollisionCheck: true },
           );
           if (result) {
             setError(result);
             return;
           }
+          handleCloseModal();
+          return;
         } else {
-          // Multi-facility booking
+          // Multi-facility booking: optimistic update + close + atomic background write
           const startIndex = TIME_SLOTS.indexOf(modalStartTime);
           const endIndex = TIME_SLOTS.indexOf(endTime);
           const slotsToBook = TIME_SLOTS.slice(startIndex, endIndex);
+          const multiBookings: Booking[] = slotsToBook.map((t) => ({
+            id: `slot_${selectedSlot.date}_${t.replace(':', '-')}_${courtToBook.replace(/\s+/g, '_')}`,
+            date: selectedSlot.date,
+            time: t,
+            court: courtToBook,
+            players,
+            userId: auth.currentUser?.uid || currentUser?.id || 'guest',
+            bookedBy: auth.currentUser?.uid || currentUser?.id || 'guest',
+            isLocked: false,
+            comment: comment || '',
+            hasBallMachine: effectiveHasBallMachine,
+            selectedResourceIds: selectedResourceIds,
+            guestCount: effectiveGuestCount || 0,
+            adultGuestCount: effectiveAdultGuests,
+            youthGuestCount: effectiveYouthGuests,
+            createdAt: new Date().toISOString(),
+          }));
 
-          for (const t of slotsToBook) {
-            const bookingData: Booking = {
-              id: `slot_${selectedSlot.date}_${t.replace(':', '-')}_${courtToBook.replace(/\s+/g, '_')}`,
-              date: selectedSlot.date,
-              time: t,
-              court: courtToBook,
-              players,
-              userId: auth.currentUser?.uid || currentUser?.id || 'guest',
-              bookedBy: auth.currentUser?.uid || currentUser?.id || 'guest',
-              isLocked: false,
-              comment: comment || '',
-              hasBallMachine: effectiveHasBallMachine,
-              selectedResourceIds: selectedResourceIds,
-              guestCount: effectiveGuestCount || 0,
-              adultGuestCount: effectiveAdultGuests,
-              youthGuestCount: effectiveYouthGuests,
-              createdAt: new Date().toISOString(),
-            };
-            await saveBooking(selectedFacilityClubId, bookingData);
-          }
+          const affectedIds = new Set(multiBookings.map((b) => b.id));
+          const previousAffected = currentFacilityBookings.filter((b) => affectedIds.has(b.id));
+          const targetClubId = selectedFacilityClubId;
+          const targetDate = selectedSlot.date;
+
+          setCurrentFacilityBookings((prev) => [
+            ...prev.filter((b) => !affectedIds.has(b.id)),
+            ...multiBookings,
+          ]);
+          invalidateCollisionCache(targetDate);
+          handleCloseModal();
+
+          void saveBookingsAtomic(targetClubId, multiBookings).catch((err: any) => {
+            setCurrentFacilityBookings((prev) => [
+              ...prev.filter((b) => !affectedIds.has(b.id)),
+              ...previousAffected,
+            ]);
+            invalidateCollisionCache(targetDate);
+            setSyncErrorToast(err?.message || "Buchung fehlgeschlagen wegen eines Konflikts.");
+          });
+          return;
         }
       } catch (err: any) {
         setError(
@@ -2889,7 +2967,6 @@ const Dashboard: React.FC<DashboardProps> = ({
         return;
       }
     }
-    handleCloseModal();
   };
 
   const handleLeagueSubmit = async () => {
@@ -2919,25 +2996,68 @@ const Dashboard: React.FC<DashboardProps> = ({
     );
 
     try {
-      // Player-level collision detection across all clubs & facilities
-      const playerCollision = await checkPlayerCollisionAsync({
-        date: selectedSlot.date,
-        startTime: modalStartTime,
-        endTime: endTime,
-        players: [
-          currentUser,
-          ...(selectedOpponentUser?.id ? [{ id: selectedOpponentUser.id, name: leagueOpponent }] : [leagueOpponent]),
-        ],
-        editingBookingId: selectedSlot.editingId,
-        currentClubId: selectedFacilityClubId || settings?.vereinsId,
-        currentClubBookings: bookings,
-        knownClubIds: (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean),
-      });
+      const activeClubId = selectedFacilityClubId || settings?.vereinsId;
+      const activeClubBookings = isCurrentClub ? bookings : currentFacilityBookings;
+      const knownClubIds = (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
+      const playersForCheck = [
+        currentUser,
+        ...(selectedOpponentUser?.id ? [{ id: selectedOpponentUser.id, name: leagueOpponent }] : [leagueOpponent]),
+      ];
+
+      // Player-level collision detection (sync from prefetched cache if warm, else async)
+      const cachedCrossClub = getCachedCrossClubAppointments(selectedSlot.date);
+      let playerCollision = null;
+      if (cachedCrossClub) {
+        const bookingsMap: Record<string, Booking[]> = {
+          ...cachedCrossClub.bookingsByClub,
+        };
+        if (settings?.vereinsId) {
+          bookingsMap[getCanonicalClubId(settings.vereinsId)] = bookings;
+        }
+        if (activeClubId) {
+          bookingsMap[getCanonicalClubId(activeClubId)] = activeClubBookings;
+        }
+        playerCollision = checkPlayerCollisionSync(
+          {
+            date: selectedSlot.date,
+            startTime: modalStartTime,
+            endTime: endTime,
+            players: playersForCheck,
+            editingBookingId: selectedSlot.editingId,
+            currentClubId: activeClubId,
+            currentClubBookings: activeClubBookings,
+            knownClubIds,
+          },
+          cachedCrossClub.matches,
+          bookingsMap
+        );
+      } else {
+        playerCollision = await checkPlayerCollisionAsync({
+          date: selectedSlot.date,
+          startTime: modalStartTime,
+          endTime: endTime,
+          players: playersForCheck,
+          editingBookingId: selectedSlot.editingId,
+          currentClubId: activeClubId,
+          currentClubBookings: activeClubBookings,
+          knownClubIds,
+        });
+      }
 
       if (playerCollision) {
         setError(playerCollision.errorMessage);
         return;
       }
+
+      const shouldCreateMatchRecord = !selectedSlot.editingId && Boolean(currentUser);
+      const matchClubId = selectedFacilityClubId || (currentUser as any)?.tenantId || (settings as any)?.vereinsId || "unknown";
+      const matchClubName = venueClubName || settings?.clubName || "Vereinsanlage";
+      const targetLeagueId = userLeagueObj?.id || (currentUser as any)?.leagueId || "open_mixed";
+      const targetDate = selectedSlot.date;
+      const targetStart = modalStartTime;
+      const targetEnd = endTime;
+      const targetOpponent = leagueOpponent;
+      const targetUserId = currentUser?.id;
 
       if (isCurrentClub) {
         const result = await onBook(
@@ -2949,69 +3069,115 @@ const Dashboard: React.FC<DashboardProps> = ({
           false, // hasBallMachine
           0,     // guestCount
           selectedSlot.editingId,
-          comment ? `[Ligaspiel] ${comment}` : "[Ligaspiel]"
+          comment ? `[Ligaspiel] ${comment}` : "[Ligaspiel]",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { skipCollisionCheck: true },
         );
         if (result) {
           setError(result);
           return;
         }
+
+        handleCloseModal();
+
+        if (shouldCreateMatchRecord && targetUserId) {
+          void createLeagueMatch(
+            {
+              clubId: matchClubId,
+              clubName: matchClubName,
+              facilityName: matchClubName,
+              court: courtToBook,
+              leagueId: targetLeagueId,
+              player1Id: targetUserId,
+              player2Id: targetOpponent,
+              player1UserId: targetUserId,
+              player2UserId: targetOpponent,
+              status: "scheduled",
+              scheduledDate: targetDate,
+              scheduledStartTime: targetStart,
+              scheduledEndTime: targetEnd,
+            },
+            { skipCollisionCheck: true },
+          )
+            .then(() => {
+              window.dispatchEvent(new CustomEvent("league-result-added"));
+            })
+            .catch((matchErr) => {
+              console.error("Failed to create league match record:", matchErr);
+            });
+        }
       } else {
-        // Multi-facility booking
+        // Multi-facility booking: optimistic update + immediate close + atomic background write
         const startIndex = TIME_SLOTS.indexOf(modalStartTime);
         const endIndex = TIME_SLOTS.indexOf(endTime);
         const slotsToBook = TIME_SLOTS.slice(startIndex, endIndex);
+        const multiBookings: Booking[] = slotsToBook.map((t) => ({
+          id: `slot_${selectedSlot.date}_${t.replace(':', '-')}_${courtToBook.replace(/\s+/g, '_')}`,
+          date: selectedSlot.date,
+          time: t,
+          court: courtToBook,
+          players,
+          userId: auth.currentUser?.uid || currentUser?.id || 'guest',
+          bookedBy: auth.currentUser?.uid || currentUser?.id || 'guest',
+          isLocked: false,
+          comment: comment ? `[Ligaspiel] ${comment}` : "[Ligaspiel]",
+          hasBallMachine: false,
+          guestCount: 0,
+          createdAt: new Date().toISOString(),
+        }));
 
-        for (const t of slotsToBook) {
-          const bookingData: Booking = {
-            id: `slot_${selectedSlot.date}_${t.replace(':', '-')}_${courtToBook.replace(/\s+/g, '_')}`,
-            date: selectedSlot.date,
-            time: t,
-            court: courtToBook,
-            players,
-            userId: auth.currentUser?.uid || currentUser?.id || 'guest',
-            bookedBy: auth.currentUser?.uid || currentUser?.id || 'guest',
-            isLocked: false,
-            comment: comment ? `[Ligaspiel] ${comment}` : "[Ligaspiel]",
-            hasBallMachine: false,
-            guestCount: 0,
-            createdAt: new Date().toISOString(),
-          };
-          await saveBooking(selectedFacilityClubId, bookingData);
-        }
+        const affectedIds = new Set(multiBookings.map((b) => b.id));
+        const previousAffected = currentFacilityBookings.filter((b) => affectedIds.has(b.id));
+        const targetClubId = selectedFacilityClubId;
+
+        setCurrentFacilityBookings((prev) => [
+          ...prev.filter((b) => !affectedIds.has(b.id)),
+          ...multiBookings,
+        ]);
+        invalidateCollisionCache(targetDate);
+        handleCloseModal();
+
+        void (async () => {
+          try {
+            await saveBookingsAtomic(targetClubId, multiBookings);
+            if (shouldCreateMatchRecord && targetUserId) {
+              await createLeagueMatch(
+                {
+                  clubId: matchClubId,
+                  clubName: matchClubName,
+                  facilityName: matchClubName,
+                  court: courtToBook,
+                  leagueId: targetLeagueId,
+                  player1Id: targetUserId,
+                  player2Id: targetOpponent,
+                  player1UserId: targetUserId,
+                  player2UserId: targetOpponent,
+                  status: "scheduled",
+                  scheduledDate: targetDate,
+                  scheduledStartTime: targetStart,
+                  scheduledEndTime: targetEnd,
+                },
+                { skipCollisionCheck: true },
+              );
+              window.dispatchEvent(new CustomEvent("league-result-added"));
+            }
+          } catch (err: any) {
+            setCurrentFacilityBookings((prev) => [
+              ...prev.filter((b) => !affectedIds.has(b.id)),
+              ...previousAffected,
+            ]);
+            invalidateCollisionCache(targetDate);
+            setSyncErrorToast(err?.message || "Buchung fehlgeschlagen wegen eines Konflikts.");
+          }
+        })();
       }
-
-      // Record in league_matches if it's a new booking
-      if (!selectedSlot.editingId && currentUser) {
-        try {
-          const matchClubId = selectedFacilityClubId || (currentUser as any).tenantId || (settings as any)?.vereinsId || "unknown";
-          const matchClubName = venueClubName || settings?.clubName || "Vereinsanlage";
-          await createLeagueMatch({
-            clubId: matchClubId,
-            clubName: matchClubName,
-            facilityName: matchClubName,
-            court: courtToBook,
-            leagueId: userLeagueObj?.id || (currentUser as any)?.leagueId || "open_mixed",
-            player1Id: currentUser.id,
-            player2Id: leagueOpponent,
-            player1UserId: currentUser.id,
-            player2UserId: leagueOpponent,
-            status: "scheduled",
-            scheduledDate: selectedSlot.date,
-            scheduledStartTime: modalStartTime,
-            scheduledEndTime: endTime,
-          });
-          window.dispatchEvent(new CustomEvent("league-result-added"));
-        } catch (matchErr) {
-          console.error("Failed to create league match record:", matchErr);
-        }
-      }
-
     } catch (err: any) {
       setError(err.message || "Buchung fehlgeschlagen wegen eines Konflikts.");
       return;
     }
-
-    handleCloseModal();
   };
 
   const isYouthRulesActive = hasYouthRules(settings?.feeSettings);
@@ -3022,6 +3188,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const effectiveModalGuestCount = isYouthRulesActive ? (adultGuestCount + youthGuestCount) : guestCount;
   const effectiveModalAdultGuests = isYouthRulesActive ? adultGuestCount : guestCount;
   const effectiveModalYouthGuests = isYouthRulesActive ? youthGuestCount : 0;
+  const guestPaymentNote = (settings?.feeSettings?.payment_note || "").trim();
 
   const getCategoryMax = (key: 'guestCount' | 'adultGuestCount' | 'youthGuestCount') => {
     const currentMemberCount = 1 + additionalPlayers.filter((p) => p && p.trim() !== "").length;
@@ -3266,10 +3433,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               title={!currentUser ? "Belegt • Klick für Anmeldung" : booking.players.join(", ") + (booking.guestCount ? ` + ${booking.guestCount} Gast` : "")}
                             >
                               {!currentUser ? (
-                                <span className="flex items-center gap-1.5 text-slate-700">
-                                  <i className="fa-solid fa-lock text-[9px] opacity-60"></i>
-                                  <span>Belegt</span>
-                                </span>
+                                <span className="text-slate-700">Belegt</span>
                               ) : (
                                 booking.players.map(formatPlayerName).join(", ") + (booking.guestCount ? ` + ${booking.guestCount} Gast` : "")
                               )}
@@ -3564,10 +3728,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     style={dynamicProps ? { color: dynamicProps.color } : {}}
                   >
                     {!currentUser ? (
-                      <span className="flex items-center gap-1 text-slate-700">
-                        <i className="fa-solid fa-lock text-[8px] opacity-60"></i>
-                        <span>Belegt</span>
-                      </span>
+                      <span className="text-slate-700">Belegt</span>
                     ) : (
                       <>
                         {booking.players.map(formatPlayerNameCompact).join(", ")}
@@ -4087,10 +4248,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                           }
                                         >
                                           {!currentUser ? (
-                                            <span className="flex items-center gap-1 text-slate-700 font-bold">
-                                              <i className="fa-solid fa-lock text-[8px] opacity-60"></i>
-                                              <span>Belegt</span>
-                                            </span>
+                                            <span className="text-slate-700 font-bold">Belegt</span>
                                           ) : (
                                             pBooking.players
                                               .map(formatPlayerNameCompact)
@@ -4239,10 +4397,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                           }
                                         >
                                           {!currentUser ? (
-                                            <span className="flex items-center gap-1 text-slate-700 font-bold">
-                                              <i className="fa-solid fa-lock text-[8px] opacity-60"></i>
-                                              <span>Belegt</span>
-                                            </span>
+                                            <span className="text-slate-700 font-bold">Belegt</span>
                                           ) : (
                                             booking.players.map(formatPlayerNameCompact).join(", ") + (booking.guestCount > 0 ? ` + ${booking.guestCount} Gast` : "")
                                           )}
@@ -4522,8 +4677,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                       <div
                         className={`absolute top-0.5 bottom-0.5 rounded-md shadow-sm transition-all duration-300 ease-out z-0 bg-white`}
                         style={{
-                           width: `calc(${100 / bookingOptions.length}% - 2px)`,
-                           left: `calc(${bookingOptions.findIndex(o => o.id === activeMode) * (100 / bookingOptions.length)}% + 1px)`,
+                           width: `calc((100% - 4px) / ${bookingOptions.length})`,
+                           left: `calc(2px + (100% - 4px) * ${activeBookingOptionIdx} / ${bookingOptions.length})`,
                            ...(activeMode !== "lock" ? { backgroundColor: settings?.primaryColor || "var(--color-primary)" } : { backgroundColor: "#64748b" })
                         }}
                       ></div>
@@ -4921,6 +5076,13 @@ const Dashboard: React.FC<DashboardProps> = ({
                                       </span>
                                     </div>
 
+                                    {guestPaymentNote && liveFeeResult.totalEuro > 0 && (
+                                      <div className="flex items-start gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
+                                        <i className="fa-solid fa-circle-info text-[11px] text-slate-400 mt-0.5 shrink-0"></i>
+                                        <span className="whitespace-pre-line">{guestPaymentNote}</span>
+                                      </div>
+                                    )}
+
                                     {/* Akkordeon für Preisregeln */}
                                     <div>
                                       <button
@@ -4928,7 +5090,6 @@ const Dashboard: React.FC<DashboardProps> = ({
                                         onClick={() => setShowGuestPriceRules((prev) => !prev)}
                                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors cursor-pointer select-none"
                                       >
-                                        <i className="fa-solid fa-circle-info text-[11px] text-slate-400"></i>
                                         <span>Preisregeln anzeigen</span>
                                         <i
                                           className={`fa-solid fa-chevron-${showGuestPriceRules ? "up" : "down"} text-[9px] text-slate-400 transition-transform`}
@@ -5970,8 +6131,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                         <div
                           className={`absolute top-1 bottom-1 rounded-lg shadow-sm transition-all duration-300 ease-out z-0 bg-white`}
                           style={{
-                             width: `calc(${100 / bookingOptions.length}% - 4px)`,
-                             left: `calc(${bookingOptions.findIndex(o => o.id === activeMode) * (100 / bookingOptions.length)}% + 2px)`,
+                             width: `calc((100% - 8px) / ${bookingOptions.length})`,
+                             left: `calc(4px + (100% - 8px) * ${activeBookingOptionIdx} / ${bookingOptions.length})`,
                              ...(activeMode !== "lock" ? { backgroundColor: settings?.primaryColor || "var(--color-primary)" } : { backgroundColor: "#64748b" })
                           }}
                         ></div>
@@ -6372,6 +6533,13 @@ const Dashboard: React.FC<DashboardProps> = ({
                                       </span>
                                     </div>
 
+                                    {guestPaymentNote && liveFeeResult.totalEuro > 0 && (
+                                      <div className="flex items-start gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
+                                        <i className="fa-solid fa-circle-info text-[11px] text-slate-400 mt-0.5 shrink-0"></i>
+                                        <span className="whitespace-pre-line">{guestPaymentNote}</span>
+                                      </div>
+                                    )}
+
                                     {/* Akkordeon für Preisregeln */}
                                     <div>
                                       <button
@@ -6379,7 +6547,6 @@ const Dashboard: React.FC<DashboardProps> = ({
                                         onClick={() => setShowGuestPriceRules((prev) => !prev)}
                                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors cursor-pointer select-none"
                                       >
-                                        <i className="fa-solid fa-circle-info text-[11px] text-slate-400"></i>
                                         <span>Preisregeln anzeigen</span>
                                         <i
                                           className={`fa-solid fa-chevron-${showGuestPriceRules ? "up" : "down"} text-[9px] text-slate-400 transition-transform`}
@@ -6802,6 +6969,24 @@ const Dashboard: React.FC<DashboardProps> = ({
 
       {publicLoginModal}
       {feeInfoModal}
+
+      {syncErrorToast && (
+        <div
+          role="alert"
+          className="fixed bottom-20 lg:bottom-6 right-4 left-4 sm:left-auto sm:max-w-md z-[100000] bg-red-600 text-white px-4 py-3 rounded-xl shadow-xl border border-red-500 flex items-start gap-3 animate-in fade-in slide-in-from-bottom-2"
+        >
+          <i className="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i>
+          <p className="text-xs font-semibold leading-snug flex-1">{syncErrorToast}</p>
+          <button
+            type="button"
+            onClick={() => setSyncErrorToast(null)}
+            aria-label="Fehlermeldung schließen"
+            className="text-white/80 hover:text-white shrink-0 cursor-pointer"
+          >
+            <i className="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

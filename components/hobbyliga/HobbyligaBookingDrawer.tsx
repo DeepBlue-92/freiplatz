@@ -7,12 +7,14 @@ import { db, auth } from '../../lib/firebase';
 import { resolvePlayerDisplayName } from '../../utils/playerHelper';
 import { UserAvatar } from '../UserAvatar';
 import { TIME_SLOTS } from '../../constants';
-import { listenToSettings, listenToBookings, listenToClubs, saveBooking } from '../../services/db';
+import { listenToSettings, listenToBookings, listenToClubs, saveBooking, saveBookingsAtomic } from '../../services/db';
 import { getUserClubs, getCanonicalClubId, getClubInitials, KNOWN_CLUBS_STAMMDATEN } from '../../lib/userUtils';
 import {
   checkPlayerCollisionSync,
   checkPlayerCollisionAsync,
   fetchCrossClubAppointments,
+  getCachedCrossClubAppointments,
+  invalidateCollisionCache,
   PlayerCollision,
 } from '../../services/collisionService';
 import { MobileBackButton } from '../MobileBackButton';
@@ -45,7 +47,12 @@ interface HobbyligaBookingDrawerProps {
     hasBallMachine: boolean,
     guestCount: number,
     editingId?: string,
-    comment?: string
+    comment?: string,
+    sendEditNotification?: boolean,
+    adultGuestCount?: number,
+    youthGuestCount?: number,
+    selectedResourceIds?: string[],
+    options?: { skipCollisionCheck?: boolean }
   ) => Promise<string | null>;
   onSuccess?: () => void;
 }
@@ -740,16 +747,43 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
     const fullComment = comment ? `[Ligaspiel] ${comment}` : '[Ligaspiel]';
 
     try {
-      // Re-verify player collision asynchronously across clubs right before saving
-      const freshCollision = await checkPlayerCollisionAsync({
-        date: slot.date,
-        startTime: modalStartTime,
-        endTime,
-        players: [currentUser, { id: leagueOpponent, name: oppDisplayName }],
-        currentClubId: selectedFacilityClubId,
-        currentClubBookings,
-        knownClubIds: (propAllClubs || []).map((c: any) => c.vereinsId || c.id).filter(Boolean),
-      });
+      const knownClubIds = (propAllClubs || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
+      const playersForCheck = [currentUser, { id: leagueOpponent, name: oppDisplayName }];
+
+      // Use prefetched/in-memory cache synchronously if fresh; fall back to async only if uncached
+      const cachedCrossClub = getCachedCrossClubAppointments(slot.date);
+      let freshCollision: PlayerCollision | null = null;
+      if (cachedCrossClub) {
+        const bookingsMap: Record<string, Booking[]> = {
+          ...cachedCrossClub.bookingsByClub,
+        };
+        if (selectedFacilityClubId) {
+          bookingsMap[getCanonicalClubId(selectedFacilityClubId)] = currentClubBookings;
+        }
+        freshCollision = checkPlayerCollisionSync(
+          {
+            date: slot.date,
+            startTime: modalStartTime,
+            endTime,
+            players: playersForCheck,
+            currentClubId: selectedFacilityClubId,
+            currentClubBookings,
+            knownClubIds,
+          },
+          cachedCrossClub.matches,
+          bookingsMap
+        );
+      } else {
+        freshCollision = await checkPlayerCollisionAsync({
+          date: slot.date,
+          startTime: modalStartTime,
+          endTime,
+          players: playersForCheck,
+          currentClubId: selectedFacilityClubId,
+          currentClubBookings,
+          knownClubIds,
+        });
+      }
 
       if (freshCollision) {
         setError(freshCollision.errorMessage);
@@ -759,6 +793,13 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
 
       const currentNorm = String(clubId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
       const selNorm = String(selectedFacilityClubId).toLowerCase().replace(/\s/g, '');
+      const targetDate = slot.date;
+      const targetStart = modalStartTime;
+      const targetEnd = endTime;
+      const targetClubId = selectedFacilityClubId;
+      const targetClubName = venueClubName;
+      const targetOpponent = leagueOpponent;
+      const targetLeagueId = activeLeagueId;
 
       if (selNorm === currentNorm && onBook) {
         const result = await onBook(
@@ -770,62 +811,115 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
           false,
           0,
           undefined,
-          fullComment
+          fullComment,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { skipCollisionCheck: true }
         );
         if (result) {
           setError(result);
           setIsSubmitting(false);
           return;
         }
+
+        if (onSuccess) onSuccess();
+        handleClose();
+
+        // Create match record in background without blocking modal close
+        void createLeagueMatch(
+          {
+            clubId: targetClubId,
+            clubName: targetClubName,
+            facilityName: targetClubName,
+            court: courtToBook,
+            leagueId: targetLeagueId,
+            player1Id: currentUser.id,
+            player2Id: targetOpponent,
+            player1UserId: currentUser.id,
+            player2UserId: targetOpponent,
+            status: 'scheduled',
+            scheduledDate: targetDate,
+            scheduledStartTime: targetStart,
+            scheduledEndTime: targetEnd,
+          },
+          { skipCollisionCheck: true }
+        )
+          .then(() => {
+            window.dispatchEvent(new CustomEvent('league-result-added'));
+          })
+          .catch((matchErr) => {
+            console.error('Failed to create scheduled league match:', matchErr);
+          });
       } else {
-        // Multi-tenant booking on the selected facility
+        // Multi-tenant booking on the selected facility: optimistic update + close + atomic write
         const startIndex = TIME_SLOTS.indexOf(modalStartTime);
         const endIndex = TIME_SLOTS.indexOf(endTime);
         const slotsToBook = TIME_SLOTS.slice(startIndex, endIndex);
-
-        for (const t of slotsToBook) {
-          const bookingData: Booking = {
-            id: `slot_${slot.date}_${t.replace(':', '-')}_${courtToBook.replace(/\s+/g, '_')}`,
-            date: slot.date,
-            time: t,
-            court: courtToBook,
-            players,
-            userId: auth.currentUser?.uid || currentUser.id,
-            bookedBy: auth.currentUser?.uid || currentUser.id,
-            isLocked: false,
-            hasBallMachine: false,
-            comment: fullComment,
-            isLeagueBooking: true,
-            createdAt: new Date().toISOString(),
-          };
-          await saveBooking(selectedFacilityClubId, bookingData);
-        }
-      }
-
-      // Create match record in league_matches collection
-      try {
-        await createLeagueMatch({
-          clubId: selectedFacilityClubId,
-          clubName: venueClubName,
-          facilityName: venueClubName,
+        const multiBookings: Booking[] = slotsToBook.map((t) => ({
+          id: `slot_${slot.date}_${t.replace(':', '-')}_${courtToBook.replace(/\s+/g, '_')}`,
+          date: slot.date,
+          time: t,
           court: courtToBook,
-          leagueId: activeLeagueId,
-          player1Id: currentUser.id,
-          player2Id: leagueOpponent,
-          player1UserId: currentUser.id,
-          player2UserId: leagueOpponent,
-          status: 'scheduled',
-          scheduledDate: slot.date,
-          scheduledStartTime: modalStartTime,
-          scheduledEndTime: endTime,
-        });
-        window.dispatchEvent(new CustomEvent('league-result-added'));
-      } catch (matchErr) {
-        console.error('Failed to create scheduled league match:', matchErr);
-      }
+          players,
+          userId: auth.currentUser?.uid || currentUser.id,
+          bookedBy: auth.currentUser?.uid || currentUser.id,
+          isLocked: false,
+          hasBallMachine: false,
+          comment: fullComment,
+          isLeagueBooking: true,
+          createdAt: new Date().toISOString(),
+        }));
 
-      if (onSuccess) onSuccess();
-      handleClose();
+        const affectedIds = new Set(multiBookings.map((b) => b.id));
+        const previousAffected = currentClubBookings.filter((b) => affectedIds.has(b.id));
+
+        setCurrentClubBookings((prev) => [
+          ...prev.filter((b) => !affectedIds.has(b.id)),
+          ...multiBookings,
+        ]);
+        invalidateCollisionCache(targetDate);
+
+        if (onSuccess) onSuccess();
+        handleClose();
+
+        void (async () => {
+          try {
+            await saveBookingsAtomic(targetClubId, multiBookings);
+            await createLeagueMatch(
+              {
+                clubId: targetClubId,
+                clubName: targetClubName,
+                facilityName: targetClubName,
+                court: courtToBook,
+                leagueId: targetLeagueId,
+                player1Id: currentUser.id,
+                player2Id: targetOpponent,
+                player1UserId: currentUser.id,
+                player2UserId: targetOpponent,
+                status: 'scheduled',
+                scheduledDate: targetDate,
+                scheduledStartTime: targetStart,
+                scheduledEndTime: targetEnd,
+              },
+              { skipCollisionCheck: true }
+            );
+            window.dispatchEvent(new CustomEvent('league-result-added'));
+          } catch (bgErr: any) {
+            setCurrentClubBookings((prev) => [
+              ...prev.filter((b) => !affectedIds.has(b.id)),
+              ...previousAffected,
+            ]);
+            invalidateCollisionCache(targetDate);
+            window.dispatchEvent(
+              new CustomEvent('booking-sync-error', {
+                detail: bgErr?.message || 'Buchung fehlgeschlagen wegen eines Konflikts.',
+              })
+            );
+          }
+        })();
+      }
     } catch (err: any) {
       setError(err.message || 'Buchung fehlgeschlagen wegen eines Konflikts.');
     } finally {

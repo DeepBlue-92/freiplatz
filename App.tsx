@@ -78,6 +78,7 @@ import {
   ClubSettings,
   DEFAULT_SETTINGS,
   saveBooking,
+  saveBookingsAtomic,
   deleteBooking,
   deleteBookingsBatch,
   saveLockRangeBatch,
@@ -93,7 +94,12 @@ import {
   recordBookingPartnerStats,
 } from "./services/db";
 import { getVereinsIdByPublicToken } from "./services/db";
-import { checkPlayerCollisionAsync } from "./services/collisionService";
+import {
+  checkPlayerCollisionAsync,
+  checkPlayerCollisionSync,
+  getCachedCrossClubAppointments,
+  invalidateCollisionCache,
+} from "./services/collisionService";
 import { notifyBookingModifiedApi } from "./services/notificationClient";
 import { extractPartnerUserIds } from "./utils/partnerRecommender";
 import { resolveViewFromSlug, getLocalizedSlugForView } from "./utils/routeHelper";
@@ -174,6 +180,22 @@ const App: React.FC = () => {
   });
 
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const [bookingSyncError, setBookingSyncError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onSyncErr = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (detail) setBookingSyncError(detail);
+    };
+    window.addEventListener("booking-sync-error", onSyncErr);
+    return () => window.removeEventListener("booking-sync-error", onSyncErr);
+  }, []);
+
+  useEffect(() => {
+    if (!bookingSyncError) return;
+    const timer = setTimeout(() => setBookingSyncError(null), 6000);
+    return () => clearTimeout(timer);
+  }, [bookingSyncError]);
 
   useEffect(() => {
     if (currentUser) {
@@ -2387,6 +2409,7 @@ const App: React.FC = () => {
     adultGuestCount?: number,
     youthGuestCount?: number,
     selectedResourceIds?: string[],
+    options?: { skipCollisionCheck?: boolean },
   ): Promise<string | null> => {
     const startIndex = TIME_SLOTS.indexOf(startTime);
     const endIndex = TIME_SLOTS.indexOf(endTime);
@@ -2401,20 +2424,49 @@ const App: React.FC = () => {
     // -------------------------------------------------------------------------
     // Player-Level Collision Detection (Cross-Facility & Cross-League Overlap Check)
     // -------------------------------------------------------------------------
-    const playerCollision = await checkPlayerCollisionAsync({
-      date,
-      startTime,
-      endTime,
-      players: [bookingUser, ...(players || [])].filter(Boolean),
-      editingBookingId: deleteId,
-      editingGroupToken,
-      currentClubId: currentVereinsId,
-      currentClubBookings: bookings,
-      knownClubIds: (allClubs || []).map((c: any) => c.vereinsId || c.id).filter(Boolean),
-    });
+    if (!options?.skipCollisionCheck) {
+      const knownClubIds = (allClubs || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
+      const cachedCrossClub = getCachedCrossClubAppointments(date);
+      let playerCollision = null;
 
-    if (playerCollision) {
-      return playerCollision.errorMessage;
+      if (cachedCrossClub) {
+        const cKey = getCanonicalClubId(currentVereinsId);
+        const mergedBookingsByClub = {
+          ...cachedCrossClub.bookingsByClub,
+          [cKey]: bookings,
+        };
+        playerCollision = checkPlayerCollisionSync(
+          {
+            date,
+            startTime,
+            endTime,
+            players: [bookingUser, ...(players || [])].filter(Boolean),
+            editingBookingId: deleteId,
+            editingGroupToken,
+            currentClubId: currentVereinsId,
+            currentClubBookings: bookings,
+            knownClubIds,
+          },
+          cachedCrossClub.matches,
+          mergedBookingsByClub
+        );
+      } else {
+        playerCollision = await checkPlayerCollisionAsync({
+          date,
+          startTime,
+          endTime,
+          players: [bookingUser, ...(players || [])].filter(Boolean),
+          editingBookingId: deleteId,
+          editingGroupToken,
+          currentClubId: currentVereinsId,
+          currentClubBookings: bookings,
+          knownClubIds,
+        });
+      }
+
+      if (playerCollision) {
+        return playerCollision.errorMessage;
+      }
     }
 
     const getSlotDateTime = (dStr: string, tStr: string): Date => {
@@ -2757,123 +2809,137 @@ const App: React.FC = () => {
       return b;
     });
 
-    const savedNewBookingIds: string[] = [];
-    try {
-      // 1. Alle neuen Slots nacheinander speichern
-      for (const b of newBookings) {
-        await saveBooking(currentVereinsId, b);
-        savedNewBookingIds.push(b.id);
-      }
-
-      // Partner-Häufigkeitsstatistik für den buchenden Benutzer atomar erfassen
-      if (bookingUser?.id) {
-        const partnerUserIds = extractPartnerUserIds(bookingUser.id, players, users);
-        if (partnerUserIds.length > 0) {
-          recordBookingPartnerStats(bookingUser.id, partnerUserIds);
-
-          // Sofortige lokale In-Memory-Synchronisation
-          const currentYear = new Date().getFullYear().toString();
-          setUsers((prev) => {
-            const userToUpdate = prev[bookingUser.id] || bookingUser;
-            const currentStats = userToUpdate.partnerStats || {};
-            const yearStats = { ...(currentStats[currentYear] || {}) };
-            for (const pId of partnerUserIds) {
-              yearStats[pId] = (yearStats[pId] || 0) + 1;
-            }
-            return {
-              ...prev,
-              [bookingUser.id]: {
-                ...userToUpdate,
-                partnerStats: {
-                  ...currentStats,
-                  [currentYear]: yearStats,
-                },
-              },
-            };
-          });
-          if (currentUser?.id === bookingUser.id) {
-            setCurrentUser((prev) => {
-              if (!prev) return prev;
-              const currentStats = prev.partnerStats || {};
-              const yearStats = { ...(currentStats[currentYear] || {}) };
-              for (const pId of partnerUserIds) {
-                yearStats[pId] = (yearStats[pId] || 0) + 1;
-              }
-              return {
-                ...prev,
-                partnerStats: {
-                  ...currentStats,
-                  [currentYear]: yearStats,
-                },
-              };
-            });
+    const idsToDeleteSet = new Set<string>();
+    if (isPrivilegedUser) {
+      bookings.forEach((b) => {
+        if (
+          b.date === date &&
+          slotsToBook.includes(b.time) &&
+          b.court === court &&
+          b.isLocked &&
+          !b.isEvent &&
+          b.id
+        ) {
+          idsToDeleteSet.add(b.id);
+        }
+      });
+    }
+    if (deleteId) {
+      if (editingGroupToken) {
+        bookings.forEach((b) => {
+          if (b.group_token === editingGroupToken && b.id) {
+            idsToDeleteSet.add(b.id);
           }
-        }
+        });
+      } else {
+        idsToDeleteSet.add(deleteId);
       }
+    }
+    const idsToDelete = Array.from(idsToDeleteSet);
 
-      // 2. Falls der Admin über manuell erstellte DB-Sperren drüber bucht, löschen wir diese manuellen Sperren aus der DB
-      if (isPrivilegedUser) {
-        const locksToDelete = bookings.filter(
-          (b) =>
-            b.date === date &&
-            slotsToBook.includes(b.time) &&
-            b.court === court &&
-            b.isLocked &&
-            !b.isEvent,
-        );
-        for (const l of locksToDelete) {
-          await deleteBooking(currentVereinsId, l.id);
+    const affectedIds = new Set<string>([
+      ...newBookings.map((b) => b.id),
+      ...idsToDelete,
+    ]);
+    const previousAffected = bookings.filter((b) => affectedIds.has(b.id));
+
+    // Optimistic UI update: Kalender zeigt Buchung sofort an
+    setBookings((prev) => [
+      ...prev.filter((b) => !affectedIds.has(b.id)),
+      ...newBookings,
+    ]);
+    invalidateCollisionCache(date);
+
+    // Sofortige lokale In-Memory-Synchronisation der Partner-Statistik
+    const partnerUserIds = bookingUser?.id
+      ? extractPartnerUserIds(bookingUser.id, players, users)
+      : [];
+    if (bookingUser?.id && partnerUserIds.length > 0) {
+      const currentYear = new Date().getFullYear().toString();
+      setUsers((prev) => {
+        const userToUpdate = prev[bookingUser.id] || bookingUser;
+        const currentStats = userToUpdate.partnerStats || {};
+        const yearStats = { ...(currentStats[currentYear] || {}) };
+        for (const pId of partnerUserIds) {
+          yearStats[pId] = (yearStats[pId] || 0) + 1;
         }
-      }
-
-      // 3. Erst NACH erfolgreichem Speichern der neuen Slots die alte Buchung löschen (Transaktions- & Rollbacksicherheit)
-      if (deleteId) {
-        if (editingGroupToken) {
-          const groupToCancel = bookings.filter((b) => b.group_token === editingGroupToken);
-          for (const b of groupToCancel) {
-            await deleteBooking(currentVereinsId, b.id);
+        return {
+          ...prev,
+          [bookingUser.id]: {
+            ...userToUpdate,
+            partnerStats: {
+              ...currentStats,
+              [currentYear]: yearStats,
+            },
+          },
+        };
+      });
+      if (currentUser?.id === bookingUser.id) {
+        setCurrentUser((prev) => {
+          if (!prev) return prev;
+          const currentStats = prev.partnerStats || {};
+          const yearStats = { ...(currentStats[currentYear] || {}) };
+          for (const pId of partnerUserIds) {
+            yearStats[pId] = (yearStats[pId] || 0) + 1;
           }
-        } else {
-          await deleteBooking(currentVereinsId, deleteId);
-        }
-      }
-
-      // 4. Benachrichtigung über Buchungsänderung (RESERVATION_MODIFIED) versenden
-      if (deleteId && editingBooking && sendEditNotification) {
-        const cancellationBase = typeof window !== "undefined" ? window.location.origin : "https://tennis-club.app";
-        notifyBookingModifiedApi({
-          bookingId: newBookings[0]?.id || deleteId,
-          userId: bookingUser?.id,
-          userName: bookingUser?.klarname || bookingUser?.name,
-          userEmail: bookingUser?.email,
-          courtName: court,
-          date,
-          time: `${startTime} - ${endTime}`,
-          oldCourtName: editingBooking.court,
-          oldDate: editingBooking.date,
-          oldTime: editingBooking.time,
-          players,
-          cancellationLink: `${cancellationBase}/?tab=reservation`,
-          comment,
-          vereinsId: currentVereinsId,
-          clubName: settings.clubName || currentVereinsId,
-          users: users,
-        }).catch((notifErr) => {
-          console.warn("Buchungsänderungsbenachrichtigung konnte nicht versendet werden (soft-catch):", notifErr);
+          return {
+            ...prev,
+            partnerStats: {
+              ...currentStats,
+              [currentYear]: yearStats,
+            },
+          };
         });
       }
-    } catch (err: any) {
-      // Rollback neu gespeicherter Buchungsslots im Fehlerfall
-      for (const rollbackId of savedNewBookingIds) {
-        try {
-          await deleteBooking(currentVereinsId, rollbackId);
-        } catch (_) {}
-      }
-      return (
-        err.message ||
-        "Die Buchung konnte wegen eines Konflikts nicht gespeichert werden."
-      );
     }
+
+    // Hintergrund-Persistierung via einer einzigen atomaren Firestore-Transaktion
+    void (async () => {
+      try {
+        await saveBookingsAtomic(currentVereinsId, newBookings, idsToDelete);
+
+        if (bookingUser?.id && partnerUserIds.length > 0) {
+          recordBookingPartnerStats(bookingUser.id, partnerUserIds);
+        }
+
+        if (deleteId && editingBooking && sendEditNotification) {
+          const cancellationBase =
+            typeof window !== "undefined" ? window.location.origin : "https://tennis-club.app";
+          notifyBookingModifiedApi({
+            bookingId: newBookings[0]?.id || deleteId,
+            userId: bookingUser?.id,
+            userName: bookingUser?.klarname || bookingUser?.name,
+            userEmail: bookingUser?.email,
+            courtName: court,
+            date,
+            time: `${startTime} - ${endTime}`,
+            oldCourtName: editingBooking.court,
+            oldDate: editingBooking.date,
+            oldTime: editingBooking.time,
+            players,
+            cancellationLink: `${cancellationBase}/?tab=reservation`,
+            comment,
+            vereinsId: currentVereinsId,
+            clubName: settings.clubName || currentVereinsId,
+            users: users,
+          }).catch((notifErr) => {
+            console.warn(
+              "Buchungsänderungsbenachrichtigung konnte nicht versendet werden (soft-catch):",
+              notifErr
+            );
+          });
+        }
+      } catch (err: any) {
+        setBookings((prev) => [
+          ...prev.filter((b) => !affectedIds.has(b.id)),
+          ...previousAffected,
+        ]);
+        invalidateCollisionCache(date);
+        setBookingSyncError(
+          err?.message || "Die Buchung konnte wegen eines Konflikts nicht gespeichert werden."
+        );
+      }
+    })();
 
     return null;
   };
@@ -2916,26 +2982,36 @@ const App: React.FC = () => {
       }
     }
 
-    try {
-      const allIdsToDelete = new Set<string>(inputIds);
-      for (const b of initialBookings) {
-        if (b.group_token) {
-          bookings.filter((x) => x.group_token === b.group_token).forEach((x) => allIdsToDelete.add(x.id));
-        }
-        if (b.lockGroupId) {
-          bookings.filter((x) => x.lockGroupId === b.lockGroupId).forEach((x) => allIdsToDelete.add(x.id));
-        }
+    const allIdsToDelete = new Set<string>(inputIds);
+    for (const b of initialBookings) {
+      if (b.group_token) {
+        bookings.filter((x) => x.group_token === b.group_token).forEach((x) => allIdsToDelete.add(x.id));
       }
-      const finalIds = Array.from(allIdsToDelete);
-
-      // Optimistic update: Sofortiges Entfernen aller betroffenen Buchungen/Sperren auf einmal
-      setBookings((prev) => prev.filter((b) => !allIdsToDelete.has(b.id)));
-
-      // Atomare Löschung via writeBatch in Firestore
-      await deleteBookingsBatch(currentVereinsId, finalIds);
-    } catch (err: any) {
-      return err.message || "Fehler beim Stornieren.";
+      if (b.lockGroupId) {
+        bookings.filter((x) => x.lockGroupId === b.lockGroupId).forEach((x) => allIdsToDelete.add(x.id));
+      }
     }
+    const finalIds = Array.from(allIdsToDelete);
+    const removedBookings = bookings.filter((b) => allIdsToDelete.has(b.id));
+    const affectedDates = Array.from(
+      new Set<string>(removedBookings.map((b) => b.date).filter((d): d is string => Boolean(d)))
+    );
+
+    // Optimistic update: Sofortiges Entfernen aller betroffenen Buchungen/Sperren auf einmal
+    setBookings((prev) => prev.filter((b) => !allIdsToDelete.has(b.id)));
+    affectedDates.forEach((d) => invalidateCollisionCache(d));
+
+    // Atomare Löschung via writeBatch im Hintergrund mit Rollback bei Fehler
+    void deleteBookingsBatch(currentVereinsId, finalIds).catch((err: any) => {
+      setBookings((prev) => {
+        const existingIds = new Set(prev.map((b) => b.id));
+        const restored = removedBookings.filter((b) => !existingIds.has(b.id));
+        return [...prev, ...restored];
+      });
+      affectedDates.forEach((d) => invalidateCollisionCache(d));
+      setBookingSyncError(err?.message || "Fehler beim Stornieren.");
+    });
+
     return null;
   };
 
@@ -2947,6 +3023,7 @@ const App: React.FC = () => {
     reason: string,
     recurring: boolean,
     recurringUntil?: string,
+    extraIdsToDelete?: string[],
   ) => {
     const startIndex = TIME_SLOTS.indexOf(startTime);
     const endIndex = TIME_SLOTS.indexOf(endTime);
@@ -2980,6 +3057,8 @@ const App: React.FC = () => {
     } else {
       datesToLock.push(date);
     }
+
+    const deleteIdSet = new Set((extraIdsToDelete || []).filter(Boolean));
 
     // Bereits regulär von Mitgliedern gebuchte Slots ermitteln, um diese nicht zu überschreiben
     const regularBookedSet = new Set(
@@ -3027,17 +3106,40 @@ const App: React.FC = () => {
       }
     }
 
-    if (newBookingsToSave.length === 0) return;
+    if (newBookingsToSave.length === 0 && deleteIdSet.size === 0) return;
 
-    // Optimistic UI Update: Alle gesperrten Slots erscheinen sofort auf einen Schlag
+    // Optimistic UI Update: Alte Sperren entfernen & neue gesperrte Slots sofort anzeigen
     const newIds = new Set(newBookingsToSave.map((b) => b.id));
+    const affectedIds = new Set<string>([...deleteIdSet, ...newIds]);
+    const previousAffected = bookings.filter((b) => affectedIds.has(b.id));
+
     setBookings((prev) => [
-      ...prev.filter((b) => !newIds.has(b.id)),
+      ...prev.filter((b) => !affectedIds.has(b.id)),
       ...newBookingsToSave,
     ]);
+    datesToLock.forEach((d) => invalidateCollisionCache(d));
 
-    // Atomares Schreiben via Batch in Firestore
-    await saveLockRangeBatch(currentVereinsId, newBookingsToSave);
+    // Atomares Schreiben & Löschen via Batch im Hintergrund mit Rollback bei Fehler
+    void saveLockRangeBatch(currentVereinsId, newBookingsToSave, extraIdsToDelete)
+      .then((skippedIds) => {
+        if (skippedIds && skippedIds.length > 0) {
+          const skippedSet = new Set(skippedIds);
+          const restored = previousAffected.filter((b) => skippedSet.has(b.id));
+          setBookings((prev) => [
+            ...prev.filter((b) => !skippedSet.has(b.id)),
+            ...restored,
+          ]);
+        }
+        datesToLock.forEach((d) => invalidateCollisionCache(d));
+      })
+      .catch((err: any) => {
+        setBookings((prev) => [
+          ...prev.filter((b) => !affectedIds.has(b.id)),
+          ...previousAffected,
+        ]);
+        datesToLock.forEach((d) => invalidateCollisionCache(d));
+        setBookingSyncError(err?.message || "Fehler beim Speichern der Sperre.");
+      });
   };
 
   const handleToggleRegistration = async (
@@ -3968,7 +4070,7 @@ const App: React.FC = () => {
       MobileHeaderIconComp = Trophy; 
     }
     else if (view === "championship") { 
-      mobileHeaderTitle = "Meisterschaft"; 
+      mobileHeaderTitle = t("nav.championship", "Meisterschaft"); 
       MobileHeaderIconComp = Trophy; 
     }
     else if (view === "reports") { 
@@ -4957,7 +5059,7 @@ const App: React.FC = () => {
                         >
                           <Trophy className="w-5 h-5 text-[var(--color-primary)] shrink-0" strokeWidth={1.8} />
                           <span className="text-[10px] font-black uppercase tracking-wider truncate w-full px-1">
-                            Meisterschaft
+                            {t("nav.championship", "Meisterschaft")}
                           </span>
                         </button>
                       )}
@@ -5704,6 +5806,24 @@ const App: React.FC = () => {
             "/icons/icon-192x192.png"
           }
         />
+      )}
+
+      {bookingSyncError && (
+        <div
+          role="alert"
+          className="fixed bottom-20 lg:bottom-6 right-4 left-4 sm:left-auto sm:max-w-md z-[100000] bg-red-600 text-white px-4 py-3 rounded-xl shadow-xl border border-red-500 flex items-start gap-3 animate-in fade-in slide-in-from-bottom-2"
+        >
+          <i className="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i>
+          <p className="text-xs font-semibold leading-snug flex-1">{bookingSyncError}</p>
+          <button
+            type="button"
+            onClick={() => setBookingSyncError(null)}
+            aria-label="Fehlermeldung schließen"
+            className="text-white/80 hover:text-white shrink-0 cursor-pointer"
+          >
+            <i className="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
       )}
     </>
   );

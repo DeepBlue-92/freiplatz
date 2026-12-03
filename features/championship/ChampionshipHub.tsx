@@ -18,6 +18,7 @@ import {
   listenToChampionshipTournaments,
   saveChampionshipTournament,
   purgeExpiredTrashTournaments,
+  purgeExpiredTrashTemplates,
 } from '../../services/championshipService';
 import { listenToRankings } from '../../services/db';
 import { propagateWinnersInTournament } from '../../utils/championshipCalculator';
@@ -81,21 +82,24 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
 
     const unsubTemplates = listenToChampionshipTemplates(clubId, (tpls) => {
       setTemplates(tpls);
+      purgeExpiredTrashTemplates(clubId, tpls);
     });
 
     const unsubTournaments = listenToChampionshipTournaments(clubId, (tourns) => {
       setTournaments(tourns);
       purgeExpiredTrashTournaments(clubId, tourns);
 
-      // Default selected tournament: first tournament on the far left
+      // Default selected tournament: first active tournament on the far left
       if (tourns.length > 0) {
-        const active = tourns.filter((t) => t.status !== 'trash');
-        if (active.length > 0) {
+        const visible = [...tourns]
+          .filter((t) => t.status !== 'trash')
+          .sort((a, b) => (a.status === 'archived' ? 1 : 0) - (b.status === 'archived' ? 1 : 0));
+        if (visible.length > 0) {
           setSelectedTournamentId((prev) => {
-            if (prev && active.some((t) => t.id === prev)) {
+            if (prev && visible.some((t) => t.id === prev)) {
               return prev;
             }
-            return active[0].id;
+            return visible[0].id;
           });
         }
       }
@@ -114,9 +118,16 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
 
   const effectiveRankings = rankings || localRankings;
 
-  const activeTournaments = useMemo(
-    () => tournaments.filter((t) => t.status !== 'trash'),
-    [tournaments]
+  const activeTournaments = useMemo(() => {
+    const visible = tournaments.filter((t) => t.status !== 'trash');
+    return [...visible].sort(
+      (a, b) => (a.status === 'archived' ? 1 : 0) - (b.status === 'archived' ? 1 : 0)
+    );
+  }, [tournaments]);
+
+  const activeTemplates = useMemo(
+    () => templates.filter((t) => t.status !== 'trash'),
+    [templates]
   );
 
   // Always default to first tournament on far left
@@ -409,7 +420,7 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
             >
               <ChampionshipAdmin
                 tournaments={tournaments}
-                templates={templates}
+                templates={activeTemplates}
                 clubId={clubId}
                 currentUser={currentUser}
                 users={users}
@@ -447,19 +458,14 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
               )}
 
               {/* ---------------------------------------------------- */}
-              {/* PHASE 2: HALBFINALE (Ausschließlich HF 1 & 2)       */}
+              {/* PHASE 2: HALBFINALE                                  */}
               {/* ---------------------------------------------------- */}
               {activePhase === 'semis' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                    <div>
-                      <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                        Halbfinale
-                      </h3>
-                      <p className="text-xs text-slate-500 font-normal mt-0.5">
-                        Ausschließlich Halbfinale 1 & 2
-                      </p>
-                    </div>
+                <div className="space-y-3 sm:space-y-4">
+                  <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-slate-100">
+                    <h3 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
+                      Begegnungen Halbfinale
+                    </h3>
                   </div>
 
                   {semiMatches.length === 0 ? (
@@ -469,11 +475,11 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
                         Noch keine Halbfinalpartien eingeteilt
                       </h4>
                       <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                        Die Halbfinalpaarungen (Halbfinale 1 & 2) werden nach Abschluss der vorangegangenen Gruppenphase automatisch ermittelt.
+                        Die Halbfinalpaarungen (Halbfinale 1 &amp; 2) werden nach Abschluss der vorangegangenen Gruppenphase automatisch ermittelt.
                       </p>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-col gap-2 sm:gap-2.5">
                       {semiMatches.map((match) => (
                         <ChampionshipMatchCard
                           key={match.id}
@@ -492,19 +498,14 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
               )}
 
               {/* ---------------------------------------------------- */}
-              {/* PHASE 3: ENDRUNDE (Ausschließlich Großes & Kleines) */}
+              {/* PHASE 3: ENDRUNDE                                    */}
               {/* ---------------------------------------------------- */}
               {activePhase === 'finals' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                    <div>
-                      <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                        Endrunde
-                      </h3>
-                      <p className="text-xs text-slate-500 font-normal mt-0.5">
-                        Ausschließlich Großes & Kleines Finale
-                      </p>
-                    </div>
+                <div className="space-y-3 sm:space-y-4">
+                  <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-slate-100">
+                    <h3 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
+                      Begegnungen Endrunde
+                    </h3>
                   </div>
 
                   {finalMatches.length === 0 ? (
@@ -514,11 +515,11 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
                         Noch keine Endrundenpartien eingeteilt
                       </h4>
                       <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                        Großes Finale (Platz 1 & 2) und Kleines Finale (Platz 3) werden nach Abschluss der Halbfinals freigeschaltet.
+                        Großes Finale (Platz 1 &amp; 2) und Kleines Finale (Platz 3) werden nach Abschluss der Halbfinals freigeschaltet.
                       </p>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-col gap-2 sm:gap-2.5">
                       {finalMatches.map((match) => (
                         <ChampionshipMatchCard
                           key={match.id}

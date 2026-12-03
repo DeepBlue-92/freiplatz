@@ -126,8 +126,10 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
                     >
                       <HelpCircle className="w-3.5 h-3.5" />
                     </button>
-                    <div className="absolute right-0 top-full mt-1.5 w-64 p-2.5 bg-slate-900 text-white text-[11px] font-normal rounded-lg shadow-lg pointer-events-none z-50 invisible opacity-0 group-hover/tooltip:visible group-hover/tooltip:opacity-100 group-focus-within/tooltip:visible group-focus-within/tooltip:opacity-100 transition-all duration-150 leading-snug">
-                      Kriterium bei Punktgleichheit: Direkter Vergleich (bei 2 Spielern), danach Satzdifferenz und Spieldifferenz.
+                    <div className="absolute right-0 top-full mt-1.5 w-64 p-3 bg-white border border-slate-200 text-slate-700 text-xs font-normal rounded-xl shadow-lg pointer-events-none z-50 invisible opacity-0 group-hover/tooltip:visible group-hover/tooltip:opacity-100 group-focus-within/tooltip:visible group-focus-within/tooltip:opacity-100 transition-all duration-150 leading-snug">
+                      {tournament.tieBreakRule === 'set_difference'
+                        ? 'Bei Punktgleichheit entscheidet: 1. Siege, 2. Satzdifferenz, 3. Spieldifferenz, 4. erzielte Spiele.'
+                        : 'Bei Punktgleichheit entscheidet: 1. Siege, 2. Direkter Vergleich (bei 2 Spielern), 3. Satzdifferenz, 4. Spieldifferenz.'}
                     </div>
                   </div>
                 </div>
@@ -139,9 +141,9 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
                   <thead>
                     <tr className="border-b border-slate-200 text-xs sm:text-[13px] font-normal uppercase tracking-wider text-slate-600 bg-slate-50/80">
                       <th className="py-2.5 px-2 sm:px-3 w-8 sm:w-10 text-center font-normal text-slate-600">#</th>
-                      <th className="py-2.5 px-2 sm:px-3 min-w-[120px] sm:min-w-[140px] font-normal text-slate-600">
-                        <span>Spieler / Team</span>
-                        <span className="text-[10px] font-normal text-slate-400 ml-1">(Klick filtert)</span>
+                      <th className="py-2.5 px-2 sm:px-3 min-w-[140px] font-normal text-slate-600">
+                        <span>Spieler</span>
+                        <span className="hidden sm:inline text-[10px] font-normal text-slate-400 ml-1">(Klick filtert)</span>
                       </th>
                       
                       {/* Mobile-only Bilanz (S:N) */}
@@ -174,7 +176,7 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
                           onClick={() => handleRowClick(row.participantId)}
                           className={`cursor-pointer hover:bg-slate-50 transition-colors ${
                             isSelected
-                              ? 'bg-emerald-100/70 border-l-4 border-emerald-600 shadow-xs'
+                              ? 'bg-emerald-100/75 ring-1 ring-inset ring-emerald-300'
                               : row.isAdvancing
                               ? 'bg-emerald-50/40'
                               : ''
@@ -184,11 +186,11 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
                           <td className="py-2.5 sm:py-3 px-2 sm:px-3 text-center">
                             <div className="flex items-center justify-center">
                               <span
-                                className={`inline-flex items-center justify-center w-6 h-6 min-w-[24px] min-h-[24px] rounded-full text-[13px] sm:text-sm font-normal transition-colors ${
+                                className={`inline-flex items-center justify-center w-6 h-6 min-w-[24px] min-h-[24px] rounded-full text-[13px] sm:text-sm font-normal transition-colors tabular-nums ${
                                   row.isAdvancing
                                     ? 'bg-emerald-600 text-white shadow-xs'
                                     : isSelected
-                                    ? 'text-slate-800'
+                                    ? 'text-slate-900 font-semibold'
                                     : 'text-slate-500'
                                 }`}
                               >
@@ -199,7 +201,9 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
 
                           <td className="py-2.5 sm:py-3 px-2 sm:px-3">
                             <div className="flex items-center gap-1.5">
-                              <span className="truncate max-w-[130px] sm:max-w-[200px] text-slate-800 font-normal text-[13.5px] sm:text-[14px]">
+                              <span className={`truncate max-w-[170px] sm:max-w-[220px] text-[13.5px] sm:text-[14px] ${
+                                isSelected ? 'text-emerald-950 font-semibold' : 'text-slate-800 font-normal'
+                              }`}>
                                 {displayName}
                               </span>
                               {tournament.useRankings && rankPos && (
@@ -265,8 +269,15 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
         })}
       </div>
 
-      {/* Embedded Match List below groups */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-5 space-y-3 sm:space-y-4">
+      {/* Compact Standings Legend */}
+      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5">
+        <span>Grün markierte Plätze erreichen die nächste Runde</span>
+        <span aria-hidden="true" className="text-slate-300">·</span>
+        <span>Klick auf einen Spieler filtert die Begegnungen</span>
+      </div>
+
+      {/* Embedded Match List below groups (aligned with Halbfinale & Endrunde) */}
+      <div className="pt-2 sm:pt-3 border-t border-slate-100 space-y-3 sm:space-y-4">
         {/* Header with Title, Filter Reset, and Alle Begegnungen Link */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 pb-2.5 sm:pb-3 border-b border-slate-100">
           <div className="space-y-0.5">

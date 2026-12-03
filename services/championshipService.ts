@@ -155,6 +155,111 @@ export async function deleteChampionshipTemplate(
 
 export const deleteTemplate = deleteChampionshipTemplate;
 
+/**
+ * Soft delete: moves template to trash with a 30-day retention period.
+ */
+export async function softDeleteChampionshipTemplate(
+  rawVereinsId: string,
+  templateId: string
+): Promise<void> {
+  const vereinsId = getNormalizedVereinsId(rawVereinsId);
+  if (!vereinsId || !templateId) {
+    console.error('softDeleteChampionshipTemplate: Parameter fehlen', { vereinsId, templateId });
+    throw new Error('Vereins-ID oder Vorlagen-ID fehlt.');
+  }
+
+  const path = `vereine/${vereinsId}/championship_templates/${templateId}`;
+  const docRef = doc(db, 'vereine', vereinsId, 'championship_templates', templateId);
+
+  try {
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists() && docSnap.data()?.isLocked === true) {
+      throw new Error('Gesperrte Vorlagen in aktiver Verwendung können nicht gelöscht werden.');
+    }
+  } catch (err: any) {
+    if (err?.message?.includes('Gesperrte Vorlagen in aktiver Verwendung können nicht gelöscht werden')) {
+      throw err;
+    }
+    console.warn('[ChampionshipService] Lockprüfung vor dem Verschieben in den Papierkorb fehlgeschlagen:', err);
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    await setDoc(
+      docRef,
+      {
+        status: 'trash',
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    console.log(`[ChampionshipService] Vorlage in Papierkorb verschoben: ${path}`);
+  } catch (error) {
+    console.error(`[ChampionshipService] Fehler beim Verschieben in den Papierkorb (${path}):`, error);
+    handleFirestoreError(error, OperationType.WRITE, path, true);
+  }
+}
+
+/**
+ * Restore template from trash back to active status.
+ */
+export async function restoreChampionshipTemplate(
+  rawVereinsId: string,
+  templateId: string
+): Promise<void> {
+  const vereinsId = getNormalizedVereinsId(rawVereinsId);
+  if (!vereinsId || !templateId) {
+    console.error('restoreChampionshipTemplate: Parameter fehlen', { vereinsId, templateId });
+    throw new Error('Vereins-ID oder Vorlagen-ID fehlt.');
+  }
+
+  const path = `vereine/${vereinsId}/championship_templates/${templateId}`;
+  const docRef = doc(db, 'vereine', vereinsId, 'championship_templates', templateId);
+
+  try {
+    await setDoc(
+      docRef,
+      {
+        status: 'active',
+        deletedAt: null,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    console.log(`[ChampionshipService] Vorlage wiederhergestellt: ${path}`);
+  } catch (error) {
+    console.error(`[ChampionshipService] Fehler beim Wiederherstellen der Vorlage (${path}):`, error);
+    handleFirestoreError(error, OperationType.WRITE, path, true);
+  }
+}
+
+/**
+ * Automatically purges templates in trash that were deleted more than 30 days ago.
+ */
+export async function purgeExpiredTrashTemplates(
+  rawVereinsId: string,
+  templates: TournamentTemplate[]
+): Promise<void> {
+  const vereinsId = getNormalizedVereinsId(rawVereinsId);
+  const now = Date.now();
+  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+  for (const tpl of templates) {
+    if (tpl.status === 'trash' && tpl.deletedAt) {
+      const deletedTime = new Date(tpl.deletedAt).getTime();
+      if (now - deletedTime > THIRTY_DAYS_MS) {
+        try {
+          const docRef = doc(db, 'vereine', vereinsId, 'championship_templates', tpl.id);
+          await deleteDoc(docRef);
+        } catch (e) {
+          console.warn(`Failed to purge expired template ${tpl.id}:`, e);
+        }
+      }
+    }
+  }
+}
+
 export function listenToChampionshipTournaments(
   rawVereinsId: string,
   callback: (tournaments: TournamentInstance[]) => void
@@ -463,4 +568,9 @@ export const championshipService = {
   restoreTournament: restoreChampionshipTournament,
   restoreChampionshipTournament,
   purgeExpiredTrashTournaments,
+  softDeleteTemplate: softDeleteChampionshipTemplate,
+  softDeleteChampionshipTemplate,
+  restoreTemplate: restoreChampionshipTemplate,
+  restoreChampionshipTemplate,
+  purgeExpiredTrashTemplates,
 };

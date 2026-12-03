@@ -904,8 +904,43 @@ export const GuestFeeSettingsEditor: React.FC<GuestFeeSettingsEditorProps> = ({
           </div>
         )}
 
+        {/* --- OPTIONAL PAYMENT NOTE FOR GUEST BOOKINGS --- */}
+        <div className="mt-6 pt-5 border-t border-slate-100 space-y-2">
+          <div className="flex flex-col gap-0.5">
+            <label
+              htmlFor="guest-fee-payment-note"
+              className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider"
+            >
+              {t("admin.guestFees.paymentNoteLabel", "Hinweis zur Zahlungsweise (optional)")}
+            </label>
+            <p className="text-[11px] text-slate-400">
+              {t(
+                "admin.guestFees.paymentNoteHelp",
+                "Wird bei gebührenpflichtigen Gastbuchungen unterhalb der Gastgebühr sowie in der Gastspiele-Übersicht angezeigt. Leer lassen, um keinen Hinweis anzuzeigen."
+              )}
+            </p>
+          </div>
+          <textarea
+            id="guest-fee-payment-note"
+            rows={2}
+            maxLength={400}
+            value={feeSettings.payment_note || ''}
+            onChange={(e) =>
+              onChange({
+                ...feeSettings,
+                payment_note: e.target.value,
+              })
+            }
+            placeholder={t(
+              "admin.guestFees.paymentNotePlaceholder",
+              "z. B. Bitte bei nächster Gelegenheit beim Vorstand zahlen"
+            )}
+            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-slate-800 text-xs font-medium focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10 outline-none transition-all resize-y placeholder:text-slate-400 placeholder:font-normal"
+          />
+        </div>
+
         {/* --- INTEGRATED LIVE INTERACTIVE TEST SIMULATOR (INSIDE MAIN CARD) --- */}
-        <div className="mt-8 pt-6 border-t border-slate-100">
+        <div className="mt-6 pt-6 border-t border-slate-100">
           <div className="flex items-center gap-2 pb-3">
             <Calculator className="w-4 h-4 text-emerald-600" />
             <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">

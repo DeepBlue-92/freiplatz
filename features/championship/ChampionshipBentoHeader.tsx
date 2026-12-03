@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Trophy, Settings, Download, Printer, FileSpreadsheet, ChevronDown, FileText } from 'lucide-react';
+import { Trophy, Settings, Download, Printer, FileSpreadsheet, ChevronDown, FileText, Archive } from 'lucide-react';
 import { TournamentInstance } from '../../types/championship';
 import { User } from '../../types';
 import { exportChampionshipToExcel } from '../../utils/championshipExport';
@@ -95,27 +95,25 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
 
   return (
     <div className="bg-white rounded-2xl p-3 sm:p-3.5 lg:p-5 border border-slate-200 shadow-sm space-y-2.5 lg:space-y-4 print:hidden">
-      {/* 1. Kopfzeile wie bei der Rangliste (Titelblock mobil ausgeblendet) */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-4">
+      {/* 1. Kopfzeile wie bei der Rangliste */}
+      <div className="flex items-center justify-between gap-2.5 lg:gap-4">
         {/* Links: Quadratisch abgerundetes Iconbadge + Titel & Untertitel */}
-        <div className="hidden lg:flex items-center gap-3">
-          <div className="p-3 bg-emerald-50 rounded-2xl text-[var(--color-primary)] shrink-0">
-            <Trophy className="w-5 h-5 text-[var(--color-primary)]" strokeWidth={1.8} />
+        <div className="flex items-center gap-2.5 lg:gap-3 min-w-0">
+          <div className="p-2 lg:p-3 bg-emerald-50 rounded-xl lg:rounded-2xl text-[var(--color-primary)] shrink-0">
+            <Trophy className="w-4 h-4 lg:w-5 lg:h-5 text-[var(--color-primary)]" strokeWidth={1.8} />
           </div>
-          <div>
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-xl font-bold text-slate-900 uppercase tracking-wider">
-                Meisterschaft
-              </h3>
-            </div>
-            <p className="text-xs text-slate-500 font-medium tracking-wide mt-1">
+          <div className="min-w-0">
+            <h3 className="text-base sm:text-lg lg:text-xl font-bold text-slate-900 uppercase tracking-wider truncate">
+              Meisterschaft
+            </h3>
+            <p className="hidden lg:block text-xs text-slate-500 font-medium tracking-wide mt-1">
               Aktuelle Wettbewerbe und Ergebnisse
             </p>
           </div>
         </div>
 
         {/* Rechts: Aktionsleiste (Export & Verwaltung) */}
-        <div className="flex items-center justify-end gap-2 shrink-0 w-full lg:w-auto">
+        <div className="flex items-center justify-end gap-2 shrink-0">
           {/* Exportaktionsbutton mit Dropdown */}
           <div className="relative" ref={exportMenuRef}>
             <button
@@ -229,18 +227,25 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 w-full max-w-full">
             {activeTournaments.map((t) => {
               const isActive = t.id === selectedTournamentId;
+              const isArchived = t.status === 'archived';
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => onSelectTournamentId(t.id)}
-                  className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-[var(--color-primary)] text-white shadow-sm'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                      : isArchived
+                      ? 'bg-slate-100/80 hover:bg-slate-200/80 text-slate-500'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                 >
-                  {t.title}
+                  {isArchived && <Archive className="w-3.5 h-3.5 shrink-0 opacity-75" />}
+                  <span>{t.title}</span>
+                  {isArchived && (
+                    <span className="text-[11px] font-normal opacity-80">(Archiv)</span>
+                  )}
                 </button>
               );
             })}

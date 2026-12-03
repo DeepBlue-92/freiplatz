@@ -80,7 +80,7 @@ export const TRANSLATIONS: TranslationDictionary = {
     tournaments: { de: "Veranstaltungen", en: "Events" },
     events: { de: "Veranstaltungen", en: "Events" },
     ranking: { de: "Rangliste", en: "Rankings" },
-    championship: { de: "Clubmeisterschaft", en: "Club Championship" },
+    championship: { de: "Meisterschaft", en: "Championship" },
     league: { de: "Hobbyliga", en: "Club League" },
     guests: { de: "Gastspiele", en: "Guest Bookings" },
     spielpartner: { de: "Spielpartner", en: "Match Partners" },
@@ -621,7 +621,7 @@ export const TRANSLATIONS: TranslationDictionary = {
         desc: { de: "Zeigt Reihenfolge der Spieler in Form eines Dreiecks.", en: "Visual pyramid player rankings." },
       },
       championship: {
-        label: { de: "Meisterschaft", en: "Club Championship" },
+        label: { de: "Meisterschaft", en: "Championship" },
         desc: { de: "Aktiviert die offizielle Vereinsmeisterschaft (Vorlagen, Gruppenphasen & K.-o.-Endrunden).", en: "Official club tournament (templates, group stages & knockout rounds)." },
       },
       league: {
@@ -1736,9 +1736,9 @@ export const TRANSLATIONS: TranslationDictionary = {
     player: { de: "Spieler", en: "Player" },
   },
 
-  // --- 11. CLUBMEISTERSCHAFT ---
+  // --- 11. MEISTERSCHAFT ---
   championship: {
-    title: { de: "Clubmeisterschaft", en: "Club Championship" },
+    title: { de: "Meisterschaft", en: "Championship" },
     groups: { de: "Gruppenphase", en: "Group Stage" },
     knockout: { de: "K.-o.-Runde", en: "Knockout Stage" },
     finals: { de: "Finalspiele", en: "Finals" },

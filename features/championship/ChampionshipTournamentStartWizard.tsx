@@ -98,7 +98,7 @@ export const ChampionshipTournamentStartWizard: React.FC<ChampionshipTournamentS
     if (selectedTemplate) {
       const year = new Date().getFullYear();
       setTournamentTitle(
-        `Clubmeisterschaft ${year} - ${selectedTemplate.discipline === 'doubles' ? 'Doppel' : 'Einzel'}`
+        `Meisterschaft ${year} - ${selectedTemplate.discipline === 'doubles' ? 'Doppel' : 'Einzel'}`
       );
       if (selectedTemplate.useRankings !== undefined) {
         setUseRankings(selectedTemplate.useRankings);

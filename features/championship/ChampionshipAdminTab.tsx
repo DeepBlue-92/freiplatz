@@ -30,14 +30,15 @@ import { User } from '../../types';
 import {
   listenToChampionshipTemplates,
   listenToChampionshipTournaments,
-  deleteChampionshipTemplate,
   saveChampionshipTemplate,
+  softDeleteChampionshipTemplate,
+  restoreChampionshipTemplate,
+  purgeExpiredTrashTemplates,
   softDeleteChampionshipTournament,
   restoreChampionshipTournament,
   archiveChampionshipTournament,
   activateChampionshipTournament,
   purgeExpiredTrashTournaments,
-  championshipService,
 } from '../../services/championshipService';
 import { ChampionshipTemplateEditor } from './ChampionshipTemplateEditor';
 import { ChampionshipTournamentStartWizard } from './ChampionshipTournamentStartWizard';
@@ -61,8 +62,9 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
   const [tournaments, setTournaments] = useState<TournamentInstance[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Filter for Tournaments Subtab
-  const [statusFilter, setStatusFilter] = useState<'all' | TournamentStatus>('all');
+  // Filter for Tournaments Subtab & Templates Subtab
+  const [statusFilter, setStatusFilter] = useState<TournamentStatus>('active');
+  const [templateStatusFilter, setTemplateStatusFilter] = useState<'active' | 'trash'>('active');
 
   // Template Editor State (Inpage)
   const [isEditingTemplate, setIsEditingTemplate] = useState<boolean>(false);
@@ -76,19 +78,12 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
     type: 'success' | 'error';
   } | null>(null);
 
-  // Deletion confirmation state
-  const [templateToDelete, setTemplateToDelete] = useState<TournamentTemplate | null>(null);
-  const [isDeletingTemplate, setIsDeletingTemplate] = useState<boolean>(false);
-
-  // Tournament trash confirmation state
-  const [tournamentToTrash, setTournamentToTrash] = useState<TournamentInstance | null>(null);
-  const [isTrashingTournament, setIsTrashingTournament] = useState<boolean>(false);
-
   // Subscribe to real-time templates and tournaments
   useEffect(() => {
     setLoading(true);
     const unsubTemplates = listenToChampionshipTemplates(clubId, (tpls) => {
       setTemplates(tpls);
+      purgeExpiredTrashTemplates(clubId, tpls);
     });
 
     const unsubTournaments = listenToChampionshipTournaments(clubId, (tourns) => {
@@ -147,32 +142,50 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
     }
   };
 
-  const handleDeleteTemplate = (tpl: TournamentTemplate) => {
+  const handleTrashTemplate = async (tpl: TournamentTemplate) => {
     if (isTemplateLocked(tpl)) {
       showFeedback('Gesperrte Vorlagen in aktiver Verwendung können nicht gelöscht werden.', 'error');
       return;
     }
-    setTemplateToDelete(tpl);
-  };
 
-  const handleConfirmDeleteTemplate = async () => {
-    if (!templateToDelete) return;
-    const tpl = templateToDelete;
-    setIsDeletingTemplate(true);
+    const nowIso = new Date().toISOString();
+    setTemplates((prev) =>
+      prev.map((item) =>
+        item.id === tpl.id
+          ? { ...item, status: 'trash', deletedAt: nowIso }
+          : item
+      )
+    );
 
     try {
-      // Sofort reaktiv die Liste im UI aktualisieren (ohne Seiten-Reload)
-      setTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
-
-      // Löschen über championshipService
-      await championshipService.deleteTemplate(clubId, tpl.id);
-
-      showFeedback('Vorlage gelöscht.');
-      setTemplateToDelete(null);
+      await softDeleteChampionshipTemplate(clubId, tpl.id);
+      showFeedback(`Vorlage "${tpl.title}" in den Papierkorb verschoben.`);
     } catch (e: any) {
-      showFeedback(e?.message || 'Fehler beim Löschen.', 'error');
-    } finally {
-      setIsDeletingTemplate(false);
+      setTemplates((prev) =>
+        prev.map((item) =>
+          item.id === tpl.id
+            ? { ...item, status: 'active', deletedAt: null }
+            : item
+        )
+      );
+      showFeedback(e?.message || 'Verschieben fehlgeschlagen.', 'error');
+    }
+  };
+
+  const handleRestoreTemplate = async (tpl: TournamentTemplate) => {
+    setTemplates((prev) =>
+      prev.map((item) =>
+        item.id === tpl.id
+          ? { ...item, status: 'active', deletedAt: null }
+          : item
+      )
+    );
+
+    try {
+      await restoreChampionshipTemplate(clubId, tpl.id);
+      showFeedback(`Vorlage "${tpl.title}" wiederhergestellt.`);
+    } catch (e: any) {
+      showFeedback(e?.message || 'Wiederherstellen fehlgeschlagen.', 'error');
     }
   };
 
@@ -200,36 +213,37 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
     }
   };
 
-  const handleTrashTournament = (t: TournamentInstance) => {
-    setTournamentToTrash(t);
-  };
+  const handleTrashTournament = async (t: TournamentInstance) => {
+    if (t.status !== 'archived') {
+      showFeedback('Turniere müssen zuerst archiviert werden, bevor sie in den Papierkorb verschoben werden können.', 'error');
+      return;
+    }
 
-  const handleConfirmTrashTournament = async () => {
-    if (!tournamentToTrash) return;
-    const t = tournamentToTrash;
-    setIsTrashingTournament(true);
+    const nowIso = new Date().toISOString();
+    setTournaments((prev) =>
+      prev.map((item) =>
+        item.id === t.id
+          ? {
+              ...item,
+              status: 'trash' as TournamentStatus,
+              deletedAt: nowIso,
+            }
+          : item
+      )
+    );
 
     try {
-      // Optimistic UI update: immediately move to trash in local state
+      await softDeleteChampionshipTournament(clubId, t.id);
+      showFeedback(`"${t.title}" in den Papierkorb verschoben.`);
+    } catch (e: any) {
       setTournaments((prev) =>
         prev.map((item) =>
           item.id === t.id
-            ? {
-                ...item,
-                status: 'trash' as TournamentStatus,
-                deletedAt: new Date().toISOString(),
-              }
+            ? { ...item, status: 'archived' as TournamentStatus, deletedAt: null }
             : item
         )
       );
-
-      await softDeleteChampionshipTournament(clubId, t.id);
-      showFeedback(`"${t.title}" in den Papierkorb verschoben.`);
-      setTournamentToTrash(null);
-    } catch (e: any) {
       showFeedback(e?.message || 'Verschieben fehlgeschlagen.', 'error');
-    } finally {
-      setIsTrashingTournament(false);
     }
   };
 
@@ -242,11 +256,22 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
     }
   };
 
+  // Filtered Templates & Counts
+  const activeTemplates = useMemo(
+    () => templates.filter((t) => t.status !== 'trash'),
+    [templates]
+  );
+  const trashTemplates = useMemo(
+    () => templates.filter((t) => t.status === 'trash'),
+    [templates]
+  );
+  const filteredTemplates = useMemo(
+    () => (templateStatusFilter === 'trash' ? trashTemplates : activeTemplates),
+    [templateStatusFilter, activeTemplates, trashTemplates]
+  );
+
   // Filtered Tournaments
   const filteredTournaments = useMemo(() => {
-    if (statusFilter === 'all') {
-      return tournaments.filter((t) => t.status !== 'trash');
-    }
     return tournaments.filter((t) => t.status === statusFilter);
   }, [tournaments, statusFilter]);
 
@@ -256,8 +281,7 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
     const draft = tournaments.filter((t) => t.status === 'draft').length;
     const archived = tournaments.filter((t) => t.status === 'archived').length;
     const trash = tournaments.filter((t) => t.status === 'trash').length;
-    const totalNonTrash = tournaments.filter((t) => t.status !== 'trash').length;
-    return { active, draft, archived, trash, totalNonTrash };
+    return { active, draft, archived, trash };
   }, [tournaments]);
 
   // Inpage Template Editor View
@@ -293,7 +317,7 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
             setWizardTemplateId(undefined);
           }}
           clubId={clubId}
-          templates={templates}
+          templates={activeTemplates}
           users={users}
           initialSelectedTemplateId={wizardTemplateId}
           onTournamentCreated={(tourn) => {
@@ -316,41 +340,34 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
   return (
     <div className="w-full space-y-6 animate-in fade-in duration-200">
       {/* Top Banner / Header */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm relative overflow-hidden">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-lg font-black uppercase tracking-tight flex items-center gap-2.5 text-[var(--color-primary)]">
-              <Trophy className="w-5 h-5 shrink-0" />
-              <span>Meisterschaftsverwaltung</span>
-            </h3>
-            <p className="text-xs text-slate-500 font-medium mt-1">
-              Konfiguriere Vorlagen und steuere laufende, archivierte sowie geplante Clubmeisterschaften.
+            <div className="flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-[var(--color-primary)] shrink-0" />
+              <h3 className="text-base font-bold text-slate-900 tracking-tight">
+                Meisterschaftsverwaltung
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 font-normal mt-0.5">
+              Konfiguriere Vorlagen und steuere laufende, archivierte sowie geplante Meisterschaften.
             </p>
           </div>
         </div>
 
         {/* Subtabs Selector */}
-        <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-2">
+        <div className="mt-4 pt-4 border-t border-slate-100 flex items-center gap-2">
           <button
             type="button"
             onClick={() => setSubTab('tournaments')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               subTab === 'tournaments'
-                ? 'bg-slate-900 text-white shadow-xs'
+                ? 'bg-[var(--color-primary)] text-white shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>Laufende & Archivierte Turniere</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                subTab === 'tournaments'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {counts.totalNonTrash}
-            </span>
+            <span>Turniere</span>
           </button>
 
           <button
@@ -358,21 +375,12 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
             onClick={() => setSubTab('templates')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               subTab === 'templates'
-                ? 'bg-slate-900 text-white shadow-xs'
+                ? 'bg-[var(--color-primary)] text-white shadow-xs'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Turniervorlagen</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                subTab === 'templates'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {templates.length}
-            </span>
           </button>
         </div>
       </div>
@@ -398,43 +406,71 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
       {/* SUB-TAB A: TURNIER-VORLAGEN */}
       {subTab === 'templates' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-slate-900">Gespeicherte Turniervorlagen</h3>
-              <p className="text-xs text-slate-500">
-                Wiederverwendbare Regelsets für Sommer- und Wintermeisterschaften.
-              </p>
+          {/* Filter Pills & Add Button */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setTemplateStatusFilter('active')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                  templateStatusFilter === 'active'
+                    ? 'bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Aktiv ({activeTemplates.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTemplateStatusFilter('trash')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                  templateStatusFilter === 'trash'
+                    ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Papierkorb ({trashTemplates.length})
+              </button>
             </div>
+
             <button
               type="button"
               onClick={handleOpenNewTemplate}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 bg-[var(--color-primary)] hover:opacity-90 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Neue Vorlage</span>
             </button>
           </div>
 
-          {templates.length === 0 ? (
+          {filteredTemplates.length === 0 ? (
             <div className="p-10 bg-white border border-slate-200 rounded-2xl text-center space-y-3">
               <Layers className="w-10 h-10 text-slate-300 mx-auto" />
-              <div className="text-sm font-bold text-slate-800">Keine Vorlagen vorhanden</div>
+              <div className="text-sm font-bold text-slate-800">
+                {templateStatusFilter === 'trash'
+                  ? 'Papierkorb ist leer'
+                  : 'Keine Vorlagen vorhanden'}
+              </div>
               <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Erstelle eine erste Vorlage, um das Regelwerk (Satzformat, Gruppenphase, K.-o.-Baum)
-                festzulegen.
+                {templateStatusFilter === 'trash'
+                  ? 'Gelöschte Vorlagen bleiben hier 30 Tage lang wiederherstellbar.'
+                  : 'Erstelle eine erste Vorlage, um das Regelwerk (Satzformat, Gruppenphase, K.-o.-Baum) festzulegen.'}
               </p>
-              <button
-                type="button"
-                onClick={handleOpenNewTemplate}
-                className="px-4 py-2 bg-[var(--color-primary)] text-white text-xs font-bold rounded-xl cursor-pointer"
-              >
-                + Erste Vorlage erstellen
-              </button>
+              {templateStatusFilter !== 'trash' && (
+                <button
+                  type="button"
+                  onClick={handleOpenNewTemplate}
+                  className="px-4 py-2 bg-[var(--color-primary)] text-white text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  + Erste Vorlage erstellen
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {templates.map((tpl) => {
+              {filteredTemplates.map((tpl) => {
                 const locked = isTemplateLocked(tpl);
+                const isTrashed = tpl.status === 'trash';
                 const groupStage = tpl.stages?.find((s) => s.type === 'group');
                 const koStages = tpl.stages?.filter((s) => s.type === 'knockout') || [];
 
@@ -444,20 +480,15 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
                     className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
                   >
                     <div>
-                      {/* Header with Title & Lock Badge */}
-                      <div className="flex items-start justify-between gap-2 mb-2">
+                      {/* Header with Title & Subtle Neutral Lock Icon */}
+                      <div className="flex items-start justify-between gap-2 mb-2.5">
                         <h4 className="font-bold text-sm text-slate-900 leading-snug">{tpl.title}</h4>
-                        {locked ? (
+                        {locked && !isTrashed && (
                           <span
                             title="Vorlage ist in Meisterschaften aktiv und schreibgeschützt"
-                            className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0"
+                            className="text-slate-400 shrink-0 mt-0.5"
                           >
-                            <Lock className="w-3 h-3 text-amber-700" />
-                            <span>Gesperrt</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 shrink-0">
-                            <span>Bearbeitbar</span>
+                            <Lock className="w-3.5 h-3.5" />
                           </span>
                         )}
                       </div>
@@ -503,60 +534,82 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
                           ))}
                         </div>
                       </div>
+
+                      {/* Trash notice if in trash */}
+                      {isTrashed && tpl.deletedAt && (
+                        <div className="mt-2.5 p-2 bg-rose-50 text-rose-800 text-[11px] rounded-lg border border-rose-200">
+                          Wurde gelöscht am{' '}
+                          {new Date(tpl.deletedAt).toLocaleDateString('de-DE')}. Wird nach 30 Tagen
+                          automatisch endgültig entfernt.
+                        </div>
+                      )}
                     </div>
 
                     {/* Actions */}
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        {locked ? (
-                          <button
-                            type="button"
-                            onClick={() => handleEditTemplate(tpl)}
-                            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                            title="Vorlage ansehen"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleEditTemplate(tpl)}
-                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                            title="Vorlage bearbeiten"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                        )}
-
+                      {isTrashed ? (
                         <button
                           type="button"
-                          onClick={() => handleDuplicateTemplate(tpl)}
-                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                          title="Als neue Vorlage duplizieren"
+                          onClick={() => handleRestoreTemplate(tpl)}
+                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Copy className="w-4 h-4" />
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Wiederherstellen</span>
                         </button>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1">
+                            {locked ? (
+                              <button
+                                type="button"
+                                onClick={() => handleEditTemplate(tpl)}
+                                className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                title="Vorlage ansehen"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleEditTemplate(tpl)}
+                                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                title="Vorlage bearbeiten"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                            )}
 
-                        {!locked && (
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicateTemplate(tpl)}
+                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                              title="Als neue Vorlage duplizieren"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
+
+                            {!locked && (
+                              <button
+                                type="button"
+                                onClick={() => handleTrashTemplate(tpl)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="In den Papierkorb verschieben (30 Tage Frist)"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+
                           <button
                             type="button"
-                            onClick={() => handleDeleteTemplate(tpl)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title="Vorlage löschen"
+                            onClick={() => handleStartTournamentWithTemplate(tpl)}
+                            className="px-2.5 py-1.5 bg-[var(--color-primary)] hover:opacity-90 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1 cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Play className="w-3 h-3" />
+                            <span>Starten</span>
                           </button>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleStartTournamentWithTemplate(tpl)}
-                        className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1 cursor-pointer"
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>Starten</span>
-                      </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -574,22 +627,11 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               <button
                 type="button"
-                onClick={() => setStatusFilter('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  statusFilter === 'all'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                Alle ({counts.totalNonTrash})
-              </button>
-              <button
-                type="button"
                 onClick={() => setStatusFilter('active')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                   statusFilter === 'active'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 Aktiv ({counts.active})
@@ -597,10 +639,10 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setStatusFilter('archived')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                   statusFilter === 'archived'
-                    ? 'bg-slate-700 text-white shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 Archiviert ({counts.archived})
@@ -608,10 +650,10 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
               <button
                 type="button"
                 onClick={() => setStatusFilter('trash')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                   statusFilter === 'trash'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 Papierkorb ({counts.trash})
@@ -658,48 +700,17 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
                     className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between"
                   >
                     <div>
-                      {/* Top status & Discipline */}
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div>
-                          {tourn.status !== 'trash' && (
-                            <span
-                              className={`inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full mb-1.5 ${
-                                tourn.status === 'active'
-                                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-200'
-                                  : tourn.status === 'archived'
-                                  ? 'bg-slate-100 text-slate-700 border border-slate-200'
-                                  : 'bg-amber-100 text-amber-900 border border-amber-200'
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  tourn.status === 'active'
-                                    ? 'bg-emerald-600'
-                                    : tourn.status === 'archived'
-                                    ? 'bg-slate-500'
-                                    : 'bg-amber-500'
-                                }`}
-                              />
-                              <span>
-                                {tourn.status === 'active'
-                                  ? 'Aktiv'
-                                  : tourn.status === 'archived'
-                                  ? 'Archiviert'
-                                  : 'Entwurf'}
-                              </span>
-                            </span>
-                          )}
-
-                          <h4 className="font-bold text-base text-slate-900 leading-snug">
-                            {tourn.title}
-                          </h4>
-                        </div>
+                      {/* Top Title & Link */}
+                      <div className="flex items-start justify-between gap-2 mb-2.5">
+                        <h4 className="font-bold text-base text-slate-900 leading-snug pt-0.5">
+                          {tourn.title}
+                        </h4>
 
                         {onNavigateToPlayerView && tourn.status !== 'trash' && (
                           <button
                             type="button"
                             onClick={() => onNavigateToPlayerView(tourn.id)}
-                            className="p-2 text-slate-500 hover:text-[var(--color-primary)] hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                            className="p-2 -mr-1 -mt-1 text-slate-500 hover:text-[var(--color-primary)] hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0"
                             title="Zur Meisterschaftsansicht"
                           >
                             <ExternalLink className="w-4 h-4" />
@@ -787,7 +798,7 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
                         )}
                       </div>
 
-                      {tourn.status !== 'trash' && (
+                      {tourn.status === 'archived' && (
                         <button
                           type="button"
                           onClick={() => handleTrashTournament(tourn)}
@@ -803,107 +814,6 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
               })}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Bestätigungsdialog: Vorlage löschen */}
-      {templateToDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in"
-          onClick={() => !isDeletingTemplate && setTemplateToDelete(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3.5">
-              <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl shrink-0 border border-rose-100">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="space-y-1.5 flex-1">
-                <h3 className="text-sm font-black text-slate-900">
-                  Vorlage löschen
-                </h3>
-                <p className="text-xs text-slate-600 font-medium leading-relaxed">
-                  Vorlage wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.
-                </p>
-                {templateToDelete.title && (
-                  <div className="mt-1 text-xs font-bold text-slate-800 bg-slate-100 px-3 py-1.5 rounded-lg inline-block">
-                    {templateToDelete.title}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setTemplateToDelete(null)}
-                disabled={isDeletingTemplate}
-                className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all cursor-pointer"
-              >
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteTemplate}
-                disabled={isDeletingTemplate}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeletingTemplate ? 'Löschen...' : 'Löschen'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Bestätigungsdialog: Meisterschaft in den Papierkorb verschieben */}
-      {tournamentToTrash && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in"
-          onClick={() => !isTrashingTournament && setTournamentToTrash(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3.5">
-              <div className="p-3 bg-amber-50 text-amber-600 rounded-2xl shrink-0 border border-amber-200">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="space-y-1.5 flex-1">
-                <h3 className="text-sm font-black text-slate-900">
-                  In den Papierkorb verschieben
-                </h3>
-                <p className="text-xs text-slate-600 font-medium leading-relaxed">
-                  Möchtest du die Meisterschaft <strong>"{tournamentToTrash.title}"</strong> in den Papierkorb verschieben?
-                </p>
-                <div className="p-2.5 bg-slate-50 border border-slate-200/80 rounded-xl text-[11px] text-slate-500 font-medium space-y-1">
-                  <div>ℹ️ Im Papierkorb bleibt die Meisterschaft <strong>30 Tage lang</strong> erhalten und kann jederzeit wiederhergestellt werden.</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setTournamentToTrash(null)}
-                disabled={isTrashingTournament}
-                className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all cursor-pointer"
-              >
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmTrashTournament}
-                disabled={isTrashingTournament}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isTrashingTournament ? 'Verschieben...' : 'In den Papierkorb'}</span>
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

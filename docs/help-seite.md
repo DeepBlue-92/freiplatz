@@ -22,6 +22,7 @@ Die Erstellung und Verwaltung von Veranstaltungen und Turnieren ist direkt auf d
 - **Klarname statt Benutzername:** Im gesamten Buchungs- und Reservierungssystem (inklusive Kalender-Raster, Detail-Overlays und der Buchungslisten im Administrationsbereich) wird für die Darstellung der Spieler und Buchenden primär der echte Name in der gut lesbaren Formatierung "Nachname, Vorname" verwendet, sofern diese Angaben im Benutzerprofil ausgefüllt sind. Der interne Benutzername dient nur noch als automatisches Fallback, falls kein echter Name existiert.
 - **Reservierung bearbeiten oder löschen (Mobil & Desktop):** Beim Klick auf eine eigene Buchung öffnet sich das Bearbeitungsfenster. Oben rechts schließt die Schaltfläche *„Zurück“* bzw. *„×“* die Ansicht ohne Speichern. Unten befinden sich der Speichern-Knopf sowie rechts daneben der rote Papierkorb-Knopf zum vollständigen Löschen der Reservierung.
 - **Änderungs-E-Mail an Mitspieler:** Ist im Verein das [Benachrichtigungs-System](#benachrichtigungs-system--e-mail-verwaltung) für Buchungsänderungen aktiv, erscheint beim Bearbeiten ein Häkchenfeld zum Benachrichtigen der Mitspieler. Sind Benachrichtigungen im Verein deaktiviert oder global pausiert, wird dieses Feld automatisch ausgeblendet.
+- **Gastgebühr & Hinweis zur Zahlungsweise:** Administratoren können unter **Einstellungen** ➔ **Buchungsregeln** im Bereich der Gastspielgebührenordnung optional einen eigenen **Hinweis zur Zahlungsweise** hinterlegen (z. B. *„Bitte bei nächster Gelegenheit beim Vorstand zahlen“*). Ist ein Text eingetragen, erscheint dieser bei der Platzbuchung direkt unterhalb der berechneten Gastgebühr sowie in der Übersicht **Gastspiele**, solange noch offene Posten vorliegen. Bleibt das Feld leer, wird kein Hinweis angezeigt.
 
 ### Schnittstellen (Öffentliche Feeds)
 - **Zugriffsschutz bei Inaktivität:** Wird ein öffentlicher Buchungs-Feed deaktiviert, so verweigert der Server den Abruf mit einem sauberen Fehlercode (Status 403 Forbidden - Verboten), statt unautorisierte Aufrufer fälschlicherweise zur Login-Seite des Systems weiterzuleiten. Ist der Feed aktiv, bleibt er ohne Anmeldung erreichbar.
@@ -163,9 +164,10 @@ Administratoren können in den Systemeinstellungen unter **Einstellungen** ➔ *
 ### Vereinsmeisterschaft (Modul)
 Das offizielle Vereinsmeisterschafts-Modul ermöglicht die Austragung von Sommer- und Wintermeisterschaften mit automatischer Tabellen- und Turnierbaumberechnung.
 
-- **Zugang für alle Mitglieder:**
+- **Zugang & Turnierauswahl für alle Mitglieder:**
   - *Am Computer (Desktop):* Direkt in der oberen Menüleiste über den Reiter **Meisterschaft** (gekennzeichnet durch das Pokal-Symbol 🏆 / `Trophy`). Zur klaren Unterscheidung nutzt die Hobby-Liga das Wappen-Symbol 🛡️ / `Shield`.
   - *Am Smartphone (Mobil):* Über das Menü **Weiteres / Mehr** (Drei-Punkte-Symbol) aufrufbar.
+  - *Laufende & archivierte Wettbewerbe:* In der Turnierauswahl ganz oben stehen laufende Meisterschaften immer zuerst. Abgeschlossene bzw. archivierte Meisterschaften bleiben mit dem dezenten Hinweis *(Archiv)* am Ende der Auswahl weiterhin einsehbar.
 - **Persönliche Status-Kachel ("Mein Status"):**
   - Sobald ein Mitglied eingeloggt ist und an einer laufenden Meisterschaft teilnimmt, sieht es ganz oben seine persönliche Spielübersicht:
     - Nächster ausstehender Gegner inklusive Frist (Deadline) für die aktuelle Runde.
@@ -174,49 +176,37 @@ Das offizielle Vereinsmeisterschafts-Modul ermöglicht die Austragung von Sommer
 - **Unabhängige Platzbuchung:**
   - Spieler reservieren für Meisterschaftsspiele ganz normal einen freien Platz im Buchungssystem (freies Spiel). Es ist keine starre Vorbefüllung nötig. Der Eintrag des Spielergebnisses erfolgt völlig unabhängig von der Platzbuchung direkt in der Meisterschaftsansicht.
 - **Gruppenphase & Live-Tabellen:**
-  - Zeigt alle Gruppen der Vorrunde (z. B. Gruppe A & B mit je 4 Spielern).
-  - *Faire Tie-Break-Rangfolge:* Bei Punktgleichheit entscheidet automatisch die offizielle Kaskade:
+  - Zeigt alle Gruppen der Vorrunde (z. B. Gruppe A & B mit je 4 Spielern) inklusive kompakter Legende unterhalb der Tabellen (*Qualifiziert*, *SP*, *S*, *N*).
+  - *Faire Tie-Break-Rangfolge:* Bei Punktgleichheit entscheidet automatisch die eingestellte Tie-Break-Kaskade des Turniers (einsehbar über das Fragezeichen-Symbol neben *Top X qualifizieren sich*):
     1. Anzahl Siege
-    2. Direkter Vergleich (bei exakt 2 punktgleichen Spielern)
+    2. Direkter Vergleich *(nur wenn im Turnier „Direkter Vergleich“ gewählt wurde und exakt 2 Spieler punktgleich sind)*
     3. Satzdifferenz
     4. Spiel- bzw. Gamedifferenz
     5. Erzielte Games
   - Klickt man auf einen Spieler in der Tabelle, filtert die Begegnungsliste automatisch nach allen Spielen dieser Person.
 - **K.-o.-Turnierbaum (Endrunde):**
-  - Zeigt Halbfinale und Finale mit grafischen Verbindungslinien.
+  - Zeigt Halbfinale und Finale (bzw. Endrunde) mit grafischen Verbindungslinien.
   - Auf Desktop-Bildschirmen als mehrspaltiger Baum dargestellt; auf Smartphones als umschaltbare Phasen-Reiter, damit nichts abgeschnitten wird.
-  - Gewinner ziehen nach Eintragen des Ergebnisses automatisch in die nächste Runde ein.
+  - Gewinner ziehen nach Eintragen des Ergebnisses automatisch in die nächste Runde ein. Offene Paarungen, deren Teilnehmer noch feststehen müssen, sind klar als *„Teilnehmer offen“* markiert.
 - **Ergebniseingabe & Walkover (w/o):**
-  - Reguläre Eingabe von 2 Gewinnsätzen inklusive Champions-Tiebreak im 3. Satz.
+  - Reguläre Eingabe von 2 Gewinnsätzen inklusive Champions-Tiebreak im 3. Satz (Hinweistext *„2 Gewinnsätze · 3. Satz bis 10“* im Eingabefenster; die Zahlenfelder starten bewusst leer) und Speichern über *„Ergebnis speichern“* (schließen über *„×“* oben rechts).
   - *Automatische Verletzungs-/Ausfall-Wertung:* Fällt ein Spieler verletzungsbedingt aus und wird als „Ausgeschieden“ markiert, werden alle noch *offenen* Vorrundenspiele für die jeweiligen Gegner automatisch als 6:0, 6:0 Walkover gewertet. Bereits tatsächlich gespielte Partien bleiben mit ihrem echten Ergebnis bestehen.
+  - *Audit-Log je Spiel (Für Administratoren):* Rechts neben *„Ergebnis eintragen“* bzw. dem Spielergebnis erscheint für Administratoren der Button *„Audit“*, über den der Änderungsverlauf dieser Partie eingesehen werden kann.
 - **Turnier-Verwaltung & Vorlagen (Für Administratoren):**
   - *Aktivierung in den Systemeinstellungen:* Unter **Einstellungen** ➔ **Allgemein** im Bereich **Module aktivieren** lässt sich die **Meisterschaft** (platziert direkt nach der Rangliste und vor den Gastspielen) für den Verein global ein- oder ausschalten. Standardmäßig ist die Meisterschaft deaktiviert. Erst nach der Aktivierung wird der Reiter in der oberen Kopfleiste für Mitglieder sichtbar.
   - *Eigenständiger Admin-Reiter:* In der horizontalen Menüleiste der System-Einstellungen steht Administratoren der eigenständige Reiter **Meisterschaft** (Trophäen-Icon 🏆) zur Verfügung.
   - *Zwei getrennte Verwaltungsbereiche:*
-    - **Turniere:** Übersicht aller aktiven, archivierten und gelöschten Meisterschaften. Über den Button *„Neue Meisterschaft“* (direkt bei den Statusfiltern) führt ein komfortabler Einrichtungsassistent in drei Schritten (Auswahl der Vorlage, Festlegung von Namen und Fristen sowie Zuweisung der Spieler zu Gruppen und Setzplätzen) durch den Turnierstart.
-    - **Turnier-Vorlagen:** Übersicht aller gespeicherten Spielformate.
-      - *Vollwertiger In-Page-Editor:* Beim Klick auf *„Neue Vorlage erstellen“* oder *„Vorlage bearbeiten“* öffnet sich ein übersichtliches, ganzseitiges Editor-Formular direkt auf der Admin-Seite. Über den Button *„← Zurück zur Vorlagen-Übersicht“* oben links oder im Fußbereich gelangt man jederzeit ohne Speichern zurück zur Liste.
-      - *Standardisiertes Match-Format:* Meisterschaftsspiele folgen stets der offiziellen Regelung (2 Gewinnsätze / Best of 3 mit Match-Tie-Break bis 10 Punkte als 3. Entscheidungssatz). Manuelle Format-Konfigurationen sind daher nicht nötig und wurden zugunsten maximaler Übersichtlichkeit aus dem Formular entfernt.
-      - *Grunddaten (Titel und Regelwerk):*
-        - **Disziplin:** Schnelle Auswahl über ein sauberes Dropdown (*„Einzel (1 vs. 1)“* oder *„Doppel (2 vs. 2)“*) ohne störende Schaltflächen oder Icons.
-        - **Regel bei Punktgleichstand:** Unkomplizierte Auswahl zwischen dem *Direkten Vergleich* und der *Satz- & Spieledifferenz* in einem kompakten Auswahlfeld ohne überflüssige Zusatztexte.
-      - *Chronologische Phasen-Pipeline:* Die einzelnen Stufen des Turniers sind von oben nach unten geordnet und mit dezenten Flusslinien samt Pfeil (↓) verknüpft. Über Pfeiltasten (nach oben / unten) kann der Administrator die Reihenfolge flexibel anpassen.
-      - *Abschluss-Zusammenfassung des Turniermodus (Bento-Karte):* Am Ende der Pipeline fasst eine eigenständige Bento-Karte die gesamte Kette in klarer Vereinssprache zusammen (z. B. *„1. Gruppenphase: 2 Gruppen à 4 Spieler ➔ 2. K.-o.-Phase: 4 Teilnehmer im K.-o.-Modus ➔ 3. Finaltag: Großes Finale & Spiel um Platz 3“*) inklusive Bestätigungs-Badge (*„✓ Pipeline schlüssig: 4 Aufsteiger füllen das 4er-Feld exakt“*).
-      - *Phasen am Pipeline-Ende anhängen:* Über die gestrichelte Aktions-Kachel am Ende der Kette lassen sich weitere Gruppenphasen, K.-o.-Endrunden oder ein *Finaltag / Event* chronologisch anfügen.
-      - *Kompakte Datums- und Fristen-Eingabe:*
-        - **Reguläre Phasen (Gruppenphase, K.-o.-Runden):** Kompaktes Inline-Feld mit dem Label *„Zu spielen bis“* ohne störenden Erläuterungstext.
-        - **Finaltag / Event:** Kompaktes Inline-Feld mit dem Label *„Datum“*.
-        - **Keine doppelten Namensfelder & Auto-Synchronisation:** Der editierbare Phasenname direkt im Karten-Header dient als eindeutige Benennung; redundante Zweitfelder wie „Rundenbezeichnung“ entfallen.
-      - *Strikte Trennung von K.-o.-Runden:* Jede K.-o.-Karte repräsentiert genau eine konkrete Stufe mit eigener Frist (*Achtelfinale: 16 Spieler / 8 Matches*, *Viertelfinale: 8 Spieler / 4 Matches*, *Halbfinale: 4 Spieler / 2 Matches*, *Finale: 2 Spieler / 1 Match*). Beim Ändern der Stufe synchronisiert sich der Phasentitel oben links automatisch mit der gewählten Rundenbezeichnung (z. B. *„Halbfinale“*), bleibt aber frei anpassbar.
-      - *Modulare Platzierungsspiele am Finaltag (Ausspielungs-Tiefe):*
-        - Das starre Dropdown früherer Versionen wurde durch eine dynamische Einstellung *„Ausspielung der Plätze bis:“* ersetzt.
-        - Die Optionen berechnen sich automatisch anhand der Teilnehmerzahl der Vorrunde in 2er-Schritten (*„Nur Finale (Platz 1 & 2)“*, *„+ Spiel um Platz 3“*, *„+ Spiel um Platz 5“*, *„+ Spiel um Platz 7“* usw.).
-        - Eine informative Infobox zeigt unmittelbar an, wie viele Matches angesetzt sind und welche Plätze die Teilnehmer am Event-Tag ausspielen (z. B. *„Insgesamt 4 Matches am Finaltag angesetzt. Alle 8 teilnehmenden Mitglieder bestreiten ihr jeweiliges Platzierungsspiel.“*).
-        - Das Feld *„Datum“* mit Kalender-Picker legt das genaue Event-Datum fest.
+    - **Turniere:** Übersicht aller aktiven, archivierten und gelöschten Meisterschaften (standardmäßig wird *Aktiv* angezeigt). Über den Button *„Neue Meisterschaft“* führt ein komfortabler Einrichtungsassistent in drei Schritten (Auswahl der Vorlage, Festlegung von Namen und Fristen sowie Zuweisung der Spieler zu Gruppen und Setzplätzen) durch den Turnierstart.
+      - *Erst archivieren, dann löschen:* Laufende (aktive) Turniere lassen sich nicht direkt löschen – sie müssen zunächst über *„Archivieren“* in das Archiv verschoben werden. Erst auf archivierten Turnierkarten steht das Papierkorb-Symbol zur Verfügung, mit dem das Turnier ohne zusätzliche Sicherheitsabfrage sofort in den 30-Tage-Papierkorb verschoben wird.
+    - **Turniervorlagen:** Übersicht aller gespeicherten Spielformate, aufgeteilt in *Aktiv* und *Papierkorb* (30 Tage Aufbewahrungsfrist).
+      - *Schlanker zweispaltiger Editor:* Beim Klick auf *„Neue Vorlage“* oder das Bearbeiten-Symbol öffnet sich das Editor-Formular direkt auf der Admin-Seite. Links stehen kompakt die **Grunddaten** (Titel, Disziplin *„Einzel (1 vs. 1)“* bzw. *„Doppel (2 vs. 2)“* und *„Regel bei Punktgleichstand“* sowie der Hinweis auf das feste Best-of-3-Satzformat mit Match-Tiebreak). Rechts liegt die **Phasenpipeline** samt kompaktem Prüfhinweis in der Kopfzeile (*„Phasenübergänge schlüssig“* bzw. Warnung bei Abweichungen). Alle Aktions-Buttons (*Abbrechen*, *Vorlage speichern* bzw. *Als neue Vorlage duplizieren* bei gesperrten Vorlagen) sitzen gebündelt in der oberen Kopfzeile.
+      - *Chronologische Phasen-Pipeline:* Die einzelnen Stufen des Turniers (Gruppenphase, K.-o.-Runde, Finaltag / Event) sind von oben nach unten geordnet und über dezente Pfeile verknüpft. Über die Pfeiltasten (nach oben / unten) in der jeweiligen Phasen-Kopfzeile lässt sich die Reihenfolge flexibel anpassen; über die Leiste *„Phase hinzufügen“* am Ende lassen sich weitere Phasen anfügen.
+      - *Strikte Trennung von K.-o.-Runden:* Jede K.-o.-Karte repräsentiert genau eine konkrete Stufe (*Achtelfinale: 16 Spieler / 8 Matches*, *Viertelfinale: 8 Spieler / 4 Matches*, *Halbfinale: 4 Spieler / 2 Matches*, *Finale: 2 Spieler / 1 Match*). Beim Ändern der Stufe synchronisiert sich der Phasentitel automatisch mit der gewählten Rundenbezeichnung, bleibt aber frei anpassbar.
+      - *Modulare Platzierungsspiele am Finaltag (Ausspielungs-Tiefe):* Über die Einstellung *„Ausspielung der Plätze bis:“* berechnen sich die möglichen Platzierungsspiele automatisch anhand der Teilnehmerzahl in 2er-Schritten (*„Nur Finale (Platz 1 & 2)“*, *„+ Spiel um Platz 3“* usw.) und zeigen direkt an, wie viele Matches am Finaltag gespielt werden.
+      - *Vorlagen-Schutz & Papierkorb:* Vorlagen, die in aktiven oder archivierten Meisterschaften verwendet werden, zeigen oben rechts ein dezentes Schlosssymbol und sind schreibgeschützt (über *„Als neue Vorlage duplizieren“* oder das Kopier-Symbol lässt sich jedoch sofort eine bearbeitbare Kopie erstellen). Ungesperrte Vorlagen können über das Papierkorb-Symbol ohne Rückfrage sofort in den 30-Tage-Papierkorb verschoben und dort bei Bedarf mit einem Klick wiederhergestellt werden.
 - **Turnier-Fortschrittsdiagramm ("Turnier-Reise"):**
   - Oben in der Meisterschaftsansicht visualisiert ein interaktiver Stepper den gesamten Turnierablauf von der ersten Gruppenphase bis zum Finale.
   - Jede Phase zeigt ihren aktuellen Bearbeitungsstand (z. B. *„6 / 12 Spiele absolviert“* mit Fortschrittsbalken), den Phasenstatus (*Abgeschlossen*, *Aktiv*, *Bevorstehend*) sowie Fristen oder Event-Termine.
   - Mit einem Klick auf eine Phase im Diagramm springt die Ansicht direkt zum passenden Reiter (z. B. Gruppenphase oder K.-o.-Baum).
-  - *Vorlagen-Schutz (Gesperrt bei Verwendung):* Vorlagen, die bereits in aktiven oder archivierten Meisterschaften zum Einsatz kommen, werden automatisch mit einem Schlosssymbol geschützt (`Gesperrt`). So wird verhindert, dass laufende Wettbewerbe nachträglich verfälscht werden. Mit einem Klick auf *„Duplizieren“* lässt sich jedoch sofort eine bearbeitbare Kopie erstellen.
-  - *Papierkorb mit 30-Tage-Frist:* Gelöschte Meisterschaften verbleiben 30 Tage lang im Papierkorb und können mit einem Klick samt aller Ergebnisse und Historien wiederhergestellt werden, bevor sie endgültig bereinigt werden.
+  - *Papierkorb mit 30-Tage-Frist:* Sowohl gelöschte Meisterschaften (nach vorheriger Archivierung) als auch gelöschte ungesperrte Vorlagen verbleiben 30 Tage lang im jeweiligen Papierkorb und können mit einem Klick samt aller zugehörigen Daten wiederhergestellt werden, bevor sie automatisch endgültig bereinigt werden.
 

@@ -374,17 +374,6 @@ export const ChampionshipMatchAuditDrawer: React.FC<ChampionshipMatchAuditDrawer
               )}
             </div>
           </div>
-
-          {/* Drawer Footer */}
-          <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end items-center shrink-0">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              Schließen
-            </button>
-          </div>
         </div>
       </div>
     </div>

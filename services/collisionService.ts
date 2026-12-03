@@ -315,6 +315,8 @@ export function formatCollisionMessage(
   return `Buchung nicht möglich: ${playerName} ist im gewählten Zeitraum (${startTime} - ${endTime} Uhr) bereits in einem anderen Spiel auf ${courtDisplay} gebucht.`;
 }
 
+const COLLISION_CACHE_TTL_MS = 20_000;
+
 // In-memory cache for cross-club data on a given date to keep UI interactions blazing fast
 const dateCache = new Map<
   string,
@@ -322,22 +324,52 @@ const dateCache = new Map<
     timestamp: number;
     matches: LeagueMatch[];
     bookingsByClub: Record<string, Booking[]>;
+    queriedClubs: Set<string>;
   }
 >();
 
+// Deduplicates concurrent fetches for the exact same date & club set
+const inFlightFetches = new Map<
+  string,
+  Promise<{ matches: LeagueMatch[]; bookingsByClub: Record<string, Booking[]> }>
+>();
+
+/**
+ * Invalidates cached cross-club appointments for a specific date or all dates.
+ */
+export function invalidateCollisionCache(date?: string): void {
+  if (date) {
+    dateCache.delete(date);
+  } else {
+    dateCache.clear();
+  }
+}
+
+/**
+ * Returns cached cross-club appointments synchronously if still fresh, or null.
+ */
+export function getCachedCrossClubAppointments(
+  date: string
+): { matches: LeagueMatch[]; bookingsByClub: Record<string, Booking[]> } | null {
+  if (!date) return null;
+  const cached = dateCache.get(date);
+  if (cached && Date.now() - cached.timestamp < COLLISION_CACHE_TTL_MS) {
+    return { matches: cached.matches, bookingsByClub: cached.bookingsByClub };
+  }
+  return null;
+}
+
 /**
  * Fetches all scheduled league matches and club bookings for a given date.
- * Cached for 5 seconds to prevent redundant round-trips during rapid UI adjustments.
+ * Skips excludeClubId (e.g., current active club already live in memory),
+ * deduplicates concurrent calls, and caches results for 20 seconds.
  */
 export async function fetchCrossClubAppointments(
   date: string,
-  knownClubIds?: string[]
+  knownClubIds?: string[],
+  excludeClubId?: string
 ): Promise<{ matches: LeagueMatch[]; bookingsByClub: Record<string, Booking[]> }> {
-  const cached = dateCache.get(date);
-  if (cached && Date.now() - cached.timestamp < 5000) {
-    return { matches: cached.matches, bookingsByClub: cached.bookingsByClub };
-  }
-
+  const excludedCanon = excludeClubId ? getCanonicalClubId(excludeClubId) : '';
   const allClubsToQuery = Array.from(
     new Set([
       'sv-neuhausen',
@@ -345,51 +377,110 @@ export async function fetchCrossClubAppointments(
       'tcsportsgeist',
       ...(knownClubIds || []).map(getCanonicalClubId),
     ])
-  ).filter(Boolean);
+  ).filter((cId) => Boolean(cId) && cId !== excludedCanon);
 
-  // 1. Fetch scheduled league matches for this date
-  let matches: LeagueMatch[] = [];
-  try {
-    const qMatches = query(
-      collection(db, 'league_matches'),
-      where('scheduledDate', '==', date)
-    );
-    const snapMatches = await getDocs(qMatches);
-    snapMatches.forEach((d) => {
-      const m = { ...d.data(), id: d.id } as LeagueMatch;
-      if (m.status !== 'cancelled') {
-        matches.push(m);
-      }
-    });
-  } catch (err) {
-    console.warn('Failed to query league_matches for collision check:', err);
+  const cached = dateCache.get(date);
+  const isCacheFresh = Boolean(cached && Date.now() - cached.timestamp < COLLISION_CACHE_TTL_MS);
+
+  if (isCacheFresh && cached) {
+    const missingClubs = allClubsToQuery.filter((cId) => !cached.queriedClubs.has(cId));
+    if (missingClubs.length === 0) {
+      return { matches: cached.matches, bookingsByClub: cached.bookingsByClub };
+    }
   }
 
-  // 2. Fetch bookings across all active clubs for this date
-  const bookingsByClub: Record<string, Booking[]> = {};
-  await Promise.all(
-    allClubsToQuery.map(async (cId) => {
-      try {
-        const qBookings = query(
-          collection(db, 'vereine', cId, 'bookings'),
-          where('date', '==', date)
-        );
-        const snap = await getDocs(qBookings);
-        const list: Booking[] = [];
-        snap.forEach((d) => {
-          list.push({ ...d.data(), id: d.id } as Booking);
-        });
-        bookingsByClub[cId] = list;
-      } catch (err) {
-        // Silent fallback - club may be unreachable or empty
-        bookingsByClub[cId] = [];
-      }
-    })
-  );
+  const requestKey = `${date}::${[...allClubsToQuery].sort().join(',')}`;
+  const existingPromise = inFlightFetches.get(requestKey);
+  if (existingPromise) {
+    return existingPromise;
+  }
 
-  const result = { matches, bookingsByClub };
-  dateCache.set(date, { timestamp: Date.now(), ...result });
-  return result;
+  const fetchPromise = (async () => {
+    const clubsNeeded =
+      isCacheFresh && cached
+        ? allClubsToQuery.filter((cId) => !cached.queriedClubs.has(cId))
+        : allClubsToQuery;
+
+    // 1. Fetch scheduled league matches for this date (only if not already fresh)
+    let matches: LeagueMatch[] = isCacheFresh && cached ? cached.matches : [];
+    const bookingsByClub: Record<string, Booking[]> =
+      isCacheFresh && cached ? { ...cached.bookingsByClub } : {};
+    const queriedClubs =
+      isCacheFresh && cached ? new Set<string>(cached.queriedClubs) : new Set<string>();
+
+    const matchesPromise =
+      isCacheFresh && cached
+        ? Promise.resolve(null)
+        : (async () => {
+            try {
+              const qMatches = query(
+                collection(db, 'league_matches'),
+                where('scheduledDate', '==', date)
+              );
+              const snapMatches = await getDocs(qMatches);
+              const fetched: LeagueMatch[] = [];
+              snapMatches.forEach((d) => {
+                const m = { ...d.data(), id: d.id } as LeagueMatch;
+                if (m.status !== 'cancelled') {
+                  fetched.push(m);
+                }
+              });
+              matches = fetched;
+            } catch (err) {
+              console.warn('Failed to query league_matches for collision check:', err);
+            }
+          })();
+
+    // 2. Fetch bookings across needed clubs for this date in parallel with matches
+    const clubsPromise = Promise.all(
+      clubsNeeded.map(async (cId) => {
+        try {
+          const qBookings = query(
+            collection(db, 'vereine', cId, 'bookings'),
+            where('date', '==', date)
+          );
+          const snap = await getDocs(qBookings);
+          const list: Booking[] = [];
+          snap.forEach((d) => {
+            list.push({ ...d.data(), id: d.id } as Booking);
+          });
+          bookingsByClub[cId] = list;
+        } catch (err) {
+          bookingsByClub[cId] = [];
+        } finally {
+          queriedClubs.add(cId);
+        }
+      })
+    );
+
+    await Promise.all([matchesPromise, clubsPromise]);
+
+    dateCache.set(date, {
+      timestamp: Date.now(),
+      matches,
+      bookingsByClub,
+      queriedClubs,
+    });
+
+    return { matches, bookingsByClub };
+  })().finally(() => {
+    inFlightFetches.delete(requestKey);
+  });
+
+  inFlightFetches.set(requestKey, fetchPromise);
+  return fetchPromise;
+}
+
+/**
+ * Fire-and-forget prefetcher to warm up cross-club appointments when opening modals or changing dates.
+ */
+export function prefetchCrossClubAppointments(
+  date: string,
+  knownClubIds?: string[],
+  excludeClubId?: string
+): void {
+  if (!date) return;
+  fetchCrossClubAppointments(date, knownClubIds, excludeClubId).catch(() => {});
 }
 
 /**
@@ -541,14 +632,18 @@ export async function checkPlayerCollisionAsync(
 ): Promise<PlayerCollision | null> {
   const { date, currentClubId, currentClubBookings, knownClubIds } = params;
 
-  // Fetch cross-club appointments
-  const { matches, bookingsByClub } = await fetchCrossClubAppointments(
+  // Skip querying currentClubId over the network when live currentClubBookings are provided
+  const excludeClub = currentClubId && currentClubBookings ? currentClubId : undefined;
+  const { matches, bookingsByClub: rawBookingsByClub } = await fetchCrossClubAppointments(
     date,
-    knownClubIds
+    knownClubIds,
+    excludeClub
   );
 
+  const bookingsByClub = { ...rawBookingsByClub };
+
   // If current club bookings were passed from local state, merge them to have the freshest data
-  if (currentClubId && currentClubBookings && currentClubBookings.length > 0) {
+  if (currentClubId && currentClubBookings) {
     const cKey = getCanonicalClubId(currentClubId);
     bookingsByClub[cKey] = currentClubBookings;
   }

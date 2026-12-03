@@ -66,7 +66,7 @@
     "tournaments": "Events",
     "events": "Events",
     "ranking": "Rankings",
-    "championship": "Club Championship",
+    "championship": "Championship",
     "league": "Club League",
     "guests": "Guest Bookings",
     "spielpartner": "Match Partners",
@@ -617,7 +617,7 @@
         "desc": "Visual pyramid player rankings."
       },
       "championship": {
-        "label": "Club Championship",
+        "label": "Championship",
         "desc": "Official club tournament (templates, group stages & knockout rounds)."
       },
       "league": {
@@ -987,6 +987,9 @@
       "youthAgeThreshold": "Age limit for children / youth",
       "youthAgeThresholdHelp": "Persons younger than this age count as children/youth.",
       "youthAgeThresholdPlaceholder": "18",
+      "paymentNoteLabel": "Payment Instructions Note (optional)",
+      "paymentNoteHelp": "Displayed below the guest fee on chargeable guest bookings and in the guest games overview. Leave empty to hide.",
+      "paymentNotePlaceholder": "e.g. Please pay the board at the next opportunity",
       "standardTariff": "Standard Rate",
       "dragPriorityTitle": "Drag and drop to reorder priority",
       "slotOption1": "1 Slot (60 min. / 1h)",
@@ -1608,7 +1611,7 @@
     "player": "Player"
   },
   "championship": {
-    "title": "Club Championship",
+    "title": "Championship",
     "groups": "Group Stage",
     "knockout": "Knockout Stage",
     "finals": "Finals",

@@ -55,7 +55,12 @@ interface Props {
     hasBallMachine: boolean,
     guestCount: number,
     editingId?: string,
-    comment?: string
+    comment?: string,
+    sendEditNotification?: boolean,
+    adultGuestCount?: number,
+    youthGuestCount?: number,
+    selectedResourceIds?: string[],
+    options?: { skipCollisionCheck?: boolean }
   ) => Promise<string | null>;
 }
 

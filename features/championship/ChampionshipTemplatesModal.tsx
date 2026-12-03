@@ -97,7 +97,7 @@ export const ChampionshipTemplatesModal: React.FC<ChampionshipTemplatesModalProp
 
         {/* List */}
         <div className="p-6 overflow-y-auto space-y-3 flex-1">
-          {templates.map((tpl) => (
+          {templates.filter((t) => t.status !== 'trash').map((tpl) => (
             <div
               key={tpl.id}
               className="p-4 bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
