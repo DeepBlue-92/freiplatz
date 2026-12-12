@@ -3,6 +3,7 @@ import {
   Match,
   Participant,
   TieBreakRuleType,
+  WithdrawalRuleType,
   GroupStandingRow,
   TournamentStageConfig,
   TournamentTemplate,
@@ -48,6 +49,7 @@ export function createDefaultTemplate(tenantId: string): TournamentTemplate {
       },
     ],
     tieBreakRule: 'head_to_head',
+    withdrawalRule: 'keep_played_walkover_open',
     matchFormat: {
       setsToWin: 2,
       tiebreakAt: 6,
@@ -66,7 +68,8 @@ export function createDefaultTemplate(tenantId: string): TournamentTemplate {
  */
 export function getEffectiveMatchesWithWalkovers(
   matches: Match[],
-  participants: Participant[]
+  participants: Participant[],
+  withdrawalRule: WithdrawalRuleType = 'keep_played_walkover_open'
 ): Match[] {
   const withdrawnMap = new Map<string, Participant>();
   for (const p of participants) {
@@ -80,16 +83,38 @@ export function getEffectiveMatchesWithWalkovers(
   }
 
   return matches.map((match) => {
-    // If match is already completed, do not alter its existing result
-    if (match.status === 'completed' && match.result) {
-      return match;
-    }
-
     const p1Withdrawn = match.participant1Id ? withdrawnMap.has(match.participant1Id) : false;
     const p2Withdrawn = match.participant2Id ? withdrawnMap.has(match.participant2Id) : false;
 
-    // Only apply if at least one participant is withdrawn and match has 2 participants
+    // Preserve already completed matches unless annul_all_walkover is configured
+    const isRegularCompleted = match.status === 'completed' && !!match.result && !match.result.isWalkover;
+    if (isRegularCompleted && withdrawalRule === 'keep_played_walkover_open') {
+      return match;
+    }
+
+    // If both participants withdrew, do not award a walkover win to either
+    if (p1Withdrawn && p2Withdrawn) {
+      return {
+        ...match,
+        status: 'scheduled',
+        result: null,
+      };
+    }
+
+    // If match is already a walkover matching the active side, keep it as-is
+    if (match.status === 'walkover' && match.result) {
+      return match;
+    }
+
+    // Only apply if exactly one participant is withdrawn and match has 2 participants
     if (match.participant1Id && match.participant2Id && (p1Withdrawn || p2Withdrawn)) {
+      const withdrawnParticipant = p1Withdrawn
+        ? withdrawnMap.get(match.participant1Id)
+        : withdrawnMap.get(match.participant2Id);
+      const reasonText =
+        withdrawnParticipant?.withdrawnReason ||
+        'Aufgabe / Verletzung (automatische 6:0, 6:0 Wertung)';
+
       if (p1Withdrawn && !p2Withdrawn) {
         const sets: MatchSetScore[] = [
           { setNumber: 1, player1Games: 0, player2Games: 6 },
@@ -102,7 +127,7 @@ export function getEffectiveMatchesWithWalkovers(
             winnerParticipantId: match.participant2Id,
             sets,
             isWalkover: true,
-            walkoverReason: 'Aufgabe / Verletzung (automatische 6:0, 6:0 Wertung)',
+            walkoverReason: reasonText,
             enteredByUserId: 'system',
             enteredByUserName: 'Turniersystem',
             enteredAt: new Date().toISOString(),
@@ -122,7 +147,7 @@ export function getEffectiveMatchesWithWalkovers(
             winnerParticipantId: match.participant1Id,
             sets,
             isWalkover: true,
-            walkoverReason: 'Aufgabe / Verletzung (automatische 6:0, 6:0 Wertung)',
+            walkoverReason: reasonText,
             enteredByUserId: 'system',
             enteredByUserName: 'Turniersystem',
             enteredAt: new Date().toISOString(),
@@ -149,9 +174,14 @@ export function calculateGroupStandings(
   allMatches: Match[],
   participants: Participant[],
   tieBreakRule: TieBreakRuleType = 'head_to_head',
-  advancingSlots = 2
+  advancingSlots = 2,
+  withdrawalRule: WithdrawalRuleType = 'keep_played_walkover_open'
 ): GroupStandingRow[] {
-  const effectiveMatches = getEffectiveMatchesWithWalkovers(allMatches, participants);
+  const effectiveMatches = getEffectiveMatchesWithWalkovers(
+    allMatches,
+    participants,
+    withdrawalRule
+  );
   const groupMatches = effectiveMatches.filter((m) => m.groupId === group.id);
   const participantMap = new Map<string, Participant>(participants.map((p) => [p.id, p]));
 
@@ -406,7 +436,9 @@ export function generateKnockoutMatches(
  * Automatically propagates winners from earlier KO rounds (or groups) to downstream matches.
  */
 export function propagateWinnersInTournament(matches: Match[], stages: TournamentStageConfig[]): Match[] {
-  const koStages = stages.filter((s) => s.type === 'knockout').sort((a, b) => a.order - b.order);
+  const koStages = stages
+    .filter((s) => s.type === 'knockout' || s.type === 'finals_day' || s.isFinalsDay)
+    .sort((a, b) => a.order - b.order);
   if (koStages.length < 2) return matches;
 
   const updatedMatches = [...matches];
@@ -415,25 +447,82 @@ export function propagateWinnersInTournament(matches: Match[], stages: Tournamen
     const currentStage = koStages[i];
     const nextStage = koStages[i + 1];
 
-    const currentMatches = updatedMatches.filter((m) => m.stageId === currentStage.id);
-    const nextMatches = updatedMatches.filter((m) => m.stageId === nextStage.id);
+    const currentMatches = updatedMatches
+      .filter((m) => m.stageId === currentStage.id)
+      .sort((a, b) => (a.matchNumberInStage || 0) - (b.matchNumberInStage || 0));
+    const nextMatches = updatedMatches
+      .filter((m) => m.stageId === nextStage.id)
+      .sort((a, b) => (a.matchNumberInStage || 0) - (b.matchNumberInStage || 0));
 
-    // E.g. Semis (2 matches) -> Final (1 match)
-    if (currentMatches.length === 2 && nextMatches.length === 1) {
+    if (currentMatches.length === 0 || nextMatches.length === 0) continue;
+
+    // Standard halving KO progression (e.g. 4 QF -> 2 SF, or 2 SF -> 1 Final)
+    if (currentMatches.length === nextMatches.length * 2) {
+      for (let mIdx = 0; mIdx < nextMatches.length; mIdx++) {
+        const mA = currentMatches[mIdx * 2];
+        const mB = currentMatches[mIdx * 2 + 1];
+        const target = nextMatches[mIdx];
+
+        const winner1 = mA?.result?.winnerParticipantId || null;
+        const winner2 = mB?.result?.winnerParticipantId || null;
+
+        if (target.participant1Id !== winner1 || target.participant2Id !== winner2) {
+          const targetIdx = updatedMatches.findIndex((m) => m.id === target.id);
+          if (targetIdx !== -1) {
+            updatedMatches[targetIdx] = {
+              ...target,
+              participant1Id: winner1,
+              participant2Id: winner2,
+            };
+          }
+        }
+      }
+      continue;
+    }
+
+    // Semifinals (2 matches) -> Finals Day with Grand Final + 3rd place match (2+ matches)
+    if (
+      currentMatches.length === 2 &&
+      (nextStage.type === 'finals_day' || nextStage.isFinalsDay) &&
+      nextMatches.length >= 2
+    ) {
       const semi1 = currentMatches[0];
       const semi2 = currentMatches[1];
-      const finalMatch = nextMatches[0];
+      const grandFinal = nextMatches[0];
+      const thirdPlaceMatch = nextMatches[1];
 
       const winner1 = semi1.result?.winnerParticipantId || null;
       const winner2 = semi2.result?.winnerParticipantId || null;
 
-      if (finalMatch.participant1Id !== winner1 || finalMatch.participant2Id !== winner2) {
-        const finalIdx = updatedMatches.findIndex((m) => m.id === finalMatch.id);
-        if (finalIdx !== -1) {
-          updatedMatches[finalIdx] = {
-            ...finalMatch,
+      if (grandFinal.participant1Id !== winner1 || grandFinal.participant2Id !== winner2) {
+        const idx = updatedMatches.findIndex((m) => m.id === grandFinal.id);
+        if (idx !== -1) {
+          updatedMatches[idx] = {
+            ...grandFinal,
             participant1Id: winner1,
             participant2Id: winner2,
+          };
+        }
+      }
+
+      const loser1 = winner1
+        ? winner1 === semi1.participant1Id
+          ? semi1.participant2Id
+          : semi1.participant1Id
+        : null;
+      const loser2 = winner2
+        ? winner2 === semi2.participant1Id
+          ? semi2.participant2Id
+          : semi2.participant1Id
+        : null;
+
+      if (thirdPlaceMatch.participant1Id !== loser1 || thirdPlaceMatch.participant2Id !== loser2) {
+        const idx3 = updatedMatches.findIndex((m) => m.id === thirdPlaceMatch.id);
+        if (idx3 !== -1) {
+          updatedMatches[idx3] = {
+            ...thirdPlaceMatch,
+            participant1Id: loser1,
+            participant2Id: loser2,
           };
         }
       }

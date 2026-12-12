@@ -415,7 +415,7 @@ const Layout: React.FC<LayoutProps> = ({
 
         <div className="absolute inset-0 flex items-center z-20 pointer-events-none">
           <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-4 flex items-center justify-between gap-4 transition-all duration-300 ease-in-out pointer-events-auto">
-            <div className="flex items-center gap-4 min-w-0 shrink transition-all duration-300 ease-in-out">
+            <div className="flex items-center gap-4 flex-1 min-w-0 transition-all duration-300 ease-in-out">
               <motion.div
                 ref={topLeftDropdownRef}
                 layout
@@ -521,13 +521,9 @@ const Layout: React.FC<LayoutProps> = ({
               </motion.div>
 
               {desktopNav && (
-                <motion.div 
-                  layout 
-                  transition={{ layout: { duration: 0.3, ease: "easeInOut" } }} 
-                  className="flex items-center min-w-0 transition-all duration-300 ease-in-out"
-                >
+                <div className="flex items-center flex-1 min-w-0">
                   {desktopNav}
-                </motion.div>
+                </div>
               )}
             </div>
 

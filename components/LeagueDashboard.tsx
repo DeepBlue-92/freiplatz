@@ -7,6 +7,7 @@ import { applyDecay } from '../services/leagueEngine';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { PlayerContactModal } from './PlayerContactModal';
+import { LoadingStateCard } from './common/LoadingStateCard';
 import { PointsHistoryModal } from './PointsHistoryModal';
 import { LeagueResultDrawer } from './LeagueResultDrawer';
 import { PointsRankChart } from './PointsRankChart';
@@ -36,6 +37,7 @@ import {
   calculateLeaguePlayerLivePoints,
 } from '../utils/playerHelper';
 import { getCanonicalClubId } from '../lib/userUtils';
+import { useConfirm } from '../contexts/ConfirmContext';
 
 interface Props {
   currentUser: User;
@@ -95,6 +97,8 @@ export function LeagueDashboard({ currentUser, clubId, users, settings, bookings
     return [];
   });
 
+  const confirm = useConfirm();
+  const [actionError, setActionError] = useState<string | null>(null);
   const [globalSettings, setGlobalSettings] = useState<GlobalSystemSettings | null>(null);
 
   useEffect(() => {
@@ -392,15 +396,22 @@ export function LeagueDashboard({ currentUser, clubId, users, settings, bookings
   };
 
   const handleCancelMatchResult = async (match: LeagueMatch) => {
-    if (!window.confirm("Möchtest du dieses Matchergebnis wirklich stornieren? Die vergebenen Ranglistenpunkte werden zurückgesetzt und das Spiel wird wieder als geplantes Match markiert.")) {
+    const confirmed = await confirm({
+      title: "Matchergebnis stornieren",
+      message: "Möchtest du dieses Matchergebnis wirklich stornieren? Die vergebenen Ranglistenpunkte werden zurückgesetzt und das Spiel wird wieder als geplantes Match markiert.",
+      confirmLabel: "Ergebnis stornieren",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
+    setActionError(null);
     try {
       await cancelLeagueMatchResult(match.id, currentUser.id);
       window.dispatchEvent(new Event('league-result-added'));
     } catch (err: any) {
       console.error('Fehler beim Stornieren:', err);
-      alert('Fehler beim Stornieren des Matches: ' + (err?.message || err));
+      setActionError('Fehler beim Stornieren des Matches: ' + (err?.message || err));
     }
   };
 
@@ -657,7 +668,11 @@ export function LeagueDashboard({ currentUser, clubId, users, settings, bookings
   const activeScheduledMatch = upcomingAndRecentMatches.find(m => m.status === 'scheduled') || null;
 
   if (loading) {
-    return <div className="p-8 text-center text-slate-500">Profil wird geladen...</div>;
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-6">
+        <LoadingStateCard message="Hobbyliga wird geladen..." />
+      </div>
+    );
   }
 
   if (showPointsDetail) {
@@ -684,7 +699,15 @@ export function LeagueDashboard({ currentUser, clubId, users, settings, bookings
 
   return (
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow min-h-0 lg:animate-in lg:fade-in lg:duration-500">
-      
+      {actionError && (
+        <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="text-rose-600 hover:text-rose-900 cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* 1. BANNER-HERO-HEADER */}
       <HobbyligaBanner
         title={globalSettings?.leagueTitle || 'Hobbyliga'}

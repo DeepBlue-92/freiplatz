@@ -4,8 +4,9 @@ import fs from "fs";
 import crypto from "crypto";
 import { GoogleGenAI } from "@google/genai";
 import { createServer as createViteServer } from "vite";
-import { doc, getDoc, updateDoc, collection, getDocs, query, where, setDoc, deleteDoc } from "firebase/firestore";
-import { db, ensureServerAuthenticated, activeFirebaseConfig } from "./lib/firebase";
+import { doc, getDoc, updateDoc, collection, getDocs, query, where, setDoc, deleteDoc, deleteField } from "firebase/firestore";
+import { db, auth, ensureServerAuthenticated, activeFirebaseConfig } from "./lib/firebase";
+import { fetchUserDocWithToken } from "./services/firestoreRest";
 import {
   sendNotificationMail,
   getAllTemplates,
@@ -78,10 +79,31 @@ async function startServer() {
   // JSON parsing middleware
   app.use(express.json());
 
-  // MIDDLEWARE: Exclude public & feed routes from any auth checks and enforce CORS
+  const PUBLIC_FEED_PREFIXES = ["/feed/", "/api/public/feeds/", "/api/feed/"];
+  const isPublicFeedPath = (reqPath: string) =>
+    PUBLIC_FEED_PREFIXES.some((prefix) => reqPath.startsWith(prefix));
+
+  // MIDDLEWARE: Strict CORS (wildcard only for public anonymous feeds; same-host origin for authenticated APIs)
   app.use((req, res, next) => {
     if (req.path.startsWith("/api/") || req.path.startsWith("/feed/")) {
-      res.setHeader("Access-Control-Allow-Origin", "*");
+      if (isPublicFeedPath(req.path)) {
+        res.setHeader("Access-Control-Allow-Origin", "*");
+      } else {
+        const origin = req.headers.origin;
+        const host = req.get("host");
+        if (typeof origin === "string" && origin) {
+          try {
+            const originUrl = new URL(origin);
+            const isLocal = originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1";
+            if ((host && originUrl.host === host) || isLocal) {
+              res.setHeader("Access-Control-Allow-Origin", origin);
+              res.setHeader("Vary", "Origin");
+            }
+          } catch {
+            // Ignore malformed Origin header
+          }
+        }
+      }
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
       if (req.method === "OPTIONS") {
@@ -91,6 +113,271 @@ async function startServer() {
     next();
   });
 
+  // PASSWORD HASHING & LOGIN RATE LIMITING HELPERS
+  function hashPasswordScrypt(password: string): string {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+    return `scrypt$${salt}$${derived}`;
+  }
+
+  function verifyScryptHash(password: string, storedHash: string): boolean {
+    const parts = String(storedHash || "").split("$");
+    if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+    const [, salt, hexHash] = parts;
+    if (!salt || !hexHash) return false;
+    try {
+      const expectedBuf = Buffer.from(hexHash, "hex");
+      const derivedBuf = crypto.scryptSync(password, salt, 64);
+      if (expectedBuf.length !== derivedBuf.length) return false;
+      return crypto.timingSafeEqual(expectedBuf, derivedBuf);
+    } catch {
+      return false;
+    }
+  }
+
+  function timingSafeEqualString(a: string, b: string): boolean {
+    const bufA = Buffer.from(a, "utf8");
+    const bufB = Buffer.from(b, "utf8");
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
+  const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  function checkAuthRateLimit(key: string, maxAttempts = 25, windowMs = 5 * 60 * 1000): boolean {
+    const now = Date.now();
+    const entry = authRateBuckets.get(key);
+    if (!entry || now > entry.resetAt) {
+      authRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    if (entry.count >= maxAttempts) {
+      return false;
+    }
+    entry.count += 1;
+    return true;
+  }
+
+  // AUTHENTICATION & AUTHORIZATION HELPERS
+  const SUPERADMIN_EMAILS = new Set([
+    "hujubussunnah32@gmail.com",
+    "patrick.taglinger@gmx.de",
+    "superadmin@system.local",
+  ]);
+
+  let cachedFirebaseCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+  async function getFirebasePublicCerts(): Promise<Record<string, string> | null> {
+    if (cachedFirebaseCerts && Date.now() < cachedFirebaseCerts.expiresAt) {
+      return cachedFirebaseCerts.certs;
+    }
+    try {
+      const certRes = await fetch(
+        "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+      );
+      if (!certRes.ok) return null;
+      const certs = (await certRes.json()) as Record<string, string>;
+      const cacheControl = certRes.headers.get("cache-control") || "";
+      const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
+      const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 60 * 60 * 1000;
+      cachedFirebaseCerts = { certs, expiresAt: Date.now() + ttlMs };
+      return certs;
+    } catch {
+      return null;
+    }
+  }
+
+  interface VerifiedRequestUser {
+    uid: string;
+    email?: string;
+    emailVerified: boolean;
+    userData: Record<string, any> | null;
+  }
+
+  async function verifyBearerUser(req: express.Request): Promise<VerifiedRequestUser | null> {
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!idToken) return null;
+
+    let uid: string | null = null;
+    let email: string | undefined;
+    let emailVerified = false;
+
+    const apiKey = (activeFirebaseConfig as any)?.apiKey;
+    const projectId = (activeFirebaseConfig as any)?.projectId;
+
+    if (apiKey && apiKey !== "missing-api-key") {
+      try {
+        const lookupHeaders: Record<string, string> = { "Content-Type": "application/json" };
+        const originHeader = req.headers.origin || req.headers.referer;
+        if (typeof originHeader === "string" && originHeader) {
+          lookupHeaders["Referer"] = originHeader;
+        }
+        const lookupRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: lookupHeaders,
+            body: JSON.stringify({ idToken }),
+          }
+        );
+        if (lookupRes.ok) {
+          const lookupJson: any = await lookupRes.json();
+          const fbUser = lookupJson?.users?.[0];
+          if (fbUser?.localId) {
+            uid = String(fbUser.localId);
+            email = fbUser.email ? String(fbUser.email).toLowerCase() : undefined;
+            emailVerified = !!fbUser.emailVerified;
+          }
+        } else {
+          const errBody: any = await lookupRes.json().catch(() => ({}));
+          const errMsg = String(errBody?.error?.message || "");
+          if (errMsg.includes("INVALID_ID_TOKEN") || errMsg.includes("TOKEN_EXPIRED") || errMsg.includes("USER_DISABLED")) {
+            return null;
+          }
+        }
+      } catch {
+        // Fall through to cryptographic JWT signature verification below
+      }
+    }
+
+    if (!uid) {
+      const parts = idToken.split(".");
+      if (parts.length !== 3) return null;
+      try {
+        const headerJson = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+        const payloadJson = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+        const kid = String(headerJson.kid || "");
+        const candidateUid = String(payloadJson.user_id || payloadJson.sub || "");
+        const exp = Number(payloadJson.exp || 0);
+        const iat = Number(payloadJson.iat || 0);
+        const aud = String(payloadJson.aud || "");
+        const iss = String(payloadJson.iss || "");
+        const nowSec = Math.floor(Date.now() / 1000);
+
+        if (
+          !kid ||
+          !candidateUid ||
+          (projectId && aud !== projectId) ||
+          (projectId && iss !== `https://securetoken.google.com/${projectId}`) ||
+          exp <= nowSec ||
+          iat > nowSec + 300
+        ) {
+          return null;
+        }
+
+        const certs = await getFirebasePublicCerts();
+        const certPem = certs?.[kid];
+        if (!certPem) return null;
+
+        const verifier = crypto.createVerify("RSA-SHA256");
+        verifier.update(`${parts[0]}.${parts[1]}`);
+        verifier.end();
+        const sigValid = verifier.verify(certPem, parts[2], "base64url");
+        if (!sigValid) return null;
+
+        uid = candidateUid;
+        email = payloadJson.email ? String(payloadJson.email).toLowerCase() : undefined;
+        emailVerified = !!payloadJson.email_verified;
+      } catch {
+        return null;
+      }
+    }
+
+    const serverAuthed = await ensureServerAuthenticated().catch(() => false);
+    let userData: Record<string, any> | null = null;
+    try {
+      if (serverAuthed && auth.currentUser) {
+        const uSnap = await getDoc(doc(db, "users", uid));
+        if (uSnap.exists()) {
+          userData = { id: uSnap.id, ...uSnap.data() };
+        }
+      } else {
+        userData = await fetchUserDocWithToken(uid, email, idToken);
+      }
+
+      if (userData) {
+        if (userData.isSuspended) return null;
+      } else {
+        const isHardcodedSuper =
+          !!email &&
+          (email === "superadmin@system.local" || (emailVerified && SUPERADMIN_EMAILS.has(email)));
+        if (!isHardcodedSuper) return null;
+      }
+    } catch {
+      return null;
+    }
+
+    return { uid, email, emailVerified, userData };
+  }
+
+  function isSuperAdminUser(u: VerifiedRequestUser): boolean {
+    const email = (u.email || "").toLowerCase();
+    if (email) {
+      if (email === "superadmin@system.local") {
+        return true;
+      }
+      if (u.emailVerified && SUPERADMIN_EMAILS.has(email)) {
+        return true;
+      }
+    }
+    const role = String(u.userData?.role || "").toLowerCase();
+    return role === "super-admin" || role === "superadmin" || role === "super_admin";
+  }
+
+  function isClubMemberUser(u: VerifiedRequestUser, vereinsId: string): boolean {
+    if (isSuperAdminUser(u)) return true;
+    const norm = getNormalizedVereinsId(vereinsId);
+    const data = u.userData;
+    if (!data) return false;
+    if (getNormalizedVereinsId(data.tenantId || data.vereinsId) === norm) return true;
+    if (Array.isArray(data.clubIds) && data.clubIds.some((c: any) => getNormalizedVereinsId(String(c)) === norm)) {
+      return true;
+    }
+    if (
+      Array.isArray(data.clubs) &&
+      data.clubs.some((c: any) => getNormalizedVereinsId(String(c?.vereinsId || c?.id || c)) === norm)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function isClubAdminUser(u: VerifiedRequestUser, vereinsId: string): boolean {
+    if (isSuperAdminUser(u)) return true;
+    const norm = getNormalizedVereinsId(vereinsId);
+    const data = u.userData;
+    if (!data) return false;
+    const role = String(data.role || "").toLowerCase();
+    const isPrimaryClub = getNormalizedVereinsId(data.tenantId || data.vereinsId) === norm;
+    if (isPrimaryClub && (role === "admin" || data.hauptAdmin === true)) return true;
+    if (
+      Array.isArray(data.adminClubIds) &&
+      data.adminClubIds.some((c: any) => getNormalizedVereinsId(String(c)) === norm)
+    ) {
+      return true;
+    }
+    if (
+      Array.isArray(data.clubs) &&
+      data.clubs.some((c: any) => {
+        const cid = getNormalizedVereinsId(String(c?.vereinsId || c?.id || c));
+        const cRole = String(c?.role || "").toLowerCase();
+        return cid === norm && cRole === "admin";
+      })
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  async function requireAuth(req: express.Request, res: express.Response): Promise<VerifiedRequestUser | null> {
+    const user = await verifyBearerUser(req);
+    if (!user) {
+      res.status(401).json({ success: false, error: "UNAUTHORIZED", message: "Anmeldung erforderlich." });
+      return null;
+    }
+    return user;
+  }
+
   // Reusable handler for JSON feeds
   const handleFeedRequest = async (req: express.Request, res: express.Response) => {
     try {
@@ -98,10 +385,15 @@ async function startServer() {
       const rawClubId = (req.query.clubId || "sv-neuhausen").toString();
       const normalizedClubId = rawClubId.toLowerCase().replace(/\s/g, "");
 
-      // Decision Option A: Non-authenticated visitors strictly receive anonymized feed data ("Belegt" / Spieler X)
-      const authHeader = req.headers.authorization;
-      const isAuthenticated = !!(authHeader && authHeader.startsWith("Bearer "));
-      const isAnon = requestedType !== "klarnamen" || !isAuthenticated;
+      // Non-authenticated or non-member visitors strictly receive anonymized feed data ("Belegt" / Spieler X)
+      let isAuthenticatedMember = false;
+      if (requestedType === "klarnamen") {
+        const verified = await verifyBearerUser(req);
+        if (verified && isClubMemberUser(verified, normalizedClubId)) {
+          isAuthenticatedMember = true;
+        }
+      }
+      const isAnon = requestedType !== "klarnamen" || !isAuthenticatedMember;
 
       // Check if the feed is enabled in club settings
       const clubRef = doc(db, "vereine", normalizedClubId);
@@ -203,6 +495,11 @@ async function startServer() {
   // Firebase Quota Monitor routes for SuperAdmin
   app.get("/api/superadmin/quota", async (req, res) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      if (!isSuperAdminUser(authUser)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
       const quota = await getLatestQuotaSnapshot();
       res.json({ success: true, quota });
     } catch (err: any) {
@@ -213,6 +510,11 @@ async function startServer() {
 
   app.post("/api/superadmin/quota/refresh", async (req, res) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      if (!isSuperAdminUser(authUser)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
       const quota = await runHourlyQuotaCheck();
       res.json({ success: true, quota });
     } catch (err: any) {
@@ -224,6 +526,8 @@ async function startServer() {
   // Assistant Chat endpoint grounded on public/tutorial
   app.post("/api/assistant/chat", async (req, res) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { message, history, clubContext } = req.body || {};
       if (!message || typeof message !== "string") {
         return res.status(400).json({ error: "Missing message parameter" });
@@ -275,7 +579,7 @@ AUTORITATIVE WISSENSBASIS AUS DEM VEREINSHANDBUCH (public/tutorial):
 ${cachedTutorial}
 `;
 
-      const ai = new GoogleGenAI();
+      const ai = new GoogleGenAI({ apiKey });
       const contents: any[] = [];
       if (Array.isArray(history)) {
         for (const h of history) {
@@ -331,6 +635,8 @@ ${cachedTutorial}
   // 1. Send Notification / Test Email via Resend
   app.post("/api/send-email", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const {
         eventKey,
         recipientEmail,
@@ -380,14 +686,22 @@ ${cachedTutorial}
   });
 
   // 2. Fetch all templates
-  app.get("/api/email-templates", (_req: express.Request, res: express.Response) => {
+  app.get("/api/email-templates", async (req: express.Request, res: express.Response) => {
+    const authUser = await requireAuth(req, res);
+    if (!authUser) return;
     const templates = getAllTemplates();
     return res.json(templates);
   });
 
   // 3. Save / Update a template
-  app.post("/api/email-templates", (req: express.Request, res: express.Response) => {
+  app.post("/api/email-templates", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      const targetClub = String(req.body?.vereinsId || authUser.userData?.tenantId || "sv-neuhausen");
+      if (!isClubAdminUser(authUser, targetClub)) {
+        return res.status(403).json({ error: "FORBIDDEN" });
+      }
       const template = req.body;
       if (!template || !template.id) {
         return res.status(400).json({ error: "Missing template id" });
@@ -401,8 +715,10 @@ ${cachedTutorial}
   });
 
   // 4. Render email preview
-  app.post("/api/email-preview", (req: express.Request, res: express.Response) => {
+  app.post("/api/email-preview", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { subjectTemplate, bodyTemplate, blocks, globalSettings, payload, wrapperOptions } = req.body || {};
       const rendered = renderEmail({
         subjectTemplate: subjectTemplate || "",
@@ -422,7 +738,13 @@ ${cachedTutorial}
   // 5. Bulk Update User Notification Settings (Database Mutation)
   app.post("/api/notifications/bulk-update", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { userIds, eventKey, enabled, vereinsId } = req.body || {};
+      const targetClub = vereinsId || "sv-neuhausen";
+      if (!isClubAdminUser(authUser, targetClub)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
       if (!Array.isArray(userIds) || userIds.length === 0) {
         return res.status(400).json({
           success: false,
@@ -439,7 +761,7 @@ ${cachedTutorial}
       }
 
       const result = await bulkUpdateUserNotificationSettings(
-        vereinsId || "sv-neuhausen",
+        targetClub,
         userIds,
         eventKey,
         enabled === true
@@ -459,7 +781,13 @@ ${cachedTutorial}
   // 6. Broadcast Hobbyliga New Post Event
   app.post("/api/notifications/broadcast-post", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { authorId, authorName, leagueId, leagueName, postTitle, postContent, vereinsId, clubName, users } = req.body || {};
+
+      if (vereinsId && !isClubMemberUser(authUser, vereinsId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
 
       if (!postTitle || !postContent) {
         return res.status(400).json({
@@ -469,17 +797,23 @@ ${cachedTutorial}
         });
       }
 
-      // If users are passed in request, use them; otherwise fetch from DB
+      // If users are passed in request, use them; otherwise fetch scoped from DB
       let usersMap = users || {};
       if (Object.keys(usersMap).length === 0) {
-        try {
-          const usersSnap = await getDocs(collection(db, "users"));
-          usersMap = {};
-          usersSnap.docs.forEach((d) => {
-            usersMap[d.id] = { id: d.id, ...d.data() };
-          });
-        } catch (dbErr) {
-          console.warn("Could not fetch users collection from Firestore directly:", dbErr);
+        const serverAuthed = await ensureServerAuthenticated().catch(() => false);
+        if (serverAuthed && auth.currentUser) {
+          try {
+            const usersQuery = vereinsId
+              ? query(collection(db, "users"), where("tenantId", "==", getNormalizedVereinsId(vereinsId)))
+              : collection(db, "users");
+            const usersSnap = await getDocs(usersQuery);
+            usersMap = {};
+            usersSnap.docs.forEach((d) => {
+              usersMap[d.id] = { id: d.id, ...d.data() };
+            });
+          } catch (dbErr) {
+            console.warn("Could not fetch users collection from Firestore directly:", dbErr);
+          }
         }
       }
 
@@ -511,6 +845,8 @@ ${cachedTutorial}
   // 7. Match Result Submitted Event (Strictly to Opponent)
   app.post("/api/notifications/match-result", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const {
         submitterId,
         submitterName,
@@ -534,14 +870,16 @@ ${cachedTutorial}
 
       let usersMap = users || {};
       if (Object.keys(usersMap).length === 0) {
-        try {
-          const usersSnap = await getDocs(collection(db, "users"));
-          usersMap = {};
-          usersSnap.docs.forEach((d) => {
-            usersMap[d.id] = { id: d.id, ...d.data() };
-          });
-        } catch (dbErr) {
-          console.warn("Could not fetch users collection from Firestore directly:", dbErr);
+        const serverAuthed = await ensureServerAuthenticated().catch(() => false);
+        if (serverAuthed && auth.currentUser) {
+          try {
+            const opSnap = await getDoc(doc(db, "users", String(opponentId)));
+            if (opSnap.exists()) {
+              usersMap[opSnap.id] = { id: opSnap.id, ...opSnap.data() };
+            }
+          } catch (dbErr) {
+            console.warn("Could not fetch opponent doc from Firestore directly:", dbErr);
+          }
         }
       }
 
@@ -574,6 +912,8 @@ ${cachedTutorial}
   // 7b. Booking Modified Event (Sent to booking owner & partners)
   app.post("/api/notifications/booking-modified", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const {
         bookingId,
         userId,
@@ -594,6 +934,10 @@ ${cachedTutorial}
         users,
       } = req.body || {};
 
+      if (vereinsId && !isClubMemberUser(authUser, vereinsId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
+
       if (!courtName || !date || !time) {
         return res.status(400).json({
           success: false,
@@ -604,14 +948,20 @@ ${cachedTutorial}
 
       let usersMap = users || {};
       if (Object.keys(usersMap).length === 0) {
-        try {
-          const usersSnap = await getDocs(collection(db, "users"));
-          usersMap = {};
-          usersSnap.docs.forEach((d) => {
-            usersMap[d.id] = { id: d.id, ...d.data() };
-          });
-        } catch (dbErr) {
-          console.warn("Could not fetch users collection from Firestore directly:", dbErr);
+        const serverAuthed = await ensureServerAuthenticated().catch(() => false);
+        if (serverAuthed && auth.currentUser) {
+          try {
+            const usersQuery = vereinsId
+              ? query(collection(db, "users"), where("tenantId", "==", getNormalizedVereinsId(vereinsId)))
+              : collection(db, "users");
+            const usersSnap = await getDocs(usersQuery);
+            usersMap = {};
+            usersSnap.docs.forEach((d) => {
+              usersMap[d.id] = { id: d.id, ...d.data() };
+            });
+          } catch (dbErr) {
+            console.warn("Could not fetch users collection from Firestore directly:", dbErr);
+          }
         }
       }
 
@@ -651,7 +1001,12 @@ ${cachedTutorial}
   // 8. Onboarding / Club Notification Defaults
   app.get("/api/notifications/defaults", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const vereinsId = (req.query.vereinsId as string) || "sv-neuhausen";
+      if (!isClubMemberUser(authUser, vereinsId)) {
+        return res.status(403).json({ error: "FORBIDDEN" });
+      }
       const defaults = await getClubDefaultNotificationSettings(vereinsId);
       return res.json({ defaults });
     } catch (err: any) {
@@ -662,11 +1017,17 @@ ${cachedTutorial}
 
   app.post("/api/notifications/defaults", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { vereinsId, defaults } = req.body || {};
+      const targetClub = vereinsId || "sv-neuhausen";
+      if (!isClubAdminUser(authUser, targetClub)) {
+        return res.status(403).json({ error: "FORBIDDEN" });
+      }
       if (!defaults) {
         return res.status(400).json({ error: "Missing defaults payload" });
       }
-      await updateClubDefaultNotificationSettings(vereinsId || "sv-neuhausen", defaults);
+      await updateClubDefaultNotificationSettings(targetClub, defaults);
       return res.json({ success: true, defaults });
     } catch (err: any) {
       console.error("Error in POST /api/notifications/defaults:", err);
@@ -677,6 +1038,10 @@ ${cachedTutorial}
   // HELPER: Resolve user document in Firestore by ID or name
   async function resolveUserDoc(userId: string, userHint?: any): Promise<{ docRef: any; data: any } | null> {
     try {
+      const serverAuthed = await ensureServerAuthenticated().catch(() => false);
+      if (!serverAuthed || !auth.currentUser) {
+        return null;
+      }
       if (userId) {
         const userRef = doc(db, "users", userId);
         const snap = await getDoc(userRef);
@@ -717,8 +1082,14 @@ ${cachedTutorial}
   // 9. ADMIN: Send Initial Account Activation Email with Token
   app.post("/api/admin/users/:id/send-activation", async (req: express.Request, res: express.Response) => {
     try {
-      const rawUserId = req.params.id;
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      const rawUserId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { vereinsId = "sv-neuhausen", clubName = "Tennis-Club e.V.", user: userHint } = req.body || {};
+
+      if (!isClubAdminUser(authUser, vereinsId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Nur Vereins-Admins dürfen Aktivierungs-Mails versenden." });
+      }
 
       const resolved = await resolveUserDoc(rawUserId, userHint);
       if (!resolved || !resolved.data) {
@@ -730,6 +1101,14 @@ ${cachedTutorial}
       }
 
       const userData = resolved.data;
+      const normalizedTargetClub = getNormalizedVereinsId(vereinsId);
+      const userBelongsToClub =
+        getNormalizedVereinsId(userData.tenantId || userData.vereinsId) === normalizedTargetClub ||
+        (Array.isArray(userData.clubIds) && userData.clubIds.some((c: any) => getNormalizedVereinsId(String(c)) === normalizedTargetClub)) ||
+        (Array.isArray(userData.clubs) && userData.clubs.some((c: any) => getNormalizedVereinsId(String(c?.vereinsId || c?.id || c)) === normalizedTargetClub));
+      if (!isSuperAdminUser(authUser) && !userBelongsToClub) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Benutzer gehört nicht zu diesem Verein." });
+      }
       const recipientEmail = userData.email || userHint?.email;
 
       if (
@@ -800,9 +1179,7 @@ ${cachedTutorial}
       return res.json({
         success: true,
         sentAt,
-        token,
         expiresAt,
-        activationLink,
         recipientEmail,
         recipientName: memberName,
         templateName: activeTemplate.name,
@@ -822,8 +1199,14 @@ ${cachedTutorial}
   // 10. ADMIN: Send Password Reset Email with Token
   app.post("/api/admin/users/:id/send-password-reset", async (req: express.Request, res: express.Response) => {
     try {
-      const rawUserId = req.params.id;
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      const rawUserId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { vereinsId = "sv-neuhausen", clubName = "Tennis-Club e.V.", user: userHint } = req.body || {};
+
+      if (!isClubAdminUser(authUser, vereinsId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Nur Vereins-Admins dürfen Passwort-Reset-Mails versenden." });
+      }
 
       const resolved = await resolveUserDoc(rawUserId, userHint);
       if (!resolved || !resolved.data) {
@@ -835,6 +1218,14 @@ ${cachedTutorial}
       }
 
       const userData = resolved.data;
+      const normalizedTargetClub = getNormalizedVereinsId(vereinsId);
+      const userBelongsToClub =
+        getNormalizedVereinsId(userData.tenantId || userData.vereinsId) === normalizedTargetClub ||
+        (Array.isArray(userData.clubIds) && userData.clubIds.some((c: any) => getNormalizedVereinsId(String(c)) === normalizedTargetClub)) ||
+        (Array.isArray(userData.clubs) && userData.clubs.some((c: any) => getNormalizedVereinsId(String(c?.vereinsId || c?.id || c)) === normalizedTargetClub));
+      if (!isSuperAdminUser(authUser) && !userBelongsToClub) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Benutzer gehört nicht zu diesem Verein." });
+      }
       const recipientEmail = userData.email || userHint?.email;
 
       if (
@@ -905,9 +1296,7 @@ ${cachedTutorial}
       return res.json({
         success: true,
         sentAt,
-        token,
         expiresAt,
-        passwordResetLink,
         recipientEmail,
         recipientName: memberName,
         templateName: activeTemplate.name,
@@ -927,7 +1316,13 @@ ${cachedTutorial}
   // 11. ADMIN: Bulk Send Activation Emails
   app.post("/api/admin/users/bulk-send-activation", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { userIds, users: usersPayload, vereinsId = "sv-neuhausen", clubName = "Tennis-Club e.V." } = req.body || {};
+
+      if (!isClubAdminUser(authUser, vereinsId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Nur Vereins-Admins dürfen Massenaktivierungen senden." });
+      }
 
       if (!Array.isArray(userIds) || userIds.length === 0) {
         return res.status(400).json({
@@ -960,6 +1355,17 @@ ${cachedTutorial}
         }
 
         const u = resolved.data;
+        const normalizedTargetClub = getNormalizedVereinsId(vereinsId);
+        const targetBelongs =
+          getNormalizedVereinsId(u.tenantId || u.vereinsId) === normalizedTargetClub ||
+          (Array.isArray(u.clubIds) && u.clubIds.some((c: any) => getNormalizedVereinsId(String(c)) === normalizedTargetClub)) ||
+          (Array.isArray(u.clubs) && u.clubs.some((c: any) => getNormalizedVereinsId(String(c?.vereinsId || c?.id || c)) === normalizedTargetClub));
+        if (!isSuperAdminUser(authUser) && !targetBelongs) {
+          skippedUsers.push({ id: uid, name: u.klarname || u.name, reason: "Gehört nicht zu diesem Verein" });
+          failedCount++;
+          continue;
+        }
+
         const email = u.email;
 
         if (!email || !email.includes("@") || u.is_placeholder_email || email.endsWith("@internal.app") || email.startsWith("no-email.")) {
@@ -1142,11 +1548,12 @@ ${cachedTutorial}
         });
       }
 
-      // Update password and clear used token, mark active
+      // Update password hash, remove legacy plaintext fields, clear used token, mark active
       const now = new Date().toISOString();
       const updateData: Record<string, any> = {
-        password: newPassword,
-        passwort: newPassword,
+        passwordHash: hashPasswordScrypt(newPassword),
+        password: deleteField(),
+        passwort: deleteField(),
         mustChangePassword: false,
         lastLogin: now,
         lastLoginAt: now,
@@ -1182,14 +1589,314 @@ ${cachedTutorial}
     }
   });
 
+  // 13b. AUTH: Hash password for authenticated clients before Firestore writes
+  app.post("/api/auth/hash-password", async (req: express.Request, res: express.Response) => {
+    try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      const { password } = req.body || {};
+      if (typeof password !== "string" || password.length < 4 || password.length > 256) {
+        return res.status(400).json({
+          success: false,
+          error: "INVALID_PASSWORD",
+          message: "Das Passwort muss zwischen 4 und 256 Zeichen lang sein.",
+        });
+      }
+      return res.json({
+        success: true,
+        passwordHash: hashPasswordScrypt(password),
+      });
+    } catch (err: any) {
+      console.error("Error in /api/auth/hash-password:", err);
+      return res.status(500).json({
+        success: false,
+        error: "HASH_FAILED",
+        message: "Passwort konnte nicht verarbeitet werden.",
+      });
+    }
+  });
+
+  // 13c. AUTH: Resolve username/email -> Firebase Auth email on backend (avoids public /users reads)
+  app.post("/api/auth/login-resolve", async (req: express.Request, res: express.Response) => {
+    try {
+      const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+      const { username, password, vereinsId } = req.body || {};
+      const rawInput = typeof username === "string" ? username.trim() : "";
+      const enteredPass = typeof password === "string" ? password.trim() : "";
+      const normalizedVereinsId = getNormalizedVereinsId(vereinsId || "sv-neuhausen");
+      const normalizedUsername = rawInput.toLowerCase().replace(/\s/g, "");
+
+      if (!checkAuthRateLimit(`login:${clientIp}:${normalizedUsername}`)) {
+        return res.status(429).json({
+          ok: false,
+          error: "RATE_LIMITED",
+          message: "Zu viele Anmeldeversuche. Bitte warte einen Moment.",
+        });
+      }
+
+      if (!rawInput || !enteredPass) {
+        return res.status(401).json({
+          ok: false,
+          error: "INVALID_CREDENTIALS",
+          message: "Benutzername oder Passwort falsch.",
+        });
+      }
+
+      const isServerAuthed = await ensureServerAuthenticated();
+      if (!isServerAuthed) {
+        return res.status(503).json({
+          ok: false,
+          error: "SERVER_AUTH_NOT_CONFIGURED",
+          message: "Server-Authentifizierung ist noch nicht konfiguriert.",
+        });
+      }
+
+      const pickPreferredDoc = (docs: any[]) => {
+        return (
+          docs.find((d) => {
+            const u = d.data();
+            const tId = getNormalizedVereinsId(u.tenantId || u.vereinsId || "");
+            if (tId === normalizedVereinsId) return true;
+            const clubIds = (u.clubs || []).map((c: any) =>
+              getNormalizedVereinsId(c?.vereinsId || c?.id || "")
+            );
+            return clubIds.includes(normalizedVereinsId);
+          }) || docs[0]
+        );
+      };
+
+      let matchedDoc: any = null;
+      const qUsername = query(collection(db, "users"), where("username", "==", normalizedUsername));
+      const snapUsername = await getDocs(qUsername);
+      if (!snapUsername.empty) {
+        matchedDoc = pickPreferredDoc(snapUsername.docs);
+      } else {
+        const qName = query(collection(db, "users"), where("name", "==", normalizedUsername));
+        const snapName = await getDocs(qName);
+        if (!snapName.empty) {
+          matchedDoc = pickPreferredDoc(snapName.docs);
+        } else {
+          const qEmail = query(collection(db, "users"), where("email", "==", rawInput.toLowerCase()));
+          const snapEmail = await getDocs(qEmail);
+          if (!snapEmail.empty) {
+            matchedDoc = pickPreferredDoc(snapEmail.docs);
+          }
+        }
+      }
+
+      if (!matchedDoc && normalizedUsername === "superadmin") {
+        const directDoc = await getDoc(doc(db, "users", "superadmin"));
+        if (directDoc.exists()) {
+          matchedDoc = directDoc;
+        }
+      }
+
+      if (!matchedDoc) {
+        return res.status(401).json({
+          ok: false,
+          error: "INVALID_CREDENTIALS",
+          message: "Benutzername oder Passwort falsch.",
+        });
+      }
+
+      const userData = matchedDoc.data() as Record<string, any>;
+      const docId = matchedDoc.id;
+
+      if (userData.isSuspended) {
+        return res.status(403).json({
+          ok: false,
+          error: "ACCOUNT_SUSPENDED",
+          message: "Dein Konto wurde gesperrt. Bitte kontaktiere den Administrator.",
+        });
+      }
+
+      const pwd = enteredPass.length < 6 ? `${enteredPass}-tennis` : enteredPass;
+      const isSuperadmin = normalizedUsername === "superadmin";
+      const defaultSysEmail = isSuperadmin
+        ? "superadmin@system.local"
+        : `${normalizedUsername}@${normalizedVereinsId}.system.local`;
+
+      const authEmailsToTry = Array.from(
+        new Set([userData.authEmail, userData.email, defaultSysEmail].filter(Boolean))
+      ) as string[];
+
+      const apiKey = (activeFirebaseConfig as any)?.apiKey;
+      const lookupHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      const originHeader = req.headers.origin || req.headers.referer;
+      if (typeof originHeader === "string" && originHeader) {
+        lookupHeaders["Referer"] = originHeader;
+      }
+
+      // 1. Verify against existing Firebase Auth accounts without touching the server's SDK session
+      const isTempId = docId.includes("_") || docId.startsWith("temp_");
+      let matchedAuthEmail: string | null = null;
+      let matchedAuthUid: string | null = null;
+
+      if (!isTempId && apiKey && apiKey !== "missing-api-key") {
+        for (const candidateEmail of authEmailsToTry) {
+          for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
+            try {
+              const signInRes = await fetch(
+                `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
+                {
+                  method: "POST",
+                  headers: lookupHeaders,
+                  body: JSON.stringify({
+                    email: candidateEmail,
+                    password: candidatePwd,
+                    returnSecureToken: false,
+                  }),
+                }
+              );
+              if (signInRes.ok) {
+                const signInJson: any = await signInRes.json().catch(() => ({}));
+                matchedAuthEmail = candidateEmail;
+                matchedAuthUid = signInJson?.localId ? String(signInJson.localId) : null;
+                break;
+              }
+            } catch {
+              // continue trying next candidate
+            }
+          }
+          if (matchedAuthEmail) break;
+        }
+      }
+
+      if (matchedAuthEmail) {
+        // Silently remove any leftover legacy plaintext password field and ensure hash exists
+        if (userData.password || userData.passwort || !userData.passwordHash) {
+          await updateDoc(doc(db, "users", docId), {
+            passwordHash: userData.passwordHash || hashPasswordScrypt(enteredPass),
+            password: deleteField(),
+            passwort: deleteField(),
+            authEmail: matchedAuthEmail,
+          }).catch(() => {});
+        }
+        return res.json({ ok: true, authEmail: matchedAuthEmail, uid: matchedAuthUid || docId });
+      }
+
+      // 2. Verify against scrypt passwordHash or legacy plaintext password for one-time migration
+      const hashMatches =
+        typeof userData.passwordHash === "string" &&
+        userData.passwordHash.startsWith("scrypt$") &&
+        verifyScryptHash(enteredPass, userData.passwordHash);
+
+      const storedPlain = String(userData.password || userData.passwort || "").trim();
+      const plainMatches =
+        storedPlain !== "" &&
+        (timingSafeEqualString(enteredPass, storedPlain) ||
+          timingSafeEqualString(pwd, storedPlain) ||
+          timingSafeEqualString(`${enteredPass}-tennis`, storedPlain));
+
+      if (!hashMatches && !plainMatches) {
+        return res.status(401).json({
+          ok: false,
+          error: "INVALID_CREDENTIALS",
+          message: "Benutzername oder Passwort falsch.",
+        });
+      }
+
+      if (!apiKey || apiKey === "missing-api-key") {
+        return res.status(503).json({
+          ok: false,
+          error: "SERVER_AUTH_NOT_CONFIGURED",
+          message: "Firebase API Key fehlt.",
+        });
+      }
+
+      // Create/align a Firebase Auth user via Identity Toolkit REST API and migrate Firestore doc to UID
+      const preferredAlias = isTempId
+        ? defaultSysEmail
+        : defaultSysEmail.includes("@")
+          ? defaultSysEmail.replace("@", `.${Date.now()}@`)
+          : `${normalizedUsername}.${Date.now()}@system.local`;
+
+      const signUpEmails = isTempId
+        ? [defaultSysEmail, `${normalizedUsername}.${Date.now()}@system.local`]
+        : [preferredAlias, `${normalizedUsername}.${Date.now()}@system.local`];
+
+      let createdUid: string | null = null;
+      let createdEmail: string | null = null;
+
+      for (const candidateEmail of signUpEmails) {
+        try {
+          const signUpRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: lookupHeaders,
+              body: JSON.stringify({
+                email: candidateEmail,
+                password: pwd,
+                returnSecureToken: false,
+              }),
+            }
+          );
+          if (signUpRes.ok) {
+            const signUpJson: any = await signUpRes.json().catch(() => ({}));
+            if (signUpJson?.localId) {
+              createdUid = String(signUpJson.localId);
+              createdEmail = candidateEmail;
+              break;
+            }
+          }
+        } catch {
+          // Try next email alias
+        }
+      }
+
+      if (!createdUid || !createdEmail) {
+        return res.status(401).json({
+          ok: false,
+          error: "INVALID_CREDENTIALS",
+          message: "Benutzername oder Passwort falsch.",
+        });
+      }
+
+      const migratedDoc: Record<string, any> = {
+        ...userData,
+        id: createdUid,
+        email: userData.email || createdEmail,
+        authEmail: createdEmail,
+        passwordHash: userData.passwordHash || hashPasswordScrypt(enteredPass),
+      };
+      delete migratedDoc.password;
+      delete migratedDoc.passwort;
+
+      await setDoc(doc(db, "users", createdUid), {
+        ...migratedDoc,
+        password: deleteField(),
+        passwort: deleteField(),
+      }, { merge: true });
+
+      if (docId !== createdUid) {
+        await deleteDoc(doc(db, "users", docId)).catch(() => {});
+      }
+
+      return res.json({ ok: true, authEmail: createdEmail, uid: createdUid });
+    } catch (err: any) {
+      console.error("Error in /api/auth/login-resolve:", err);
+      return res.status(500).json({
+        ok: false,
+        error: "LOGIN_RESOLVE_FAILED",
+        message: "Anmeldung fehlgeschlagen.",
+      });
+    }
+  });
+
   // 14. ARBEITSEINSAETZE: Update Participation (Join/Leave shift)
   app.post("/api/arbeitseinsaetze/participation", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { vereinsId, entryId, coWorkers, auditLog } = req.body || {};
       if (!entryId) {
         return res.status(400).json({ success: false, error: "MISSING_ENTRY_ID" });
       }
       const normalizedId = getNormalizedVereinsId(vereinsId);
+      if (!isClubMemberUser(authUser, normalizedId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
       await ensureServerAuthenticated();
       const docRef = doc(db, "vereine", normalizedId, "arbeitseinsaetze", entryId);
       await setDoc(docRef, {
@@ -1206,11 +1913,16 @@ ${cachedTutorial}
   // 15. ARBEITSEINSAETZE: Save / Edit Einsatz
   app.post("/api/arbeitseinsaetze/save", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { vereinsId, entry } = req.body || {};
       if (!entry || !entry.id) {
         return res.status(400).json({ success: false, error: "MISSING_ENTRY" });
       }
       const normalizedId = getNormalizedVereinsId(vereinsId);
+      if (!isClubMemberUser(authUser, normalizedId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
       await ensureServerAuthenticated();
       const docRef = doc(db, "vereine", normalizedId, "arbeitseinsaetze", entry.id);
       const cleanEntry = deepCleanUndefined(entry);
@@ -1225,13 +1937,26 @@ ${cachedTutorial}
   // 16. ARBEITSEINSAETZE: Delete Einsatz
   app.post("/api/arbeitseinsaetze/delete", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { vereinsId, entryId } = req.body || {};
       if (!entryId) {
         return res.status(400).json({ success: false, error: "MISSING_ENTRY_ID" });
       }
       const normalizedId = getNormalizedVereinsId(vereinsId);
+      if (!isClubMemberUser(authUser, normalizedId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
       await ensureServerAuthenticated();
       const docRef = doc(db, "vereine", normalizedId, "arbeitseinsaetze", entryId);
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        const existingEntry = existingSnap.data();
+        const isOwner = existingEntry?.userId === authUser.uid || existingEntry?.createdBy === authUser.userData?.username;
+        if (!isOwner && !isClubAdminUser(authUser, normalizedId)) {
+          return res.status(403).json({ success: false, error: "FORBIDDEN" });
+        }
+      }
       await deleteDoc(docRef);
       return res.json({ success: true });
     } catch (err: any) {
@@ -1243,9 +1968,15 @@ ${cachedTutorial}
   // 17. ADMIN: Delete or detach user
   app.post("/api/admin/delete-user", async (req: express.Request, res: express.Response) => {
     try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
       const { vereinsId, username, userId } = req.body || {};
       const normalizedId = getNormalizedVereinsId(vereinsId || "sv-neuhausen");
       const normalizedUsername = (username || "").toLowerCase().replace(/\s/g, "");
+
+      if (!isClubAdminUser(authUser, normalizedId)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Nur Vereins-Admins dürfen Mitglieder entfernen." });
+      }
 
       await ensureServerAuthenticated();
 
@@ -1294,6 +2025,15 @@ ${cachedTutorial}
         return res.json({ success: true, message: "Benutzer existiert nicht mehr." });
       }
 
+      // Cross-tenant safeguard: club admin may only delete/detach members of their own club
+      const targetInClub =
+        getNormalizedVereinsId(targetUser.tenantId || targetUser.vereinsId) === normalizedId ||
+        (Array.isArray(targetUser.clubIds) && targetUser.clubIds.some((c: any) => getNormalizedVereinsId(String(c)) === normalizedId)) ||
+        (Array.isArray(targetUser.clubs) && targetUser.clubs.some((c: any) => getNormalizedVereinsId(String(c?.vereinsId || c?.id || c)) === normalizedId));
+      if (!isSuperAdminUser(authUser) && !targetInClub) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN", message: "Zielbenutzer gehört nicht zu diesem Verein." });
+      }
+
       // Safeguard: Do not allow deleting hauptAdmin
       if (targetUser.hauptAdmin === true) {
         return res.status(403).json({
@@ -1339,70 +2079,15 @@ ${cachedTutorial}
   // 18. PUBLIC WEEKS: Synchronize anonymized weekly schedules via server-authenticated superadmin session
   app.post("/api/public-weeks/sync", async (req: express.Request, res: express.Response) => {
     try {
-      const authHeader = req.headers.authorization || "";
-      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      if (!idToken) {
-        return res.status(401).json({ success: false, error: "UNAUTHORIZED" });
-      }
-
-      // Verify Firebase ID token via Identity Toolkit REST API (with JWT + user record fallback if API key has HTTP referrer restriction)
-      let verifiedUid: string | null = null;
-      const apiKey = (activeFirebaseConfig as any)?.apiKey;
-      const projectId = (activeFirebaseConfig as any)?.projectId;
-      if (apiKey && apiKey !== "missing-api-key") {
-        try {
-          const lookupHeaders: Record<string, string> = { "Content-Type": "application/json" };
-          const originHeader = req.headers.origin || req.headers.referer;
-          if (typeof originHeader === "string" && originHeader) {
-            lookupHeaders["Referer"] = originHeader;
-          }
-          const lookupRes = await fetch(
-            `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: lookupHeaders,
-              body: JSON.stringify({ idToken }),
-            }
-          );
-          if (lookupRes.ok) {
-            const lookupJson: any = await lookupRes.json();
-            verifiedUid = lookupJson?.users?.[0]?.localId || null;
-          } else {
-            const errBody: any = await lookupRes.json().catch(() => ({}));
-            const errMsg = String(errBody?.error?.message || "");
-            if (errMsg.includes("INVALID_ID_TOKEN") || errMsg.includes("TOKEN_EXPIRED") || errMsg.includes("USER_DISABLED")) {
-              return res.status(401).json({ success: false, error: errMsg });
-            }
-          }
-        } catch {
-          // Fall through to JWT claim + user record verification below
-        }
-      }
-
-      if (!verifiedUid) {
-        const parts = idToken.split(".");
-        if (parts.length !== 3) {
-          return res.status(401).json({ success: false, error: "INVALID_TOKEN_FORMAT" });
-        }
-        try {
-          const payloadJson = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-          const uid = String(payloadJson.user_id || payloadJson.sub || "");
-          const exp = Number(payloadJson.exp || 0);
-          const aud = String(payloadJson.aud || "");
-          if (!uid || (projectId && aud !== projectId) || exp * 1000 <= Date.now()) {
-            return res.status(401).json({ success: false, error: "TOKEN_EXPIRED_OR_INVALID" });
-          }
-          const uSnap = await getDoc(doc(db, "users", uid));
-          if (!uSnap.exists() || uSnap.data()?.isSuspended) {
-            return res.status(403).json({ success: false, error: "USER_NOT_AUTHORIZED" });
-          }
-          verifiedUid = uid;
-        } catch {
-          return res.status(401).json({ success: false, error: "INVALID_TOKEN_PAYLOAD" });
-        }
-      }
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
 
       const { vereinsId, weeks } = req.body || {};
+      const normalizedClub = getNormalizedVereinsId(vereinsId);
+      if (!isClubMemberUser(authUser, normalizedClub)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
+
       if (!Array.isArray(weeks) || weeks.length === 0) {
         return res.status(400).json({ success: false, error: "MISSING_WEEKS" });
       }
@@ -1411,8 +2096,6 @@ ${cachedTutorial}
       if (!isAuthed) {
         return res.status(503).json({ success: false, error: "SERVER_AUTH_UNAVAILABLE" });
       }
-
-      const normalizedClub = getNormalizedVereinsId(vereinsId);
       const updatedWeekIds: string[] = [];
 
       for (const rawWeek of weeks.slice(0, 52)) {

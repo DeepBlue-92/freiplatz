@@ -3,6 +3,7 @@ import { db, auth, testConnection, handleFirestoreError, OperationType, waitForA
 import { Booking, Tournament, RankingState, User, Role, RegularLock, RangeLock, ArbeitsEinsatz, PlannedWorkShift, Gender, Person, Mitgliedschaft, Verein, UserClub, ClubFeeSettings, ClubOnboardingSettings } from '../types';
 import { UserNotificationSettings } from '../types/notifications';
 import { getUserClubs, isUserMemberOfClub } from '../lib/userUtils';
+import { hashPasswordApi } from './authClient';
 
 export { getUserClubs, isUserMemberOfClub };
 
@@ -828,7 +829,8 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
         role: resolvedRole,
         vereinsId: docData.tenantId || docData.vereinsId || normalizedId,
         clubs: userClubs.length > 0 ? userClubs : [{ vereinsId: normalizedId, clubName: normalizedId, role: resolvedRole }],
-        password: docData.password || docData.passwort || '',
+        password: '',
+        hasPassword: !!(docData.passwordHash || docData.password || docData.passwort),
         klarname: `${docData.firstName || ''} ${docData.lastName || ''}`.trim() || docData.klarname || username,
         firstName: docData.firstName || '',
         lastName: docData.lastName || '',
@@ -1426,6 +1428,19 @@ export async function saveUser(vereinsId: string, user: User) {
     backendRole = 'mitglied';
   }
 
+  let resolvedPasswordHash: string | undefined =
+    typeof user.passwordHash === 'string' && user.passwordHash.startsWith('scrypt$')
+      ? user.passwordHash
+      : undefined;
+
+  if (!resolvedPasswordHash && typeof window !== 'undefined' && typeof user.password === 'string' && user.password.trim().length >= 4) {
+    resolvedPasswordHash = await hashPasswordApi(user.password.trim());
+  }
+
+  if (!resolvedPasswordHash && typeof existingData.passwordHash === 'string' && existingData.passwordHash.startsWith('scrypt$')) {
+    resolvedPasswordHash = existingData.passwordHash;
+  }
+
   const finalDoc: any = {
     id: user.id || existingData.id || docId,
     username: normalizedUsername,
@@ -1433,8 +1448,7 @@ export async function saveUser(vereinsId: string, user: User) {
     role: backendRole,
     tenantId: existingData.tenantId || normalizedId,
     vereinsId: existingData.vereinsId || normalizedId,
-    password: user.password || existingData.password || existingData.passwort || '',
-    passwort: user.password || existingData.passwort || existingData.password || '',
+    ...(resolvedPasswordHash ? { passwordHash: resolvedPasswordHash } : {}),
     createdAt: user.createdAt || existingData.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -1556,6 +1570,8 @@ export async function saveUser(vereinsId: string, user: User) {
   };
 
   const safeDoc = sanitizeForFirestore(finalDoc);
+  safeDoc.password = deleteField();
+  safeDoc.passwort = deleteField();
 
   await setDoc(doc(db, 'users', docId), safeDoc, { merge: true });
 
@@ -1963,15 +1979,29 @@ export async function getClubDefaultNotificationSettings(
   return inMemoryClubDefaults[normalizedId] || null;
 }
 
+async function getDbApiHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Ignore
+  }
+  return headers;
+}
+
 export async function deleteUserDoc(vereinsId: string, usernameOrId: string, userId?: string) {
   const normalizedId = getNormalizedVereinsId(vereinsId);
   const normalizedUsername = (usernameOrId || '').toLowerCase().replace(/\s/g, '');
 
   // 1. Try backend server endpoint first (privileged, authoritative, handles multi-club detach cleanly)
   try {
+    const headers = await getDbApiHeaders();
     const res = await fetch("/api/admin/delete-user", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         vereinsId: normalizedId,
         username: normalizedUsername,
@@ -2809,9 +2839,10 @@ export async function saveArbeitseinsatz(vereinsId: string, entry: ArbeitsEinsat
 
   if (typeof window !== "undefined") {
     try {
+      const headers = await getDbApiHeaders();
       const res = await fetch("/api/arbeitseinsaetze/save", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ vereinsId: normalizedId, entry: cleanEntry })
       });
       if (res.ok) {
@@ -2843,9 +2874,10 @@ export async function updateArbeitseinsatzParticipation(
 
   if (typeof window !== "undefined") {
     try {
+      const headers = await getDbApiHeaders();
       const res = await fetch("/api/arbeitseinsaetze/participation", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           vereinsId: normalizedId,
           entryId,
@@ -2885,9 +2917,10 @@ export async function deleteArbeitseinsatz(vereinsId: string, entryId: string) {
 
   if (typeof window !== "undefined") {
     try {
+      const headers = await getDbApiHeaders();
       const res = await fetch("/api/arbeitseinsaetze/delete", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ vereinsId: normalizedId, entryId })
       });
       if (res.ok) {

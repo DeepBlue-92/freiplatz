@@ -1,12 +1,15 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
+import { updatePassword } from "firebase/auth";
+import { auth } from "../lib/firebase";
 import {
   User,
   Gender,
   ClubOnboardingSettings,
 } from "../types";
 import { saveUser, ClubSettings, DEFAULT_SETTINGS } from "../services/db";
+import { hashPasswordApi } from "../services/authClient";
 import { OnboardingHero } from "./onboarding/OnboardingHero";
 import { OnboardingBentoCards } from "./onboarding/OnboardingBentoCards";
 import { AlertCircle, ArrowRight } from "lucide-react";
@@ -218,6 +221,19 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
     setIsSubmitting(true);
 
     try {
+      let onboardingPasswordHash: string | undefined;
+      if (fieldPassword === "EDITABLE" && newPassword) {
+        onboardingPasswordHash = await hashPasswordApi(newPassword);
+        if (auth.currentUser) {
+          try {
+            const authPwd = newPassword.length < 6 ? `${newPassword}-tennis` : newPassword;
+            await updatePassword(auth.currentUser, authPwd);
+          } catch (authErr) {
+            console.warn("Could not directly update Firebase Auth password during onboarding:", authErr);
+          }
+        }
+      }
+
       const updatedUser: User = {
         ...currentUser,
         ...(fieldName === "EDITABLE"
@@ -240,9 +256,10 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
               avatarColor: avatarColor || null,
             }
           : {}),
-        ...(fieldPassword === "EDITABLE" && newPassword
+        password: "",
+        ...(onboardingPasswordHash
           ? {
-              password: newPassword,
+              passwordHash: onboardingPasswordHash,
               mustChangePassword: false,
             }
           : {}),
@@ -252,7 +269,8 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
       };
 
       await saveUser(currentClubId, updatedUser);
-      onSuccess(updatedUser);
+      const { passwordHash: _omitHash, ...safeUser } = updatedUser;
+      onSuccess({ ...safeUser, password: "" });
       if (onClose) {
         onClose();
       }

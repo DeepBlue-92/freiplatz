@@ -17,6 +17,7 @@ import {
   TournamentStageConfig,
   DisciplineType,
   TieBreakRuleType,
+  WithdrawalRuleType,
   StageType,
 } from '../../types/championship';
 import { saveChampionshipTemplate } from '../../services/championshipService';
@@ -106,6 +107,9 @@ export const ChampionshipTemplateEditor: React.FC<ChampionshipTemplateEditorProp
   const [tieBreakRule, setTieBreakRule] = useState<TieBreakRuleType>(
     templateToEdit?.tieBreakRule || 'head_to_head'
   );
+  const [withdrawalRule, setWithdrawalRule] = useState<WithdrawalRuleType>(
+    templateToEdit?.withdrawalRule || 'keep_played_walkover_open'
+  );
   const [stages, setStages] = useState<TournamentStageConfig[]>(() =>
     normalizeStages(templateToEdit?.stages)
   );
@@ -118,11 +122,13 @@ export const ChampionshipTemplateEditor: React.FC<ChampionshipTemplateEditorProp
       setTitle(templateToEdit.title || '');
       setDiscipline(templateToEdit.discipline || 'singles');
       setTieBreakRule(templateToEdit.tieBreakRule || 'head_to_head');
+      setWithdrawalRule(templateToEdit.withdrawalRule || 'keep_played_walkover_open');
       setStages(normalizeStages(templateToEdit.stages));
     } else {
       setTitle('Neue Vereinsmeisterschaft Vorlage');
       setDiscipline('singles');
       setTieBreakRule('head_to_head');
+      setWithdrawalRule('keep_played_walkover_open');
       setStages(normalizeStages());
     }
     setError(null);
@@ -294,6 +300,7 @@ export const ChampionshipTemplateEditor: React.FC<ChampionshipTemplateEditorProp
           isFinalsDay: s.type === 'finals_day' || !!s.isFinalsDay,
         })),
         tieBreakRule,
+        withdrawalRule,
         matchFormat: {
           setsToWin: 2,
           tiebreakAt: 6,
@@ -597,6 +604,29 @@ export const ChampionshipTemplateEditor: React.FC<ChampionshipTemplateEditorProp
                 </select>
                 <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-[13px] font-semibold text-slate-700 mb-1">
+                Wertung bei Spielerrückzug
+              </label>
+              <div className="relative">
+                <select
+                  value={withdrawalRule}
+                  onChange={(e) => setWithdrawalRule(e.target.value as WithdrawalRuleType)}
+                  disabled={isLocked}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-[13px] text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] disabled:bg-slate-100 disabled:text-slate-500 cursor-pointer appearance-none pr-8"
+                >
+                  <option value="keep_played_walkover_open">Gespielte behalten · Offene 6:0 / 6:0 w/o</option>
+                  <option value="annul_all_walkover">Alle Spiele als 6:0 / 6:0 w/o werten</option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1 leading-snug">
+                {withdrawalRule === 'annul_all_walkover'
+                  ? 'Auch bereits ausgetragene Partien des zurückgezogenen Spielers werden auf 6:0, 6:0 (w/o) gesetzt.'
+                  : 'Bereits gespielte Ergebnisse bleiben erhalten; nur offene Spiele werden 6:0, 6:0 (w/o) gewertet.'}
+              </p>
             </div>
           </div>
 

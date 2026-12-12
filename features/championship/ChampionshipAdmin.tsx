@@ -40,6 +40,7 @@ import { ChampionshipTemplatesModal } from './ChampionshipTemplatesModal';
 import { User } from '../../types';
 import { exportChampionshipToExcel } from '../../utils/championshipExport';
 import { exportChampionshipToPdf } from '../../utils/championshipPdfExport';
+import { useConfirm } from '../../contexts/ConfirmContext';
 
 interface ChampionshipAdminProps {
   tournaments: TournamentInstance[];
@@ -64,6 +65,7 @@ export const ChampionshipAdmin: React.FC<ChampionshipAdminProps> = ({
   onNavigateToAuditLog,
   clubName = 'Tennisclub',
 }) => {
+  const confirm = useConfirm();
   const [adminTab, setAdminTab] = useState<'manage' | 'trash'>('manage');
   const [isAssignerOpen, setIsAssignerOpen] = useState<boolean>(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState<boolean>(false);
@@ -183,13 +185,14 @@ export const ChampionshipAdmin: React.FC<ChampionshipAdminProps> = ({
       return;
     }
 
-    if (
-      currentTournament.matches.length > 0 &&
-      !window.confirm(
-        'Achtung: Beim Neugenerieren werden noch offene Spiele neu berechnet. Möchtest du fortfahren?'
-      )
-    ) {
-      return;
+    if (currentTournament.matches.length > 0) {
+      const confirmed = await confirm({
+        title: "Begegnungen neu generieren",
+        message: "Achtung: Beim Neugenerieren werden noch offene Spiele neu berechnet. Möchtest du fortfahren?",
+        confirmLabel: "Neu generieren",
+        variant: "danger",
+      });
+      if (!confirmed) return;
     }
 
     setSaving(true);
@@ -224,11 +227,13 @@ export const ChampionshipAdmin: React.FC<ChampionshipAdminProps> = ({
 
   // Soft Delete Tournament
   const handleSoftDelete = async (tournamentId: string, title: string) => {
-    if (
-      !window.confirm(
-        `Möchtest du die Meisterschaft "${title}" in den Papierkorb verschieben? Sie kann 30 Tage lang wiederhergestellt werden.`
-      )
-    ) {
+    const confirmed = await confirm({
+      title: "Meisterschaft in Papierkorb verschieben",
+      message: `Möchtest du die Meisterschaft "${title}" in den Papierkorb verschieben? Sie kann 30 Tage lang wiederhergestellt werden.`,
+      confirmLabel: "In Papierkorb verschieben",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
 

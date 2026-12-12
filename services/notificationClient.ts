@@ -2,8 +2,22 @@ import { EmailTemplate, NotificationEventKey, SendMailResult } from "../types/no
 import { DEFAULT_EMAIL_TEMPLATES } from "./notificationTemplates";
 import { renderEmail, RenderResult } from "./templateEngine";
 import { getDynamicTestPayload } from "./blockTemplateCompiler";
+import { auth } from "../lib/firebase";
 
 const LOCAL_STORAGE_KEY_TEMPLATES = "tennis_app_custom_email_templates";
+
+async function getApiHeaders(includeJson = true): Promise<Record<string, string>> {
+  const headers: Record<string, string> = includeJson ? { "Content-Type": "application/json" } : {};
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // No active auth token
+  }
+  return headers;
+}
 
 /**
  * Loads templates from localStorage / defaults.
@@ -71,11 +85,10 @@ export async function sendTestEmailApi(options: {
   const effectivePayload = payload || getDynamicTestPayload(clubName);
 
   try {
+    const headers = await getApiHeaders(true);
     const response = await fetch("/api/send-email", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         eventKey,
         recipientEmail,
@@ -126,9 +139,10 @@ export async function bulkUpdateNotificationsApi(options: {
   vereinsId?: string;
 }): Promise<{ success: boolean; updatedCount: number; message?: string }> {
   try {
+    const headers = await getApiHeaders(true);
     const response = await fetch("/api/notifications/bulk-update", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(options),
     });
 
@@ -166,9 +180,10 @@ export async function broadcastHobbyligaPostApi(options: {
   users?: Record<string, any>;
 }): Promise<any> {
   try {
+    const headers = await getApiHeaders(true);
     const response = await fetch("/api/notifications/broadcast-post", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(options),
     });
 
@@ -213,9 +228,10 @@ export async function notifyMatchResultApi(options: {
   users?: Record<string, any>;
 }): Promise<any> {
   try {
+    const headers = await getApiHeaders(true);
     const response = await fetch("/api/notifications/match-result", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(options),
     });
 
@@ -268,9 +284,10 @@ export async function notifyBookingModifiedApi(options: {
   users?: Record<string, any>;
 }): Promise<any> {
   try {
+    const headers = await getApiHeaders(true);
     const response = await fetch("/api/notifications/booking-modified", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(options),
     });
 
@@ -322,7 +339,8 @@ export async function loadNotificationDefaultsApi(
   }
 
   try {
-    const res = await fetch(`/api/notifications/defaults?vereinsId=${encodeURIComponent(vereinsId)}`);
+    const headers = await getApiHeaders(false);
+    const res = await fetch(`/api/notifications/defaults?vereinsId=${encodeURIComponent(vereinsId)}`, { headers });
     if (res.ok) {
       const data = await res.json();
       return data.defaults;
@@ -341,9 +359,10 @@ export async function sendUserActivationApi(
   options: { vereinsId?: string; clubName?: string; user?: any } = {}
 ): Promise<{ success: boolean; message: string; sentAt?: string; mailResult?: any; error?: string }> {
   try {
+    const headers = await getApiHeaders(true);
     const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/send-activation`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         vereinsId: options.vereinsId || "sv-neuhausen",
         clubName: options.clubName || "Tennis-Club e.V.",
@@ -379,9 +398,10 @@ export async function sendUserPasswordResetApi(
   options: { vereinsId?: string; clubName?: string; user?: any } = {}
 ): Promise<{ success: boolean; message: string; sentAt?: string; mailResult?: any; error?: string }> {
   try {
+    const headers = await getApiHeaders(true);
     const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/send-password-reset`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         vereinsId: options.vereinsId || "sv-neuhausen",
         clubName: options.clubName || "Tennis-Club e.V.",
@@ -424,9 +444,10 @@ export async function bulkSendUserActivationApi(
   message: string;
 }> {
   try {
+    const headers = await getApiHeaders(true);
     const res = await fetch("/api/admin/users/bulk-send-activation", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         userIds,
         vereinsId: options.vereinsId || "sv-neuhausen",

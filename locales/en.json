@@ -1444,6 +1444,8 @@
     "noParticipantsYet": "No registrations yet",
     "details": "View Details",
     "noEvents": "No events currently in this section",
+    "noEventsDesc": "As soon as new tournaments or club events are scheduled, they will appear here.",
+    "noTrashEventsDesc": "Deleted events will appear here and can be restored if needed.",
     "selected": "Selected",
     "blocked": "Blocked",
     "open": "Open",

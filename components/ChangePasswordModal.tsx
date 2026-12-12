@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { User } from "../types";
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "../lib/firebase";
+import { doc, updateDoc, deleteField } from "firebase/firestore";
+import { updatePassword } from "firebase/auth";
+import { db, auth } from "../lib/firebase";
+import { hashPasswordApi } from "../services/authClient";
 
 interface Props {
   currentUser: User;
@@ -28,20 +30,29 @@ export default function ChangePasswordModal({ currentUser, onPasswordChanged }: 
     setLoading(true);
     setError("");
     try {
-      // Update in Firestore
+      const passwordHash = await hashPasswordApi(newPassword);
+
+      if (auth.currentUser) {
+        try {
+          const authPwd = newPassword.length < 6 ? `${newPassword}-tennis` : newPassword;
+          await updatePassword(auth.currentUser, authPwd);
+        } catch (authErr) {
+          console.warn("Could not directly update Firebase Auth password; login-resolve will align it:", authErr);
+        }
+      }
+
       const userRef = doc(db, "users", currentUser.id);
       await updateDoc(userRef, {
-        password: newPassword,
-        passwort: newPassword,
+        passwordHash,
+        password: deleteField(),
+        passwort: deleteField(),
         mustChangePassword: false,
       });
-      // Optionally could re-auth to Firebase Auth here, but without old password we can't.
-      // The patched login logic will recreate Auth user if needed later, or we just rely on DB check.
-      
-      onPasswordChanged(newPassword);
+
+      onPasswordChanged("");
     } catch (err: any) {
       console.error(err);
-      setError("Fehler beim Ändern des Passworts.");
+      setError(err?.message || "Fehler beim Ändern des Passworts.");
       setLoading(false);
     }
   };

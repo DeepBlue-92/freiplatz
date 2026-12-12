@@ -32,6 +32,8 @@ import { getTenantTranslation } from "../services/tenantTranslations";
 import { EquipmentSelector } from "./booking/EquipmentSelector";
 import { GuestCountStepper } from "./booking/GuestCountStepper";
 import { BookingPlayer1Card } from "./booking/BookingPlayer1Card";
+import { GuestFeeSummaryCard } from "./booking/GuestFeeSummaryCard";
+import { BookingTimeRangeCard } from "./booking/BookingTimeRangeCard";
 import { EquipmentResource } from "../types";
 import { Lock } from "lucide-react";
 import { MobileBackButton } from "./MobileBackButton";
@@ -3550,20 +3552,17 @@ const Dashboard: React.FC<DashboardProps> = ({
                 <div className="w-full h-full p-[2px]">
                    {!isGenuinelyClosed && (!isPassed || isAdmin) && (
                       !currentUser ? (
-                         <div className={`w-full h-full rounded-md bg-emerald-50/95 border border-emerald-300 border-l-4 border-l-emerald-600 flex ${isDayView ? "flex-row gap-1.5 px-2" : "flex-col justify-center px-1"} items-center justify-center text-emerald-950 shadow-xs pointer-events-none select-none overflow-hidden transition-opacity duration-150 opacity-0 group-hover/cell:opacity-100`}>
+                         <div className={`w-full h-full rounded-md bg-emerald-50/90 border border-emerald-200 border-l-4 border-l-emerald-600 flex ${isDayView ? "flex-row gap-1.5 px-2" : "flex-col justify-center px-1"} items-center justify-center text-emerald-900 shadow-xs pointer-events-none select-none overflow-hidden transition-opacity duration-150 opacity-0 group-hover/cell:opacity-100`}>
                             {isDayView ? (
-                               <span className="text-[11px] sm:text-xs font-bold tracking-tight leading-none truncate">
+                               <span className="text-[11px] sm:text-xs font-medium leading-tight truncate">
                                   Klick für Anmeldung
                                </span>
                             ) : (
-                               <>
-                                  <span className="text-[9.5px] sm:text-[10px] md:text-[10.5px] font-bold tracking-tight leading-none">
-                                     Klick für
-                                  </span>
-                                  <span className="text-[9.5px] sm:text-[10px] md:text-[10.5px] font-bold tracking-tight leading-none mt-0.5">
-                                     Anmeldung
-                                  </span>
-                               </>
+                               <span className="text-[10px] md:text-[11px] font-medium leading-tight text-center">
+                                  Klick für
+                                  <br />
+                                  Anmeldung
+                               </span>
                             )}
                          </div>
                       ) : (
@@ -4794,7 +4793,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               </option>
                             ))}
                           </select>
-                          <i className="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[10px]"></i>
+                          <i className="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-xs"></i>
                         </div>
                       </div>
                     )}
@@ -4805,70 +4804,43 @@ const Dashboard: React.FC<DashboardProps> = ({
                       <span>{error}</span>
                     </div>
                   )}
-                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shrink-0 space-y-2.5">
-                    <div className={`grid grid-cols-2 gap-3 transition-opacity duration-200 ${
-                      isFullDay && isLockMode ? "opacity-40 pointer-events-none select-none" : "opacity-100"
-                    }`}>
-                      <div>
-                        <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">
-                          {t("common.from")}
-                        </label>
-                        <select 
-                          value={isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime}
-                          disabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
-                          onChange={(e) => {
-                            const newStart = e.target.value;
-                            setModalStartTime(newStart);
-                            const startIdx = TIME_SLOTS.indexOf(newStart);
-                            if (TIME_SLOTS.indexOf(endTime) <= startIdx) {
-                              setEndTime(TIME_SLOTS[startIdx + 1]);
-                            }
-                          }}
-                          className="w-full h-8 px-3 py-1 border border-slate-200 rounded-lg bg-white text-sm outline-none focus:border-[var(--color-accent)] transition-colors disabled:opacity-75 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                        >
-                          {TIME_SLOTS.slice(0, -1).map((tSlot) => (
-                            <option key={tSlot} value={tSlot}>
-                              {(i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">
-                          {t("common.to")}
-                        </label>
-                        <select 
-                          value={isFullDay && isLockMode ? TIME_SLOTS[TIME_SLOTS.length - 1] : endTime}
-                          disabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
-                          onChange={(e) => setEndTime(e.target.value)}
-                          className="w-full h-8 px-3 py-1 border border-slate-200 rounded-lg bg-white text-sm outline-none focus:border-[var(--color-accent)] transition-colors text-slate-900 disabled:opacity-75 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                        >
-                          {TIME_SLOTS.slice(
-                            TIME_SLOTS.indexOf(isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime) + 1,
-                          ).map((tSlot) => (
-                            <option key={tSlot} value={tSlot}>
-                              {(i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {isLockMode && (
-                      <div className="pt-2 border-t border-slate-200">
-                        <label className={`flex items-center gap-2 text-[10px] font-bold text-slate-800 cursor-pointer select-none hover:text-slate-900 transition-colors ${!isUserAuthorizedToEdit ? "opacity-60 cursor-not-allowed" : ""}`}>
-                          <input
-                            type="checkbox"
-                            checked={isFullDay}
-                            disabled={!isUserAuthorizedToEdit}
-                            onChange={(e) => setIsFullDay(e.target.checked)}
-                            className="w-4 h-4 rounded accent-slate-800 cursor-pointer"
-                          />
-                          <span>{t("dashboard.fullDayLock", "GANZTÄGIG SPERREN")}</span>
-                        </label>
-                      </div>
-                    )}
-                  </div>
+                  <BookingTimeRangeCard
+                    startLabel={t("common.from", "Ab")}
+                    endLabel={t("common.to", "Bis")}
+                    startValue={isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime}
+                    endValue={isFullDay && isLockMode ? TIME_SLOTS[TIME_SLOTS.length - 1] : endTime}
+                    startOptions={TIME_SLOTS.slice(0, -1).map((tSlot) => ({
+                      value: tSlot,
+                      label: (i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`,
+                    }))}
+                    endOptions={TIME_SLOTS.slice(
+                      TIME_SLOTS.indexOf(isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime) + 1,
+                    ).map((tSlot) => ({
+                      value: tSlot,
+                      label: (i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`,
+                    }))}
+                    onStartChange={(newStart) => {
+                      setModalStartTime(newStart);
+                      const startIdx = TIME_SLOTS.indexOf(newStart);
+                      if (TIME_SLOTS.indexOf(endTime) <= startIdx) {
+                        setEndTime(TIME_SLOTS[startIdx + 1]);
+                      }
+                    }}
+                    onEndChange={setEndTime}
+                    startDisabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
+                    endDisabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
+                    dimmed={Boolean(isFullDay && isLockMode)}
+                    fullDayToggle={
+                      isLockMode
+                        ? {
+                            checked: isFullDay,
+                            disabled: !isUserAuthorizedToEdit,
+                            label: t("dashboard.fullDayLock", "GANZTÄGIG SPERREN"),
+                            onChange: setIsFullDay,
+                          }
+                        : undefined
+                    }
+                  />
                   {isLockMode ? (
                     <div className="space-y-1.5">
                       <label className="block text-[9px] font-bold text-slate-500 uppercase">
@@ -5051,86 +5023,24 @@ const Dashboard: React.FC<DashboardProps> = ({
                             })}
                           </div>
 
-                          {/* Neues Kassenbonlayout & Akkordeon für Preisregeln */}
-                          <AnimatePresence initial={false}>
-                            {effectiveModalGuestCount > 0 && liveFeeResult && (() => {
-                              const durationHours = modalStartTime && endTime ? getDurationInHours(modalStartTime, endTime) : 1;
-                              const durationStr = durationHours % 1 === 0 ? `${durationHours} Std.` : `${durationHours.toFixed(1).replace('.', ',')} Std.`;
-                              const guestStr = effectiveModalGuestCount === 1 ? '1 Gast' : `${effectiveModalGuestCount} Gäste`;
-
-                              return (
-                                <motion.div
-                                  key="guest-fee-receipt-box-1"
-                                  initial={{ opacity: 0, height: 0, y: -8 }}
-                                  animate={{ opacity: 1, height: "auto", y: 0 }}
-                                  exit={{ opacity: 0, height: 0, y: -8 }}
-                                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="border-t border-slate-100 pt-2.5 mt-2.5 flex flex-col gap-1.5">
-                                    {/* Gastgebühr */}
-                                    <div className="flex items-center justify-between text-xs">
-                                      <span className="text-slate-600 font-medium">Gastgebühr ({guestStr} x {durationStr})</span>
-                                      <span className="font-bold text-slate-900 text-sm">
-                                        {liveFeeResult.totalEuro.toFixed(2).replace('.', ',')} €
-                                      </span>
-                                    </div>
-
-                                    {guestPaymentNote && liveFeeResult.totalEuro > 0 && (
-                                      <div className="flex items-start gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
-                                        <i className="fa-solid fa-circle-info text-[11px] text-slate-400 mt-0.5 shrink-0"></i>
-                                        <span className="whitespace-pre-line">{guestPaymentNote}</span>
-                                      </div>
-                                    )}
-
-                                    {/* Akkordeon für Preisregeln */}
-                                    <div>
-                                      <button
-                                        type="button"
-                                        onClick={() => setShowGuestPriceRules((prev) => !prev)}
-                                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors cursor-pointer select-none"
-                                      >
-                                        <span>Preisregeln anzeigen</span>
-                                        <i
-                                          className={`fa-solid fa-chevron-${showGuestPriceRules ? "up" : "down"} text-[9px] text-slate-400 transition-transform`}
-                                        ></i>
-                                      </button>
-
-                                      <AnimatePresence initial={false}>
-                                        {showGuestPriceRules && (
-                                          <motion.div
-                                            initial={{ opacity: 0, height: 0, y: -4 }}
-                                            animate={{ opacity: 1, height: "auto", y: 0 }}
-                                            exit={{ opacity: 0, height: 0, y: -4 }}
-                                            transition={{ duration: 0.2, ease: "easeOut" }}
-                                            className="overflow-hidden"
-                                          >
-                                            <div className="mt-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-600">
-                                              <div className="font-medium text-slate-800">
-                                                Angewandte Regel:{" "}
-                                                <span className="font-semibold text-slate-900">
-                                                  {liveFeeResult.matchedRuleName || (liveFeeResult.mode === "ADVANCED" ? "Standardregel" : "Standardtarif")}
-                                                </span>
-                                                . {liveFeeResult.appliedRateText || formatAppliedRate(liveFeeResult.action)}.
-                                              </div>
-                                            </div>
-                                          </motion.div>
-                                        )}
-                                      </AnimatePresence>
-                                    </div>
-                                  </div>
-                                </motion.div>
-                              );
-                            })()}
-                          </AnimatePresence>
+                          <GuestFeeSummaryCard
+                            visible={effectiveModalGuestCount > 0 && Boolean(liveFeeResult)}
+                            guestCount={effectiveModalGuestCount}
+                            durationHours={modalStartTime && endTime ? getDurationInHours(modalStartTime, endTime) : 1}
+                            feeResult={liveFeeResult}
+                            paymentNote={guestPaymentNote}
+                            showPriceRules={showGuestPriceRules}
+                            onTogglePriceRules={() => setShowGuestPriceRules((prev) => !prev)}
+                            motionKey="guest-fee-receipt-box-1"
+                          />
                         </div>
                       )}
 
-                      <div className="pt-3.5 mt-3.5 border-t border-slate-100 space-y-1.5">
+                      <div className="pt-3.5 mt-3.5 border-t border-slate-100 space-y-1.5 font-sans">
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
                           <i className="fa-regular fa-comment-dots text-slate-400 text-xs shrink-0"></i>
                           <span>{t("dashboard.comment", "Kommentar")}</span>
-                          <span className="text-[9px] font-normal text-slate-400 normal-case tracking-normal">
+                          <span className="text-xs font-normal text-slate-400 normal-case tracking-normal leading-none">
                             {t("dashboard.commentOptional", "(optional)")}
                           </span>
                         </label>
@@ -5140,7 +5050,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                           disabled={!isUserAuthorizedToEdit}
                           onChange={(e) => setComment(e.target.value)}
                           placeholder={t("dashboard.commentPlaceholder")}
-                          className="w-full h-8 px-3 py-1 border border-slate-200 rounded-lg text-sm outline-none focus:border-[var(--color-primary)] bg-white transition-colors shadow-2xs disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-900"
+                          className="w-full h-9 px-3 py-1.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-primary)] bg-white transition-colors shadow-xs disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-900"
                         />
                       </div>
                     </div>
@@ -5307,65 +5217,49 @@ const Dashboard: React.FC<DashboardProps> = ({
                               </option>
                             ))}
                           </select>
-                          <i className="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[10px]"></i>
+                          <i className="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-xs"></i>
                         </div>
                       </div>
 
                       {/* Zeitraum */}
-                      <div className="bg-white p-3 rounded-xl border border-slate-200 grid grid-cols-2 gap-3 shrink-0 shadow-sm">
-                        <div>
-                          <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider mb-1">
-                            Ab
-                          </label>
-                          <select 
-                            value={modalStartTime}
-                            disabled={!isUserAuthorizedToEdit}
-                            onChange={(e) => {
-                              const newStart = e.target.value;
-                              setModalStartTime(newStart);
-                              const startIdx = TIME_SLOTS.indexOf(newStart);
-                              if (startIdx >= 0) {
-                                let maxEndIdx = TIME_SLOTS.length - 1;
-                              if (selectedSlot?.date && reservationRules?.openingHours) {
-                                const weekday = new Date(selectedSlot.date).getDay();
-                                const dayRule = reservationRules.openingHours[String(weekday)];
-                                if (dayRule && dayRule.end && !dayRule.closed) {
-                                  const idx = TIME_SLOTS.indexOf(dayRule.end);
-                                  if (idx !== -1) maxEndIdx = idx;
-                                }
+                      <BookingTimeRangeCard
+                        startLabel="Ab"
+                        endLabel="Bis (2 - 3 Std.)"
+                        startValue={modalStartTime}
+                        endValue={endTime}
+                        startOptions={TIME_SLOTS.slice(0, -1).map((tSlot) => ({
+                          value: tSlot,
+                          label: `${tSlot} Uhr`,
+                        }))}
+                        endOptions={leagueEndTimeOptions.map((tSlot) => {
+                          const dur = getDurationInHours(modalStartTime, tSlot);
+                          return {
+                            value: tSlot,
+                            label: `${tSlot} Uhr (${dur.toFixed(dur % 1 === 0 ? 0 : 1)} Std.)`,
+                          };
+                        })}
+                        onStartChange={(newStart) => {
+                          setModalStartTime(newStart);
+                          const startIdx = TIME_SLOTS.indexOf(newStart);
+                          if (startIdx >= 0) {
+                            let maxEndIdx = TIME_SLOTS.length - 1;
+                            if (selectedSlot?.date && reservationRules?.openingHours) {
+                              const weekday = new Date(selectedSlot.date).getDay();
+                              const dayRule = reservationRules.openingHours[String(weekday)];
+                              if (dayRule && dayRule.end && !dayRule.closed) {
+                                const idx = TIME_SLOTS.indexOf(dayRule.end);
+                                if (idx !== -1) maxEndIdx = idx;
                               }
-                              const endIdx = Math.min(maxEndIdx, startIdx + 2);
-                              setEndTime(TIME_SLOTS[endIdx]);
-                              }
-                            }}
-                            className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                          >
-                            {TIME_SLOTS.slice(0, -1).map((t) => (
-                              <option key={t} value={t}>{t} Uhr</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider mb-1">
-                            Bis (2 - 3 Std.)
-                          </label>
-                          <select 
-                            value={endTime}
-                            disabled={!isUserAuthorizedToEdit}
-                            onChange={(e) => setEndTime(e.target.value)}
-                            className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                          >
-                            {leagueEndTimeOptions.map((t) => {
-                              const dur = getDurationInHours(modalStartTime, t);
-                              return (
-                                <option key={t} value={t}>
-                                  {t} Uhr ({dur.toFixed(dur % 1 === 0 ? 0 : 1)} Std.)
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-                      </div>
+                            }
+                            const endIdx = Math.min(maxEndIdx, startIdx + 2);
+                            setEndTime(TIME_SLOTS[endIdx]);
+                          }
+                        }}
+                        onEndChange={setEndTime}
+                        startDisabled={!isUserAuthorizedToEdit}
+                        endDisabled={!isUserAuthorizedToEdit}
+                        focusBorderClass="focus:border-amber-500"
+                      />
 
                       {/* Validation Warning for Duration */}
                       {currentLeagueDuration > 0 && currentLeagueDuration < 2 && (
@@ -6239,7 +6133,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                             value={selectedCourtInModal}
                             disabled={!isUserAuthorizedToEdit}
                             onChange={(e) => setSelectedCourtInModal(e.target.value)}
-                            className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-[var(--color-primary)] transition-colors appearance-none cursor-pointer text-slate-800 disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
+                            className="w-full h-8 px-3 py-1 pr-8 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-[var(--color-primary)] transition-colors appearance-none cursor-pointer text-slate-800 disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
                           >
                             {currentModalCourtOptions.map(({ name, isAvailable }) => (
                               <option
@@ -6259,70 +6153,43 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                 <div className={`space-y-5 ${!isUserAuthorizedToEdit ? "pointer-events-none opacity-80" : ""}`}>
                   {/* Zeitraum & Ganztägig */}
-                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shrink-0 shadow-sm space-y-2.5">
-                  <div className={`grid grid-cols-2 gap-3 transition-opacity duration-200 ${
-                    isFullDay && isLockMode ? "opacity-40 pointer-events-none select-none" : "opacity-100"
-                  }`}>
-                    <div>
-                      <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider mb-1">
-                        {t("common.from", "Ab")}
-                      </label>
-                      <select 
-                        value={isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime}
-                        disabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
-                        onChange={(e) => {
-                          const newStart = e.target.value;
-                          setModalStartTime(newStart);
-                          const startIdx = TIME_SLOTS.indexOf(newStart);
-                          if (TIME_SLOTS.indexOf(endTime) <= startIdx) {
-                            setEndTime(TIME_SLOTS[startIdx + 1]);
+                  <BookingTimeRangeCard
+                    startLabel={t("common.from", "Ab")}
+                    endLabel={t("common.to", "Bis")}
+                    startValue={isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime}
+                    endValue={isFullDay && isLockMode ? TIME_SLOTS[TIME_SLOTS.length - 1] : endTime}
+                    startOptions={TIME_SLOTS.slice(0, -1).map((tSlot) => ({
+                      value: tSlot,
+                      label: (i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`,
+                    }))}
+                    endOptions={TIME_SLOTS.slice(
+                      TIME_SLOTS.indexOf(isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime) + 1,
+                    ).map((tSlot) => ({
+                      value: tSlot,
+                      label: (i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`,
+                    }))}
+                    onStartChange={(newStart) => {
+                      setModalStartTime(newStart);
+                      const startIdx = TIME_SLOTS.indexOf(newStart);
+                      if (TIME_SLOTS.indexOf(endTime) <= startIdx) {
+                        setEndTime(TIME_SLOTS[startIdx + 1]);
+                      }
+                    }}
+                    onEndChange={setEndTime}
+                    startDisabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
+                    endDisabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
+                    dimmed={Boolean(isFullDay && isLockMode)}
+                    fullDayToggle={
+                      isLockMode
+                        ? {
+                            checked: isFullDay,
+                            disabled: !isUserAuthorizedToEdit,
+                            label: t("dashboard.fullDayLock", "GANZTÄGIG SPERREN"),
+                            onChange: setIsFullDay,
                           }
-                        }}
-                        className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-[var(--color-primary)] transition-colors appearance-none cursor-pointer disabled:opacity-75 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                      >
-                        {TIME_SLOTS.slice(0, -1).map((tSlot) => (
-                          <option key={tSlot} value={tSlot}>
-                            {(i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider mb-1">
-                        {t("common.to", "Bis")}
-                      </label>
-                      <select 
-                        value={isFullDay && isLockMode ? TIME_SLOTS[TIME_SLOTS.length - 1] : endTime}
-                        disabled={!isUserAuthorizedToEdit || (isLockMode && isFullDay)}
-                        onChange={(e) => setEndTime(e.target.value)}
-                        className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-[var(--color-primary)] transition-colors appearance-none cursor-pointer disabled:opacity-75 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                      >
-                        {TIME_SLOTS.slice(
-                          TIME_SLOTS.indexOf(isFullDay && isLockMode ? TIME_SLOTS[0] : modalStartTime) + 1,
-                        ).map((tSlot) => (
-                          <option key={tSlot} value={tSlot}>
-                            {(i18n.language || "").startsWith("en") ? tSlot : `${tSlot} Uhr`}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {isLockMode && (
-                    <div className="pt-2 border-t border-slate-200">
-                      <label className={`flex items-center gap-2.5 text-[11px] font-black text-slate-800 cursor-pointer select-none hover:text-slate-900 transition-colors ${!isUserAuthorizedToEdit ? "opacity-60 cursor-not-allowed" : ""}`}>
-                        <input
-                          type="checkbox"
-                          checked={isFullDay}
-                          disabled={!isUserAuthorizedToEdit}
-                          onChange={(e) => setIsFullDay(e.target.checked)}
-                          className="w-4 h-4 rounded accent-slate-800 cursor-pointer"
-                        />
-                        <span>{t("dashboard.fullDayLock", "GANZTÄGIG SPERREN")}</span>
-                      </label>
-                    </div>
-                  )}
-                </div>
+                        : undefined
+                    }
+                  />
 
                 {isLockMode ? (
                   <div className="space-y-1.5">
@@ -6508,86 +6375,24 @@ const Dashboard: React.FC<DashboardProps> = ({
                             })}
                           </div>
 
-                          {/* Neues Kassenbonlayout & Akkordeon für Preisregeln */}
-                          <AnimatePresence initial={false}>
-                            {effectiveModalGuestCount > 0 && liveFeeResult && (() => {
-                              const durationHours = modalStartTime && endTime ? getDurationInHours(modalStartTime, endTime) : 1;
-                              const durationStr = durationHours % 1 === 0 ? `${durationHours} Std.` : `${durationHours.toFixed(1).replace('.', ',')} Std.`;
-                              const guestStr = effectiveModalGuestCount === 1 ? '1 Gast' : `${effectiveModalGuestCount} Gäste`;
-
-                              return (
-                                <motion.div
-                                  key="guest-fee-receipt-box-2"
-                                  initial={{ opacity: 0, height: 0, y: -8 }}
-                                  animate={{ opacity: 1, height: "auto", y: 0 }}
-                                  exit={{ opacity: 0, height: 0, y: -8 }}
-                                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="border-t border-slate-100 pt-2.5 mt-2.5 flex flex-col gap-1.5">
-                                    {/* Gastgebühr */}
-                                    <div className="flex items-center justify-between text-xs">
-                                      <span className="text-slate-600 font-medium">Gastgebühr ({guestStr} x {durationStr})</span>
-                                      <span className="font-bold text-slate-900 text-sm">
-                                        {liveFeeResult.totalEuro.toFixed(2).replace('.', ',')} €
-                                      </span>
-                                    </div>
-
-                                    {guestPaymentNote && liveFeeResult.totalEuro > 0 && (
-                                      <div className="flex items-start gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
-                                        <i className="fa-solid fa-circle-info text-[11px] text-slate-400 mt-0.5 shrink-0"></i>
-                                        <span className="whitespace-pre-line">{guestPaymentNote}</span>
-                                      </div>
-                                    )}
-
-                                    {/* Akkordeon für Preisregeln */}
-                                    <div>
-                                      <button
-                                        type="button"
-                                        onClick={() => setShowGuestPriceRules((prev) => !prev)}
-                                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors cursor-pointer select-none"
-                                      >
-                                        <span>Preisregeln anzeigen</span>
-                                        <i
-                                          className={`fa-solid fa-chevron-${showGuestPriceRules ? "up" : "down"} text-[9px] text-slate-400 transition-transform`}
-                                        ></i>
-                                      </button>
-
-                                      <AnimatePresence initial={false}>
-                                        {showGuestPriceRules && (
-                                          <motion.div
-                                            initial={{ opacity: 0, height: 0, y: -4 }}
-                                            animate={{ opacity: 1, height: "auto", y: 0 }}
-                                            exit={{ opacity: 0, height: 0, y: -4 }}
-                                            transition={{ duration: 0.2, ease: "easeOut" }}
-                                            className="overflow-hidden"
-                                          >
-                                            <div className="mt-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-600">
-                                              <div className="font-medium text-slate-800">
-                                                Angewandte Regel:{" "}
-                                                <span className="font-semibold text-slate-900">
-                                                  {liveFeeResult.matchedRuleName || (liveFeeResult.mode === "ADVANCED" ? "Standardregel" : "Standardtarif")}
-                                                </span>
-                                                . {liveFeeResult.appliedRateText || formatAppliedRate(liveFeeResult.action)}.
-                                              </div>
-                                            </div>
-                                          </motion.div>
-                                        )}
-                                      </AnimatePresence>
-                                    </div>
-                                  </div>
-                                </motion.div>
-                              );
-                            })()}
-                          </AnimatePresence>
+                          <GuestFeeSummaryCard
+                            visible={effectiveModalGuestCount > 0 && Boolean(liveFeeResult)}
+                            guestCount={effectiveModalGuestCount}
+                            durationHours={modalStartTime && endTime ? getDurationInHours(modalStartTime, endTime) : 1}
+                            feeResult={liveFeeResult}
+                            paymentNote={guestPaymentNote}
+                            showPriceRules={showGuestPriceRules}
+                            onTogglePriceRules={() => setShowGuestPriceRules((prev) => !prev)}
+                            motionKey="guest-fee-receipt-box-2"
+                          />
                         </div>
                       )}
                     </div>
-                    <div className="pt-3.5 mt-3.5 border-t border-slate-100 space-y-1.5">
+                    <div className="pt-3.5 mt-3.5 border-t border-slate-100 space-y-1.5 font-sans">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
                         <i className="fa-regular fa-comment-dots text-slate-400 text-xs shrink-0"></i>
                         <span>{t("dashboard.comment", "Kommentar")}</span>
-                        <span className="text-[9px] font-normal text-slate-400 normal-case tracking-normal">
+                        <span className="text-xs font-normal text-slate-400 normal-case tracking-normal leading-none">
                           {t("dashboard.commentOptional", "(optional)")}
                         </span>
                       </label>
@@ -6597,7 +6402,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         disabled={!isUserAuthorizedToEdit}
                         onChange={(e) => setComment(e.target.value)}
                         placeholder={t("dashboard.commentPlaceholder")}
-                        className="w-full h-8 px-3 py-1 border-2 border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-accent)] bg-white transition-colors shadow-xs disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-900"
+                        className="w-full h-9 px-3 py-1.5 border border-slate-200 rounded-xl text-sm outline-none focus:border-[var(--color-primary)] bg-white transition-colors shadow-xs disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-900"
                       />
                     </div>
                   </div>
@@ -6755,7 +6560,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                             value={selectedCourtInModal}
                             disabled={!isUserAuthorizedToEdit}
                             onChange={(e) => setSelectedCourtInModal(e.target.value)}
-                            className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer text-slate-800 disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
+                            className="w-full h-8 px-3 py-1 pr-8 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer text-slate-800 disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
                           >
                             {currentModalCourtOptions.map(({ name, isAvailable }) => (
                               <option
@@ -6773,60 +6578,44 @@ const Dashboard: React.FC<DashboardProps> = ({
                       </div>
 
                       {/* Zeitraum */}
-                      <div className="bg-white p-4 rounded-xl border border-slate-200 grid grid-cols-2 gap-4 shrink-0 shadow-sm">
-                        <div>
-                          <label className="block text-[11px] font-black text-slate-600 uppercase tracking-wider mb-1.5">
-                            Ab
-                          </label>
-                          <select 
-                            value={modalStartTime}
-                            disabled={!isUserAuthorizedToEdit}
-                            onChange={(e) => {
-                              const newStart = e.target.value;
-                              setModalStartTime(newStart);
-                              const startIdx = TIME_SLOTS.indexOf(newStart);
-                              if (startIdx >= 0) {
-                                let maxEndIdx = TIME_SLOTS.length - 1;
-                              if (selectedSlot?.date && reservationRules?.openingHours) {
-                                const weekday = new Date(selectedSlot.date).getDay();
-                                const dayRule = reservationRules.openingHours[String(weekday)];
-                                if (dayRule && dayRule.end && !dayRule.closed) {
-                                  const idx = TIME_SLOTS.indexOf(dayRule.end);
-                                  if (idx !== -1) maxEndIdx = idx;
-                                }
+                      <BookingTimeRangeCard
+                        startLabel="Ab"
+                        endLabel="Bis (2 - 3 Std.)"
+                        startValue={modalStartTime}
+                        endValue={endTime}
+                        startOptions={TIME_SLOTS.slice(0, -1).map((tSlot) => ({
+                          value: tSlot,
+                          label: `${tSlot} Uhr`,
+                        }))}
+                        endOptions={leagueEndTimeOptions.map((tSlot) => {
+                          const dur = getDurationInHours(modalStartTime, tSlot);
+                          return {
+                            value: tSlot,
+                            label: `${tSlot} Uhr (${dur.toFixed(dur % 1 === 0 ? 0 : 1)} Std.)`,
+                          };
+                        })}
+                        onStartChange={(newStart) => {
+                          setModalStartTime(newStart);
+                          const startIdx = TIME_SLOTS.indexOf(newStart);
+                          if (startIdx >= 0) {
+                            let maxEndIdx = TIME_SLOTS.length - 1;
+                            if (selectedSlot?.date && reservationRules?.openingHours) {
+                              const weekday = new Date(selectedSlot.date).getDay();
+                              const dayRule = reservationRules.openingHours[String(weekday)];
+                              if (dayRule && dayRule.end && !dayRule.closed) {
+                                const idx = TIME_SLOTS.indexOf(dayRule.end);
+                                if (idx !== -1) maxEndIdx = idx;
                               }
-                              const endIdx = Math.min(maxEndIdx, startIdx + 2);
-                              setEndTime(TIME_SLOTS[endIdx]);
-                              }
-                            }}
-                            className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                          >
-                            {TIME_SLOTS.slice(0, -1).map((t) => (
-                              <option key={t} value={t}>{t} Uhr</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-black text-slate-600 uppercase tracking-wider mb-1.5">
-                            Bis (2 - 3 Std.)
-                          </label>
-                          <select 
-                            value={endTime}
-                            disabled={!isUserAuthorizedToEdit}
-                            onChange={(e) => setEndTime(e.target.value)}
-                            className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer disabled:opacity-60 disabled:bg-slate-100 disabled:cursor-not-allowed font-sans font-medium"
-                          >
-                            {leagueEndTimeOptions.map((t) => {
-                              const dur = getDurationInHours(modalStartTime, t);
-                              return (
-                                <option key={t} value={t}>
-                                  {t} Uhr ({dur.toFixed(dur % 1 === 0 ? 0 : 1)} Std.)
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-                      </div>
+                            }
+                            const endIdx = Math.min(maxEndIdx, startIdx + 2);
+                            setEndTime(TIME_SLOTS[endIdx]);
+                          }
+                        }}
+                        onEndChange={setEndTime}
+                        startDisabled={!isUserAuthorizedToEdit}
+                        endDisabled={!isUserAuthorizedToEdit}
+                        focusBorderClass="focus:border-amber-500"
+                      />
 
                       {/* Validation Warning for Duration */}
                       {currentLeagueDuration > 0 && currentLeagueDuration < 2 && (

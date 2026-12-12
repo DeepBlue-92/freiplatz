@@ -249,17 +249,6 @@ export const PlayerContactModal: React.FC<PlayerContactModalProps> = ({
             )}
           </div>
         </div>
-
-        {/* Sticky Footer (exakt wie Buchungs-Slider) */}
-        <div className="px-5 py-4 border-t-2 border-slate-200 bg-slate-50 shrink-0 z-10 shadow-[0_-4px_15px_-5px_rgba(0,0,0,0.05)]">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="w-full h-10 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold uppercase tracking-widest transition-all active:scale-95 cursor-pointer"
-          >
-            Schließen
-          </button>
-        </div>
       </div>
     </div>,
     document.body

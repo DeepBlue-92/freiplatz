@@ -45,7 +45,9 @@ export interface Person {
   firstName: string; // Vorname
   lastName: string; // Nachname
   email?: string; // E-Mail (optional)
-  password?: string; // Passwort (optional)
+  password?: string; // Form-only password input (never stored in plaintext)
+  passwordHash?: string; // Server-generated scrypt password hash
+  hasPassword?: boolean; // Derived flag indicating whether a password is set
   phone?: string; // Telefon (optional)
   gender: Gender; // Geschlecht ('m' = Herren, 'w' = Damen)
   birthDate?: string | null; // Geburtsdatum im Format 'YYYY-MM-DD'

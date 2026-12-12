@@ -27,3 +27,7 @@ Hier landen Vereine, die du gelöscht hast.
 - Sie bleiben dort für 30 Tage als Sicherheitsnetz liegen.
 - Innerhalb dieser 30 Tage kannst du sie mit einem Klick vollständig wiederherstellen.
 - Nach Ablauf der Frist werden sie automatisch und für immer aus dem System entfernt.
+
+## Sicherheitshinweis zu Passwörtern & Bestätigungen
+- Wenn du für ein Konto ein neues Passwort vergibst oder zurücksetzt, wird es direkt serverseitig verschlüsselt und niemals im Klartext in der Datenbank oder im Browser-Speicher abgelegt.
+- Kritische Aktionen (wie das Ändern einer Vereins-ID oder das Überschreiben eines Vereins) öffnen ein einheitliches Bestätigungsfenster direkt innerhalb der Oberfläche.

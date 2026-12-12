@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { PartyPopper, Users, ChevronDown } from "lucide-react";
+import { PartyPopper, Users, ChevronDown, CalendarDays, Trash2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Tournament, User, Role, TournamentProposedDate, PollVoteStatus } from "../types";
@@ -492,27 +492,38 @@ const Tournaments: React.FC<TournamentsProps> = ({
   ) => {
     if (events.length === 0) {
       return (
-        <div className="col-span-full bg-white p-12 md:p-20 rounded-[1.5rem] border-2 border-dashed border-slate-200 text-center flex flex-col items-center justify-center space-y-4 animate-in fade-in zoom-in duration-500">
-          <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center text-slate-300 mb-2">
-            <i
-              className={`fa-solid ${isTrashView ? "fa-trash-can" : "fa-calendar-day"} text-4xl`}
-            ></i>
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-slate-400 uppercase tracking-tighter">
-              {t("tournaments.noEvents")}
-            </h3>
-            {isAdmin && isUpcomingView && !isTrashView && (
-              <div className="mt-6">
-                <button
-                  onClick={() => handleOpenSlider()}
-                  className="bg-[var(--color-primary)] hover:brightness-110 text-white px-6 py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95 flex items-center gap-3 shadow-md mx-auto"
-                >
-                  <i className="fa-solid fa-plus text-base"></i> {t("tournaments.createEvent")}
-                </button>
-              </div>
+        <div className="col-span-full bg-white rounded-2xl border border-dashed border-slate-200 shadow-sm p-12 text-center">
+          <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3 border border-slate-100">
+            {isTrashView ? (
+              <Trash2 className="w-7 h-7" />
+            ) : (
+              <CalendarDays className="w-7 h-7" />
             )}
           </div>
+          <h4 className="font-bold text-slate-800 text-sm">
+            {t("tournaments.noEvents")}
+          </h4>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
+            {isTrashView
+              ? t(
+                  "tournaments.noTrashEventsDesc",
+                  "Gelöschte Veranstaltungen erscheinen hier und können bei Bedarf wiederhergestellt werden.",
+                )
+              : t(
+                  "tournaments.noEventsDesc",
+                  "Sobald neue Turniere oder Vereinsevents geplant sind, erscheinen sie hier.",
+                )}
+          </p>
+          {isAdmin && isUpcomingView && !isTrashView && (
+            <div className="mt-5">
+              <button
+                onClick={() => handleOpenSlider()}
+                className="bg-[var(--color-primary)] hover:brightness-110 text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all hover:scale-105 active:scale-95 inline-flex items-center gap-2 shadow-sm cursor-pointer"
+              >
+                <i className="fa-solid fa-plus text-xs"></i> {t("tournaments.createEvent")}
+              </button>
+            </div>
+          )}
         </div>
       );
     }

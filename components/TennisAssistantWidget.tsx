@@ -5,6 +5,7 @@ import { updateUserAiAssistant, updateUserAceWelcomeSeen } from '../services/db'
 import { USER_HELP_CATEGORIES } from '../data/docs/userHelpData';
 import { findKnowledgeAnswer, loadPersonality } from '../services/assistantKnowledge';
 import { buildClubAssistantContext } from '../services/assistantContext';
+import { auth } from '../lib/firebase';
 
 interface TennisAssistantWidgetProps {
   currentUser: User | null;
@@ -476,9 +477,15 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
 
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
       const res = await fetch('/api/assistant/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           message: trimmedQuestion,
           history: messages.slice(-4),

@@ -327,7 +327,8 @@ export function exportChampionshipToPdf(
         tournament.matches || [],
         tournament.participants || [],
         tournament.tieBreakRule,
-        advancingCount
+        advancingCount,
+        tournament.withdrawalRule || 'keep_played_walkover_open'
       );
 
       // Group Subheading

@@ -68,6 +68,8 @@ import {
 import { DEFAULT_EMAIL_TEMPLATES } from "../services/notificationTemplates";
 import { EmailTemplate } from "../types/notifications";
 import { useTranslation } from "react-i18next";
+import { hashPasswordApi } from "../services/authClient";
+import { useConfirm } from "../contexts/ConfirmContext";
 
 interface AdminSettingsProps {
   users: Record<string, User>;
@@ -291,6 +293,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   isGlobalChatbotEnabled = true,
 }) => {
   const { t, i18n } = useTranslation();
+  const confirm = useConfirm();
   const translateCourt = (c: string) => getTenantTranslation(c, "courts", settings, i18n?.language);
   const currentClubId = settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen";
   const [currentTab, setCurrentTab] = useState<
@@ -650,7 +653,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
           });
 
           if (!res.success) {
-            setNotification({
+            setMessage({
               type: "error",
               text: res.message || "Fehler beim Versenden der Aktivierungs-E-Mail.",
             });
@@ -668,7 +671,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
             setEditingUser(updatedUser);
           }
 
-          setNotification({
+          setMessage({
             type: "success",
             text: `Aktivierungs-E-Mail erfolgreich an ${u.email} versendet!`,
           });
@@ -681,7 +684,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
           });
 
           if (!res.success) {
-            setNotification({
+            setMessage({
               type: "error",
               text: res.message || "Fehler beim Versenden der Passwortreset-E-Mail.",
             });
@@ -699,7 +702,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
             setEditingUser(updatedUser);
           }
 
-          setNotification({
+          setMessage({
             type: "success",
             text: `Passwortreset-E-Mail erfolgreich an ${u.email} versendet!`,
           });
@@ -730,7 +733,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         }
 
         setSelectedUserIds(new Set());
-        setNotification({
+        setMessage({
           type: res.success ? "success" : "error",
           text: res.message,
         });
@@ -739,7 +742,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       setAuthMailModal(null);
     } catch (err: any) {
       console.error("handleConfirmSendAuthMail error:", err);
-      setNotification({
+      setMessage({
         type: "error",
         text: err.message || "Ausnahmefehler beim E-Mail-Versand.",
       });
@@ -1545,9 +1548,6 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   const [userToDeleteConfirm, setUserToDeleteConfirm] = useState<User | null>(
     null,
   );
-  const [revealedPasswords, setRevealedPasswords] = useState<
-    Record<string, boolean>
-  >({});
   useEffect(() => {
     setUserPage(1);
   }, [userSearchQuery, userSortBy, userSortOrder]);
@@ -2811,11 +2811,13 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   };
 
   const handleDeleteAdminBooking = async (id: string) => {
-    if (
-      window.confirm(
-        "Bist du sicher, dass du diesen Termin oder diese Sperrung unwiderruflich löschen möchtest?",
-      )
-    ) {
+    const confirmed = await confirm({
+      title: "Termin löschen",
+      message: "Bist du sicher, dass du diesen Termin oder diese Sperrung unwiderruflich löschen möchtest?",
+      confirmLabel: "Löschen",
+      variant: "danger",
+    });
+    if (confirmed) {
       try {
         if (onDeleteBooking) {
           await onDeleteBooking(id);
@@ -3132,9 +3134,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       return;
     }
 
-    if (!editingUser.name?.trim() || !editingUser.password) {
+    if (!editingUser.name?.trim() || (!inlineEditingUserId && !editingUser.password?.trim())) {
       setMessage({
-        text: "Benutzername und Passwort sind erforderlich.",
+        text: inlineEditingUserId
+          ? "Benutzername ist erforderlich."
+          : "Benutzername und Passwort sind erforderlich.",
         type: "error",
       });
       return;
@@ -3189,6 +3193,19 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       }
     }
 
+    let nextPasswordHash = existingUser?.passwordHash;
+    if (editingUser.password && editingUser.password.trim().length > 0) {
+      try {
+        nextPasswordHash = await hashPasswordApi(editingUser.password);
+      } catch (err: any) {
+        setMessage({
+          text: `Fehler bei der Passwort-Verarbeitung: ${err.message}`,
+          type: "error",
+        });
+        return;
+      }
+    }
+
     const updatedUsers = { ...users };
     updatedUsers[key] = {
       id: existingUser?.id || "",
@@ -3197,7 +3214,8 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         editingUser.klarname ||
         `${editingUser.firstName?.trim() || ""} ${editingUser.lastName?.trim() || ""}`.trim() ||
         finalUsername,
-      password: editingUser.password,
+      password: "",
+      ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
       mustChangePassword: !!editingUser.mustChangePassword,
       role: editingUser.role || Role.MITGLIED,
       firstName: editingUser.firstName?.trim(),
@@ -3411,20 +3429,35 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
     }
   };
 
-  const importUsers = () => {
-    const updatedUsers = { ...users };
-    csvPreview.forEach((u) => {
-      updatedUsers[u.id] = u;
-    });
-    onUpdateUsers(updatedUsers);
-    setMessage({
-      text: `${csvPreview.length} Mitglieder erfolgreich importiert!`,
-      type: "success",
-    });
-    setCsvPreview([]);
-    setImportErrors([]);
-    setSelectedFileName(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+  const importUsers = async () => {
+    try {
+      const updatedUsers = { ...users };
+      for (const u of csvPreview) {
+        let passwordHash = u.passwordHash;
+        if (u.password && u.password.trim().length > 0) {
+          passwordHash = await hashPasswordApi(u.password);
+        }
+        updatedUsers[u.id] = {
+          ...u,
+          password: "",
+          ...(passwordHash ? { passwordHash } : {}),
+        };
+      }
+      await onUpdateUsers(updatedUsers);
+      setMessage({
+        text: `${csvPreview.length} Mitglieder erfolgreich importiert!`,
+        type: "success",
+      });
+      setCsvPreview([]);
+      setImportErrors([]);
+      setSelectedFileName(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    } catch (err: any) {
+      setMessage({
+        text: `Fehler beim CSV-Import: ${err?.message || "Unbekannter Fehler"}`,
+        type: "error",
+      });
+    }
   };
 
   const executeBulkDelete = () => {
@@ -3510,7 +3543,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   };
 
   const exportMembersCSV = () => {
-    const header = "Benutzername;Passwort;Rolle;Vorname;Nachname;Email;Telefon;Geschlecht;Geburtsdatum\n";
+    const header = "Benutzername;Rolle;Vorname;Nachname;Email;Telefon;Geschlecht;Geburtsdatum\n";
     const rows = sortedAndFilteredUsers
       .map((u) => {
         const roleText = u.role || Role.USER;
@@ -3518,11 +3551,10 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         const lastName = u.lastName || "";
         const email = u.email || "";
         const phone = u.phone || "";
-        const password = u.password || "";
         const name = u.name || "";
         const geschlecht = u.gender || "m";
         const geburtsdatum = u.birthDate || "";
-        return `${name};${password};${roleText};${firstName};${lastName};${email};${phone};${geschlecht};${geburtsdatum}`;
+        return `${name};${roleText};${firstName};${lastName};${email};${phone};${geschlecht};${geburtsdatum}`;
       })
       .join("\n");
 
@@ -3790,13 +3822,13 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       await syncPublicWeekDocuments(bookings, currentClubId);
       setPublicWeekSyncSuccess(true);
       setTimeout(() => setPublicWeekSyncSuccess(false), 3000);
-      setToast({
+      setMessage({
         text: "Öffentliche Wochenbelegung erfolgreich mit Firestore synchronisiert.",
         type: "success",
       });
     } catch (err: any) {
       console.error("Fehler beim Synchronisieren der Wochenbelegung:", err);
-      setToast({
+      setMessage({
         text: "Fehler beim Synchronisieren der Wochenbelegung.",
         type: "error",
       });
@@ -3817,7 +3849,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
     navigator.clipboard.writeText(url);
     setCopiedModuleKey(`${moduleId}-${lang}`);
     setTimeout(() => setCopiedModuleKey(null), 2000);
-    setToast({
+    setMessage({
       text: `${lang === "de" ? "Deutscher" : "Englischer"} Modullink kopiert (#${slug})`,
       type: "success",
     });
@@ -4783,7 +4815,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => {
+                                        onClick={async () => {
                                           const matchingEntries = aeEntries.filter(
                                             (e) => e.category.trim().toLowerCase() === cat.trim().toLowerCase()
                                           );
@@ -4792,7 +4824,13 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                             const otherCategories = aeCategories.filter(c => c !== cat);
                                             setRemapTargetCategory(otherCategories[0] || "");
                                           } else {
-                                            if (window.confirm(t("admin.arbeitseinsaetze.deleteConfirm", { cat }))) {
+                                            const confirmed = await confirm({
+                                              title: "Kategorie löschen",
+                                              message: t("admin.arbeitseinsaetze.deleteConfirm", { cat }),
+                                              confirmLabel: "Löschen",
+                                              variant: "danger",
+                                            });
+                                            if (confirmed) {
                                               setAeCategories(aeCategories.filter(c => c !== cat));
                                               if (editingCategoryIndex === idx) {
                                                 setEditingCategoryIndex(null);
@@ -5111,8 +5149,14 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                           </button>
                                           <button
                                             type="button"
-                                            onClick={() => {
-                                              if (window.confirm(`Soll die Regel ab ${rule.gueltig_ab_jahr} gelöscht werden?`)) {
+                                            onClick={async () => {
+                                              const confirmed = await confirm({
+                                                title: "Regel löschen",
+                                                message: `Soll die Regel ab ${rule.gueltig_ab_jahr} gelöscht werden?`,
+                                                confirmLabel: "Löschen",
+                                                variant: "danger",
+                                              });
+                                              if (confirmed) {
                                                 setAeRules(prev => prev.filter(r => r.id !== rule.id));
                                               }
                                             }}
@@ -9317,7 +9361,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                     </div>
                                     <div className="md:col-span-2">
                                       <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                                        Passwort <span className="text-red-500">*</span>
+                                        Passwort <span className="text-slate-400 font-normal">(optional – leer lassen zum Beibehalten)</span>
                                       </label>
                                       <div className="flex items-center gap-2">
                                         <input
@@ -9336,13 +9380,12 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                               ? "bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed"
                                               : "bg-white border-slate-200 focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/10 text-slate-800 placeholder:font-sans"
                                           }`}
-                                          placeholder="Passwort eingeben..."
+                                          placeholder="Neues Passwort eingeben (optional)..."
                                           title={
                                             u.name === "superadmin"
                                               ? "Das Passwort des Superadmins kann hier nicht geändert werden."
                                               : ""
                                           }
-                                          required
                                         />
                                         {u.name !== "superadmin" && (
                                           <button
@@ -9662,29 +9705,9 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                   {u.name}
                                 </span>
                                 <div className="flex items-center gap-1.5 text-xs text-slate-400 font-normal mt-0.5">
-                                  <span className="font-mono">
-                                    {revealedPasswords[u.name] ? u.password || t("admin.users.passwordNone") : "••••••••"}
+                                  <span className="font-mono" title="Passwort wird sicher verschlüsselt gespeichert">
+                                    ••••••••
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setRevealedPasswords((prev) => ({
-                                        ...prev,
-                                        [u.name]: !prev[u.name],
-                                      }));
-                                    }}
-                                    className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer p-0.5 transition-colors"
-                                    title={
-                                      revealedPasswords[u.name]
-                                        ? t("admin.users.passwordHide")
-                                        : t("admin.users.passwordShow")
-                                    }
-                                  >
-                                    <i
-                                      className={`fa-solid ${revealedPasswords[u.name] ? "fa-eye-slash" : "fa-eye"} text-[10px]`}
-                                    ></i>
-                                  </button>
                                 </div>
                               </div>
 
@@ -12601,9 +12624,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                     </div>
                     <div className="p-4 max-h-72 overflow-y-auto bg-slate-50/50">
                       {authMailPreview?.html ? (
-                        <div
-                          className="prose prose-sm max-w-none text-slate-800"
-                          dangerouslySetInnerHTML={{ __html: authMailPreview.html }}
+                        <iframe
+                          sandbox=""
+                          srcDoc={authMailPreview.html}
+                          title={t("admin.authMailModal.previewHeader", "E-Mail-Vorschau")}
+                          className="w-full h-64 border-0 rounded-lg bg-white"
                         />
                       ) : (
                         <div className="text-xs text-slate-600 whitespace-pre-wrap font-sans">

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { updateEmail, updatePassword } from "firebase/auth";
 import { auth } from "../lib/firebase";
 import { saveUser, isUsernameTakenGlobally, updateUserAiAssistant, ClubSettings, DEFAULT_ONBOARDING_SETTINGS } from "../services/db";
+import { hashPasswordApi } from "../services/authClient";
 import { User, Gender } from "../types";
 import { UserNotificationSettings } from "../types/notifications";
 import { DEFAULT_USER_NOTIFICATION_SETTINGS } from "../services/notificationTemplates";
@@ -281,6 +282,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           ? clubDefaultLanguage
           : allowedLanguages[0];
 
+      let newPasswordHash: string | undefined;
+      if (newPassword) {
+        newPasswordHash = await hashPasswordApi(newPassword);
+      }
+
       const updatedUser: User = {
         ...currentUser,
         name: normalizedNewUsername,
@@ -299,13 +305,15 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         notification_settings: notificationSettings,
         notificationSettings: notificationSettings,
         notificationPreferences: notificationSettings,
-        ...(newPassword ? { password: newPassword } : {}),
+        password: "",
+        ...(newPasswordHash ? { passwordHash: newPasswordHash } : {}),
       };
 
       await saveUser(effectiveVereinsId, updatedUser);
       i18n.changeLanguage(effectiveActiveLanguage);
       localStorage.setItem("app_language", effectiveActiveLanguage);
-      onSuccess(updatedUser);
+      const { passwordHash: _omitHash, ...safeReturnedUser } = updatedUser;
+      onSuccess({ ...safeReturnedUser, password: "" });
       setSuccessMessage(t("profile.saveSuccess", "Profil erfolgreich gespeichert!"));
       setTimeout(() => {
         handleClose();

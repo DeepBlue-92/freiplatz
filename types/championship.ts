@@ -2,6 +2,7 @@
 
 export type DisciplineType = 'singles' | 'doubles';
 export type TieBreakRuleType = 'head_to_head' | 'set_difference';
+export type WithdrawalRuleType = 'keep_played_walkover_open' | 'annul_all_walkover';
 export type TournamentStatus = 'draft' | 'active' | 'archived' | 'trash';
 export type StageType = 'group' | 'knockout' | 'finals_day';
 
@@ -38,6 +39,7 @@ export interface TournamentTemplate {
   discipline: DisciplineType;
   stages: TournamentStageConfig[];
   tieBreakRule: TieBreakRuleType;
+  withdrawalRule?: WithdrawalRuleType;
   matchFormat: MatchFormat;
   useRankings?: boolean; // Rangliste berücksichtigen: Blendet Ranglisten-Badges neben Spielern ein
   isLocked: boolean; // Tamper protection: locked as soon as used in an instance
@@ -79,6 +81,11 @@ export interface MatchResult {
   confirmedAt?: string | null;
 }
 
+export interface MatchPreWithdrawalSnapshot {
+  status: 'scheduled' | 'in_progress' | 'completed' | 'walkover';
+  result: MatchResult | null;
+}
+
 export interface Match {
   id: string;
   stageId: string;
@@ -95,6 +102,7 @@ export interface Match {
   previousMatch2Id?: string | null;
   
   result?: MatchResult | null;
+  preWithdrawalSnapshot?: MatchPreWithdrawalSnapshot | null;
   status: 'scheduled' | 'in_progress' | 'completed' | 'walkover';
   courtBookingId?: string | null; // Linked court reservation ID if booked
   scheduledDate?: string | null;
@@ -141,7 +149,16 @@ export interface ChampionshipAuditLogEntry {
   actorId?: string;
   actorName?: string;
   actorRole?: string;
-  action: 'create_result' | 'update_result' | 'delete_result' | 'walkover' | 'enter_result' | 'edit_result';
+  action:
+    | 'create_result'
+    | 'update_result'
+    | 'delete_result'
+    | 'walkover'
+    | 'enter_result'
+    | 'edit_result'
+    | 'withdraw_player'
+    | 'reactivate_player'
+    | 'update_tournament';
   matchId: string;
   roundLabel?: string;
   stageName?: string;
@@ -164,6 +181,7 @@ export interface TournamentInstance {
   discipline: DisciplineType;
   stages: TournamentStageConfig[];
   tieBreakRule: TieBreakRuleType;
+  withdrawalRule?: WithdrawalRuleType;
   matchFormat: MatchFormat;
   participants: Participant[];
   groups: Group[];

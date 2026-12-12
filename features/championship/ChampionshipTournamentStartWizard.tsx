@@ -344,6 +344,7 @@ export const ChampionshipTournamentStartWizard: React.FC<ChampionshipTournamentS
         discipline: selectedTemplate.discipline,
         stages: instanceStages,
         tieBreakRule: selectedTemplate.tieBreakRule,
+        withdrawalRule: selectedTemplate.withdrawalRule || 'keep_played_walkover_open',
         matchFormat: selectedTemplate.matchFormat,
         participants,
         groups,

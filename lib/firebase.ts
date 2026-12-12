@@ -148,12 +148,11 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
   const pwd = enteredPass.length < 6 ? `${enteredPass}-tennis` : enteredPass;
 
   const isSuperadmin = normalizedUsername === 'superadmin';
-  const defaultSysEmail = isSuperadmin 
-    ? 'superadmin@system.local' 
+  const defaultSysEmail = isSuperadmin
+    ? 'superadmin@system.local'
     : `${normalizedUsername}@${normalizedVereinsId}.system.local`;
 
   try {
-    // Clear any potential leftover active session to guarantee the query is performed unauthenticated
     try {
       if (auth.currentUser) {
         await signOut(auth);
@@ -162,246 +161,130 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
       console.warn("Signout during login warning:", signOutErr);
     }
 
-    // 1. Find user document in /users collection: search by username, name, email or direct ID
-    const qUsername = query(
-      collection(db, 'users'),
-      where('username', '==', normalizedUsername)
-    );
-    let snap = await getDocs(qUsername);
-    let matchedDoc: any = null;
-
-    if (!snap.empty) {
-      matchedDoc = snap.docs.find(d => {
-        const u = d.data();
-        const tId = (u.tenantId || u.vereinsId || '').toLowerCase().replace(/\s/g, '');
-        if (tId === normalizedVereinsId) return true;
-        const clubIds = (u.clubs || []).map((c: any) => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''));
-        return clubIds.includes(normalizedVereinsId);
-      }) || snap.docs[0];
-    } else {
-      // Try query by name
-      const qName = query(
-        collection(db, 'users'),
-        where('name', '==', normalizedUsername)
-      );
-      const snapName = await getDocs(qName);
-      if (!snapName.empty) {
-        matchedDoc = snapName.docs.find(d => {
-          const u = d.data();
-          const tId = (u.tenantId || u.vereinsId || '').toLowerCase().replace(/\s/g, '');
-          if (tId === normalizedVereinsId) return true;
-          const clubIds = (u.clubs || []).map((c: any) => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''));
-          return clubIds.includes(normalizedVereinsId);
-        }) || snapName.docs[0];
-      } else {
-        // Try query by email
-        const qEmail = query(
-          collection(db, 'users'),
-          where('email', '==', rawInput.toLowerCase())
-        );
-        const snapEmail = await getDocs(qEmail);
-        if (!snapEmail.empty) {
-          matchedDoc = snapEmail.docs.find(d => {
-            const u = d.data();
-            const tId = (u.tenantId || u.vereinsId || '').toLowerCase().replace(/\s/g, '');
-            if (tId === normalizedVereinsId) return true;
-            const clubIds = (u.clubs || []).map((c: any) => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''));
-            return clubIds.includes(normalizedVereinsId);
-          }) || snapEmail.docs[0];
-        }
-      }
-    }
-
-    if (!matchedDoc && isSuperadmin) {
-      try {
-        const directDoc = await getDoc(doc(db, 'users', 'superadmin'));
-        if (directDoc.exists()) {
-          matchedDoc = directDoc;
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    if (!matchedDoc) {
+    if (!rawInput || !enteredPass) {
       throw new Error('Benutzername oder Passwort falsch.');
     }
 
-    const userData = matchedDoc.data() as any;
-    const docId = matchedDoc.id;
+    let signedInUid: string | null = null;
 
-    if (userData.isSuspended) {
-      throw new Error('Dein Konto wurde gesperrt. Bitte kontaktiere den Administrator.');
+    // 1. Direct Firebase Auth sign-in when user enters an email address
+    if (rawInput.includes('@')) {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, rawInput.toLowerCase(), pwd);
+        signedInUid = cred.user.uid;
+      } catch {
+        // Retry with raw enteredPass in case account was created directly with >=6 chars without suffix logic
+        if (enteredPass !== pwd) {
+          try {
+            const cred = await signInWithEmailAndPassword(auth, rawInput.toLowerCase(), enteredPass);
+            signedInUid = cred.user.uid;
+          } catch {
+            // Fall through to backend resolver for legacy / authEmail migration
+          }
+        }
+      }
     }
 
-    // Verify password and synchronize with Firebase Auth
-    const storedPass = (userData.password || userData.passwort || '').toString().trim();
-    const dbPasswordMatches = storedPass !== '' && (
-      enteredPass === storedPass ||
-      pwd === storedPass ||
-      `${enteredPass}-tennis` === storedPass ||
-      `${storedPass}-tennis` === pwd
-    );
-
-    let uid = docId;
-    const isTempId = docId.includes('_') || docId.startsWith('temp_');
-
-    const authEmailsToTry = Array.from(new Set([
-      userData.email,
-      defaultSysEmail,
-      userData.authEmail
-    ].filter(Boolean)));
-
-    if (isTempId) {
-      // Temporary/migrated seed record without permanent Auth record
-      if (!dbPasswordMatches) {
-        throw new Error('Benutzername oder Passwort falsch.');
-      }
+    // 2. Resolve username -> authEmail via authenticated backend endpoint (or fallback to default system email)
+    if (!signedInUid) {
+      let resolvedAuthEmail: string | null = null;
+      let serverFallbackAllowed = false;
 
       try {
-        const cred = await createUserWithEmailAndPassword(auth, defaultSysEmail, pwd);
-        uid = cred.user.uid;
+        const resolveRes = await fetch('/api/auth/login-resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: rawInput,
+            password: enteredPass,
+            vereinsId: normalizedVereinsId,
+          }),
+        });
 
-        const migratedDoc = {
-          ...userData,
-          id: uid,
-          email: userData.email || defaultSysEmail,
-          password: enteredPass,
-          passwort: enteredPass
-        };
-        await setDoc(doc(db, 'users', uid), migratedDoc);
-        await deleteDoc(doc(db, 'users', docId)).catch(() => {});
-      } catch (authError: any) {
-        if (authError.code === 'auth/email-already-in-use') {
-          try {
-            const cred = await signInWithEmailAndPassword(auth, defaultSysEmail, pwd);
-            uid = cred.user.uid;
-            const migratedDoc = {
-              ...userData,
-              id: uid,
-              email: userData.email || defaultSysEmail,
-              password: enteredPass,
-              passwort: enteredPass
-            };
-            await setDoc(doc(db, 'users', uid), migratedDoc);
-            if (docId !== uid) {
-              await deleteDoc(doc(db, 'users', docId)).catch(() => {});
-            }
-          } catch {
+        const resolveData = await resolveRes.json().catch(() => ({}));
+
+        if (resolveRes.ok && resolveData?.authEmail) {
+          resolvedAuthEmail = String(resolveData.authEmail);
+        } else if (resolveRes.status === 503 && resolveData?.error === 'SERVER_AUTH_NOT_CONFIGURED') {
+          serverFallbackAllowed = true;
+        } else if (resolveRes.status === 401 || resolveRes.status === 403 || resolveRes.status === 429) {
+          throw new Error(resolveData?.message || 'Benutzername oder Passwort falsch.');
+        } else {
+          serverFallbackAllowed = true;
+        }
+      } catch (err: any) {
+        if (
+          err?.message?.includes('Benutzername oder Passwort falsch') ||
+          err?.message?.includes('gesperrt') ||
+          err?.message?.includes('Zu viele')
+        ) {
+          throw err;
+        }
+        serverFallbackAllowed = true;
+      }
+
+      if (resolvedAuthEmail) {
+        try {
+          const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, pwd);
+          signedInUid = cred.user.uid;
+        } catch {
+          if (enteredPass !== pwd) {
+            const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, enteredPass);
+            signedInUid = cred.user.uid;
+          } else {
             throw new Error('Benutzername oder Passwort falsch.');
           }
-        } else {
+        }
+      } else if (serverFallbackAllowed && !rawInput.includes('@')) {
+        try {
+          const cred = await signInWithEmailAndPassword(auth, defaultSysEmail, pwd);
+          signedInUid = cred.user.uid;
+        } catch {
           throw new Error('Benutzername oder Passwort falsch.');
         }
-      }
-    } else {
-      // Permanent user with real UID
-      let authSuccess = false;
-
-      for (const testEmail of authEmailsToTry) {
-        try {
-          await signInWithEmailAndPassword(auth, testEmail, pwd);
-          authSuccess = true;
-          break;
-        } catch {
-          // Try next email
-        }
-      }
-
-      if (!authSuccess) {
-        if (dbPasswordMatches) {
-          console.warn("Auth credentials re-aligning with DB password...");
-          try {
-            const newEmail = defaultSysEmail.includes('@') 
-              ? defaultSysEmail.replace('@', `.${Date.now()}@`) 
-              : `${normalizedUsername}.${Date.now()}@system.local`;
-            const cred = await createUserWithEmailAndPassword(auth, newEmail, pwd);
-            uid = cred.user.uid;
-            
-            const migratedDoc = {
-              ...userData,
-              id: uid,
-              email: userData.email || newEmail,
-              password: enteredPass,
-              passwort: enteredPass
-            };
-            await setDoc(doc(db, 'users', uid), migratedDoc);
-            if (docId !== uid) {
-              await deleteDoc(doc(db, 'users', docId)).catch(async () => {
-                await setDoc(doc(db, 'users', docId), { ...migratedDoc, authUid: uid }, { merge: true }).catch(() => {});
-              });
-            }
-            authSuccess = true;
-          } catch {
-            // Re-alignment fallback failed
-          }
-        }
-      }
-
-      if (!authSuccess) {
+      } else {
         throw new Error('Benutzername oder Passwort falsch.');
       }
     }
 
+    if (!signedInUid) {
+      throw new Error('Benutzername oder Passwort falsch.');
+    }
 
-    // Return the mapped User object
-    const resolvedClubs = getUserClubs(userData);
-    const isSuper = (userData.role === 'super-admin' || userData.role === 'superadmin' || userData.role === 'SUPER_ADMIN');
-    const clubRole = resolvedClubs.find(c => {
-      const cid = (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, '');
-      return cid === normalizedVereinsId;
-    })?.role;
-    const isAdminOfCurrentClub = (
-      userData.role === 'admin' ||
-      userData.role === Role.ADMIN ||
-      clubRole === 'admin' ||
-      clubRole === Role.ADMIN ||
-      userData.hauptAdmin === true ||
-      (Array.isArray(userData.adminClubIds) && userData.adminClubIds.includes(normalizedVereinsId))
-    );
+    const profile = await fetchUserProfileByUid(signedInUid, normalizedVereinsId);
+    if (!profile) {
+      await signOut(auth).catch(() => {});
+      throw new Error('Dein Konto wurde gesperrt oder konnte nicht geladen werden.');
+    }
 
-    if (!isSuper && isAdminOfCurrentClub && (userData.role !== 'admin' || !userData.adminClubIds?.includes(normalizedVereinsId))) {
+    // Preserve auto-promotion behavior for club admins
+    const isSuper = profile.role === Role.SUPER_ADMIN;
+    if (!isSuper && profile.role === Role.ADMIN) {
       try {
-        const adminClubs = Array.from(new Set([
-          ...(userData.adminClubIds || []),
-          normalizedVereinsId,
-          ...resolvedClubs.filter(c => c.role === 'admin' || c.role === Role.ADMIN).map(c => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''))
-        ])).filter(Boolean);
-        await setDoc(doc(db, 'users', uid), {
-          role: 'admin',
-          adminClubIds: adminClubs
-        }, { merge: true });
+        const snap = await getDoc(doc(db, 'users', signedInUid));
+        const userData = snap.exists() ? snap.data() : {};
+        if (userData.role !== 'admin' || !userData.adminClubIds?.includes(normalizedVereinsId)) {
+          const adminClubs = Array.from(new Set([
+            ...(userData.adminClubIds || []),
+            normalizedVereinsId,
+            ...(profile.clubs || [])
+              .filter(c => c.role === 'admin' || c.role === Role.ADMIN)
+              .map(c => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''))
+          ])).filter(Boolean);
+          await setDoc(doc(db, 'users', signedInUid), {
+            role: 'admin',
+            adminClubIds: adminClubs
+          }, { merge: true });
+        }
       } catch (e) {
         console.warn("Could not auto-promote user doc to admin:", e);
       }
     }
 
     return {
-      id: uid,
-      name: userData.username || userData.name || normalizedUsername,
-      role: isSuper ? Role.SUPER_ADMIN : (isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED),
-      vereinsId: userData.tenantId || userData.vereinsId || normalizedVereinsId,
-      clubs: resolvedClubs.length > 0 ? resolvedClubs : [{ vereinsId: normalizedVereinsId, clubName: normalizedVereinsId, role: isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED }],
-      password: userData.password || userData.passwort || enteredPass,
-      klarname: `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.klarname || userData.username,
-      firstName: userData.firstName || '',
-      lastName: userData.lastName || '',
-      email: userData.email || defaultSysEmail,
-      phone: userData.phone || userData.telefon || '',
-      gender: (userData.gender || userData.geschlecht || 'm') as any,
-      birthDate: userData.birthDate || null,
-      isSuspended: !!userData.isSuspended,
-      hauptAdmin: !!userData.hauptAdmin,
-      showAiAssistant: userData.showAiAssistant !== false,
-      showContactInfo: userData.showContactInfo !== undefined ? !!userData.showContactInfo : (userData.kontaktfreigabe !== undefined ? !!userData.kontaktfreigabe : true),
-      onboarding_pending: !!(userData.onboarding_pending ?? userData.onboardingPending ?? userData.onboardingRequired),
-      onboardingPending: !!(userData.onboarding_pending ?? userData.onboardingPending ?? userData.onboardingRequired),
-      avatarUrl: userData.avatarUrl || null,
-      avatarIcon: userData.avatarIcon || null,
-      avatarColor: userData.avatarColor || null,
-      avatarId: userData.avatarId || null,
-      createdAt: userData.createdAt || new Date().toISOString()
-    } as User;
+      ...profile,
+      password: '',
+    };
 
   } catch (err: any) {
     const msg = err.message || String(err);
@@ -426,7 +309,7 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
   if (!uid) return null;
   try {
     const normVereinsId = (targetVereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
-    let snap = await getDoc(doc(db, 'users', uid));
+    const snap = await getDoc(doc(db, 'users', uid));
     let userData: any = null;
     let docId = uid;
 
@@ -452,8 +335,8 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
     }
 
     if (!userData) {
-      // Check superadmin fallback
-      if (uid === 'superadmin' || auth.currentUser?.email?.startsWith('superadmin')) {
+      // Check superadmin fallback (only exact superadmin@system.local or superadmin uid)
+      if (uid === 'superadmin' || auth.currentUser?.email?.toLowerCase() === 'superadmin@system.local') {
         const saSnap = await getDoc(doc(db, 'users', 'superadmin'));
         if (saSnap.exists()) {
           userData = saSnap.data();
@@ -487,7 +370,7 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
       role: isSuper ? Role.SUPER_ADMIN : (isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED),
       vereinsId: userData.tenantId || userData.vereinsId || normVereinsId,
       clubs: resolvedClubs.length > 0 ? resolvedClubs : [{ vereinsId: normVereinsId, clubName: normVereinsId, role: isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED }],
-      password: userData.password || userData.passwort || '',
+      password: '',
       klarname: `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.klarname || userData.username,
       firstName: userData.firstName || '',
       lastName: userData.lastName || '',
@@ -558,38 +441,37 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
  * Ensures server-side Node.js environment is authenticated as superadmin to perform administrative backend mutations.
  */
 let serverAuthPromise: Promise<boolean> | null = null;
+let serverAuthNoticeLogged = false;
 export async function ensureServerAuthenticated(): Promise<boolean> {
   if (isBrowser) return false;
   if (auth.currentUser) return true;
   if (serverAuthPromise) return serverAuthPromise;
 
   serverAuthPromise = (async () => {
-    try {
-      const candidates: any[] = [];
-      const q = query(collection(db, 'users'), where('role', 'in', ['super-admin', 'superadmin', 'SUPER_ADMIN']));
-      const snap = await getDocs(q);
-      snap.docs.forEach((d) => candidates.push(d.data()));
-
-      const directSnap = await getDoc(doc(db, 'users', 'superadmin'));
-      if (directSnap.exists()) {
-        candidates.push(directSnap.data());
+    const envEmail = process.env.SERVER_SUPERADMIN_EMAIL?.trim();
+    const envPass = process.env.SERVER_SUPERADMIN_PASSWORD?.trim();
+    if (!envEmail || !envPass) {
+      if (!serverAuthNoticeLogged) {
+        serverAuthNoticeLogged = true;
+        console.info('[ServerAuth] SERVER_SUPERADMIN_EMAIL/PASSWORD not configured; running without server superadmin Firestore session.');
       }
+      return false;
+    }
 
-      for (const u of candidates) {
-        const email = u.email || u.authEmail;
-        const pwd = u.password || u.passwort;
-        if (email && pwd) {
-          try {
-            await signInWithEmailAndPassword(auth, email, pwd);
-            console.log(`[ServerAuth] Authenticated backend as ${email}`);
-            return true;
-          } catch {
-            // continue
-          }
-        }
+    const normalizedPwd = envPass.length < 6 ? `${envPass}-tennis` : envPass;
+    for (const candidatePwd of Array.from(new Set([envPass, normalizedPwd]))) {
+      try {
+        await signInWithEmailAndPassword(auth, envEmail, candidatePwd);
+        console.log(`[ServerAuth] Authenticated backend via environment credentials as ${envEmail}`);
+        return true;
+      } catch {
+        // Try next form
       }
-    } catch (qErr) {
-      console.warn('[ServerAuth] Superadmin lookup notice:', qErr);
+    }
+
+    if (!serverAuthNoticeLogged) {
+      serverAuthNoticeLogged = true;
+      console.warn(`[ServerAuth] Could not sign in with configured SERVER_SUPERADMIN_EMAIL (${envEmail}).`);
     }
 
     return !!auth.currentUser;

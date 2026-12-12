@@ -270,13 +270,14 @@ Sobald du für eine Meisterschaft eingeteilt bist, siehst du ganz oben deine per
 - Wer ist dein **nächster Gegner**?
 - **Frist (Deadline):** Bis zu welchem Datum muss die Partie gespielt sein?
 - Über den Button **„Freies Spiel reservieren“** gelangst du direkt in den Buchungsplan, um einen Platz für euer Match zu sichern.
-- In der Turnierauswahl oben stehen laufende Meisterschaften immer zuerst; ältere, abgeschlossene Wettbewerbe bleiben mit dem Hinweis **(Archiv)** weiterhin einsehbar.`
+- In der Turnierauswahl oben stehen nur laufende Meisterschaften; abgeschlossene Wettbewerbe findest du direkt daneben im dezenten Auswahlmenü **„Archiv“** (für Mitglieder schreibgeschützt zum Nachschlagen und Exportieren).
+- Falls ein Spieler verletzungsbedingt durch die Turnierleitung zurückgezogen wurde, wird dies direkt in der Tabelle sowie auf der persönlichen Statuskarte angezeigt; betroffene Spiele erscheinen automatisch mit **6:0, 6:0 w/o**.`
       },
       {
         id: 'ergebnis-eintragen',
         title: 'Wie trage ich ein Meisterschaftsergebnis ein?',
         summary: 'Eingabe von Sätzen, Match-Tiebreak und sofortige Wertung.',
-        keywords: ['ergebnis', 'eintragen', 'satz', 'tiebreak', 'champions-tiebreak', 'games'],
+        keywords: ['ergebnis', 'eintragen', 'satz', 'tiebreak', 'champions-tiebreak', 'games', 'rückzug', 'walkover'],
         content: `### Spielergebnis erfassen
 
 Nachdem ihr euer Match beendet habt:
@@ -284,7 +285,10 @@ Nachdem ihr euer Match beendet habt:
 2. Die Ergebnisfelder sind anfangs leer. Trage die Games für **Satz 1** und **Satz 2** ein (z. B. 6:4, 3:6) – gespielt wird auf **2 Gewinnsätze**.
 3. Bei Satzgleichstand (1:1 Sätze) wird der 3. Satz als **Match-Tiebreak bis 10 Punkte** ausgetragen und eingetragen (z. B. 10:7).
 4. Klicke auf **„Ergebnis speichern“**.
-5. Die Gruppentabelle bzw. der K.-o.-Baum wird sofort und automatisch in Echtzeit aktualisiert!`
+5. Die Gruppentabelle bzw. der K.-o.-Baum wird sofort und automatisch in Echtzeit aktualisiert!
+
+### Wertung bei Verletzung oder Rückzug
+- Bei einem Rückzug wertet die Turnierleitung offene Partien automatisch mit **6:0, 6:0 w/o** für den Gegner (je nach Turnierregel bleiben bereits gespielte Partien bestehen oder werden ebenfalls mit **6:0, 6:0 w/o** gewertet).`
       },
       {
         id: 'tabellenwertung-kriterien',

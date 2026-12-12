@@ -14,10 +14,6 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
-    match /test/{document=**} {
-      allow read, write: if true;
-    }
-
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -32,14 +28,17 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isSignedIn() && (
         (
-          'email' in request.auth.token && 
+          'email' in request.auth.token &&
           request.auth.token.email != null &&
           (
-            request.auth.token.email == 'hujubussunnah32@gmail.com' ||
-            request.auth.token.email == 'patrick.taglinger@gmx.de' ||
-            request.auth.token.email == 'superadmin@system.local' ||
-            request.auth.token.email.matches('^superadmin.*@system\\.local$') ||
-            request.auth.token.email.matches('^superadmin.*')
+            (
+              request.auth.token.get('email_verified', false) == true &&
+              (
+                request.auth.token.email == 'hujubussunnah32@gmail.com' ||
+                request.auth.token.email == 'patrick.taglinger@gmx.de'
+              )
+            ) ||
+            request.auth.token.email == 'superadmin@system.local'
           )
         ) ||
         (
@@ -98,22 +97,24 @@ service cloud.firestore {
              (!('vereinsId' in data) || (data.vereinsId is string && data.vereinsId.size() <= 128)) &&
              (!('password' in data) || data.password is string) &&
              (!('passwort' in data) || data.passwort is string) &&
+             (!('passwordHash' in data) || data.passwordHash is string) &&
+             (!('hasPassword' in data) || data.hasPassword is bool) &&
              (!('is_placeholder_email' in data) || data.is_placeholder_email is bool) &&
              (!('showAiAssistant' in data) || data.showAiAssistant is bool);
     }
 
     function isValidBooking(data) {
-      return data.keys().hasAll(['id', 'date', 'time', 'court', 'players', 'isLocked', 'hasBallMachine', 'bookedBy']) && 
+      return data.keys().hasAll(['id', 'date', 'time', 'court', 'players', 'isLocked']) &&
              data.id is string && data.id.size() <= 128 &&
              data.date is string && data.date.size() <= 32 &&
              data.time is string && data.time.size() <= 32 &&
              data.court is string && data.court.size() <= 128 &&
              data.players is list && data.players.size() <= 10 && (data.players.size() == 0 || data.players[0] is string) &&
              data.isLocked is bool &&
-             data.hasBallMachine is bool &&
-             data.bookedBy is string && data.bookedBy.size() <= 128 &&
-             (!('reason' in data) || (data.reason is string && data.reason.size() <= 500)) &&
-             (!('comment' in data) || (data.comment is string && data.comment.size() <= 1000));
+             (!('hasBallMachine' in data) || data.hasBallMachine is bool) &&
+             (!('bookedBy' in data) || data.bookedBy == null || (data.bookedBy is string && data.bookedBy.size() <= 128)) &&
+             (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 500)) &&
+             (!('comment' in data) || data.comment == null || (data.comment is string && data.comment.size() <= 1000));
     }
     
     function isValidTournament(data) {
@@ -171,8 +172,7 @@ service cloud.firestore {
     }
 
     function isValidSettings(data) {
-      return data.keys().hasAll(['clubName']) &&
-             data.clubName is string && data.clubName.size() <= 200 &&
+      return (!('clubName' in data) || (data.clubName is string && data.clubName.size() <= 200)) &&
              (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
              (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1048576)) &&
              (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 3145728)) &&
@@ -201,28 +201,79 @@ service cloud.firestore {
              (!('vereinsId' in data) || (data.vereinsId is string && data.vereinsId.size() <= 128));
     }
 
+    function isSystemUninitialized() {
+      return !exists(/databases/$(database)/documents/system/status) ||
+             get(/databases/$(database)/documents/system/status).data.get('isInitialized', false) != true;
+    }
+
+    function canSelfCreateUser(data) {
+      return isSystemUninitialized() ||
+             (
+               data.get('role', 'mitglied').lower() in ['mitglied', 'spieler', 'user'] &&
+               data.get('hauptAdmin', false) == false &&
+               data.get('adminClubIds', []).size() == 0
+             ) ||
+             (
+               'username' in data && data.username is string &&
+               'tenantId' in data && data.tenantId is string &&
+               exists(/databases/$(database)/documents/users/$(data.username + '_' + data.tenantId)) &&
+               get(/databases/$(database)/documents/users/$(data.username + '_' + data.tenantId)).data.get('role', 'mitglied') == data.get('role', 'mitglied') &&
+               get(/databases/$(database)/documents/users/$(data.username + '_' + data.tenantId)).data.get('hauptAdmin', false) == data.get('hauptAdmin', false) &&
+               get(/databases/$(database)/documents/users/$(data.username + '_' + data.tenantId)).data.get('adminClubIds', []) == data.get('adminClubIds', [])
+             );
+    }
+
+    function canSelfUpdateUser() {
+      return incoming().get('tenantId', existing().get('tenantId', '')) == existing().get('tenantId', '') &&
+             incoming().get('vereinsId', existing().get('vereinsId', '')) == existing().get('vereinsId', '') &&
+             incoming().get('hauptAdmin', false) == existing().get('hauptAdmin', false) &&
+             (
+               (
+                 incoming().get('role', '') == existing().get('role', '') &&
+                 incoming().get('adminClubIds', []) == existing().get('adminClubIds', []) &&
+                 incoming().get('clubs', []) == existing().get('clubs', [])
+               ) ||
+               (
+                 existing().get('hauptAdmin', false) == true &&
+                 incoming().get('role', '') == 'admin'
+               )
+             );
+    }
+
     // -------------------------------------------------------------------------
     // Users Collection (Flat Hierarchy)
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow read: if true;
+      allow read: if isSignedIn();
 
-      allow create: if (isSuperAdmin() || 
-                       (request.auth.uid == userId) ||
-                       (isSignedIn() && isClubAdmin(incoming().get('tenantId', incoming().get('vereinsId', '')))) ||
-                       (request.auth == null)) && isValidUser(incoming());
+      allow create: if isSignedIn() && isValidUser(incoming()) && (
+                       isSuperAdmin() ||
+                       isClubAdmin(incoming().get('tenantId', incoming().get('vereinsId', ''))) ||
+                       (request.auth.uid == userId && canSelfCreateUser(incoming()))
+                     );
 
-      allow update: if (isSuperAdmin() || 
-                       (request.auth.uid == userId) || 
-                       (isSignedIn() && isClubAdmin(resource.data.get('tenantId', resource.data.get('vereinsId', ''))) && 
-                        (!('tenantId' in incoming()) || incoming().tenantId == resource.data.get('tenantId', resource.data.get('vereinsId', '')))) ||
-                       (request.auth == null)) && isValidUser(incoming());
+      allow update: if isSignedIn() && isValidUser(incoming()) && (
+                       isSuperAdmin() ||
+                       (
+                         isClubAdmin(existing().get('tenantId', existing().get('vereinsId', ''))) &&
+                         (!('tenantId' in incoming()) || incoming().tenantId == existing().get('tenantId', existing().get('vereinsId', ''))) &&
+                         incoming().get('role', 'mitglied').lower() != 'super-admin' &&
+                         incoming().get('hauptAdmin', false) == existing().get('hauptAdmin', false)
+                       ) ||
+                       (request.auth.uid == userId && canSelfUpdateUser())
+                     );
 
-      allow delete: if isSuperAdmin() || 
+      allow delete: if isSuperAdmin() ||
                       (isSignedIn() && (
                         (request.auth.uid == userId) ||
                         (request.auth.uid != userId && isClubAdmin(resource.data.get('tenantId', resource.data.get('vereinsId', '')))) ||
-                        (userExists() && getUserData().get('username', '').lower() == resource.data.username.lower() && getUserData().get('tenantId', '').lower() == resource.data.tenantId.lower())
+                        (
+                          userExists() &&
+                          'username' in resource.data && resource.data.username is string &&
+                          'tenantId' in resource.data && resource.data.tenantId is string &&
+                          getUserData().get('username', '').lower() == resource.data.username.lower() &&
+                          getUserData().get('tenantId', '').lower() == resource.data.tenantId.lower()
+                        )
                       ));
     }
 
@@ -230,35 +281,42 @@ service cloud.firestore {
     // League Rules (Cross-Club)
     // -------------------------------------------------------------------------
     match /league_profiles/{profileId} {
-      allow read: if true;
-      allow create, update: if true;
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
       allow delete: if isSuperAdmin();
     }
 
     match /league_matches/{matchId} {
-      allow read: if true;
-      allow create, update: if true;
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
       allow delete: if isSuperAdmin();
     }
 
     match /league_searches/{searchId} {
-      allow read: if true;
-      allow create, update, delete: if true;
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
+      allow delete: if isSuperAdmin() || (
+        isSignedIn() && (
+          existing().get('userId', searchId) == request.auth.uid ||
+          searchId == request.auth.uid ||
+          isClubAdmin(existing().get('clubId', ''))
+        )
+      );
     }
 
     match /league_config_versions/{versionId} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update, delete: if isSuperAdmin();
     }
 
     match /leagues/{leagueId} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update, delete: if isSuperAdmin();
     }
 
     match /dynamic_leagues/{leagueId} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update, delete: if isSuperAdmin();
     }
 
     match /system_backups/{backupId} {
@@ -275,12 +333,12 @@ service cloud.firestore {
     }
 
     match /memberships/{membershipId} {
-      allow read: if true;
+      allow read: if isSignedIn();
       allow write: if isSuperAdmin();
     }
 
     match /user_tenant_membership/{utmId} {
-      allow read: if true;
+      allow read: if isSignedIn();
       allow write: if isSuperAdmin();
     }
 
@@ -291,22 +349,20 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // Root-level fallback for championships & templates
+    // Root-level fallback for championships & templates (legacy, super-admin only for writes)
     match /championship_templates/{templateId} {
-      allow read: if true;
-      allow write: if request.auth != null;
-      allow delete: if request.auth != null;
+      allow read: if isSignedIn();
+      allow write, delete: if isSuperAdmin();
     }
 
     match /championship_tournaments/{tournamentId} {
-      allow read: if true;
-      allow write: if request.auth != null;
-      allow delete: if request.auth != null;
+      allow read: if isSignedIn();
+      allow write, delete: if isSuperAdmin();
     }
 
     match /championships/{championshipId}/{allChildren=**} {
-      allow read: if true;
-      allow write: if request.auth != null;
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
     }
 
     // -------------------------------------------------------------------------
@@ -314,18 +370,20 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /vereine/{vereinsId} {
       allow read: if true; // Publicly readable settings/logo/banners etc.
-      allow create, update: if isSignedIn() || request.auth == null || isClubAdmin(vereinsId) || isSuperAdmin();
+      allow create: if isSuperAdmin();
+      allow update: if (isClubAdmin(vereinsId) || isSuperAdmin()) && isValidSettings(incoming());
       allow delete: if isClubAdmin(vereinsId) || isSuperAdmin();
 
       // Bookings nested collection
       match /bookings/{bookingId} {
         allow read: if true;
-        allow create, update, delete: if isSignedIn() || request.auth == null || isSuperAdmin();
+        allow create, update: if belongsToVerein(vereinsId) && isValidBooking(incoming());
+        allow delete: if belongsToVerein(vereinsId);
       }
 
       // Legacy /mitglieder nested match for robust compatibility
       match /mitglieder/{mitgliedId} {
-        allow read: if isSignedIn();
+        allow read: if belongsToVerein(vereinsId);
         allow write: if isSuperAdmin() || isClubAdmin(vereinsId);
       }
 
@@ -345,7 +403,7 @@ service cloud.firestore {
       match /arbeitseinsaetze/{einsatzId} {
         allow read: if belongsToVerein(vereinsId);
         allow create: if belongsToVerein(vereinsId) && isValidId(einsatzId) && isValidArbeitsEinsatz(incoming()) && (
-                        isClubAdmin(vereinsId) || 
+                        isClubAdmin(vereinsId) ||
                         (incoming().userId == request.auth.uid && (!('createdBy' in incoming()) || incoming().createdBy == null || incoming().createdBy == getUserData().get('username', '') || incoming().createdBy == request.auth.uid))
                       );
         allow update: if belongsToVerein(vereinsId) && (
@@ -353,24 +411,23 @@ service cloud.firestore {
                         (incoming().diff(existing()).affectedKeys().hasOnly(['coWorkers', 'auditLog']) && (!('coWorkers' in incoming()) || (incoming().coWorkers is list && incoming().coWorkers.size() <= 200)) && (!('auditLog' in incoming()) || (incoming().auditLog is list && incoming().auditLog.size() <= 500)))
                       );
         allow delete: if belongsToVerein(vereinsId) && (
-                        isClubAdmin(vereinsId) || 
+                        isClubAdmin(vereinsId) ||
                         existing().userId == request.auth.uid
                       );
       }
 
       // Planned Work Shifts nested collection
       match /plannedWorkShifts/{shiftId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn() && isValidId(shiftId) && isValidPlannedWorkShift(incoming());
-        allow update: if isSignedIn() && isValidPlannedWorkShift(incoming());
-        allow delete: if isSignedIn();
+        allow read: if belongsToVerein(vereinsId);
+        allow create: if belongsToVerein(vereinsId) && isValidId(shiftId) && isValidPlannedWorkShift(incoming());
+        allow update: if belongsToVerein(vereinsId) && isValidPlannedWorkShift(incoming());
+        allow delete: if isClubAdmin(vereinsId);
       }
 
       // States nested collection
       match /state/{stateId} {
-        allow read: if stateId != 'public_bookings_clear' || isSignedIn();
-        allow create: if isSignedIn() || isClubAdmin(vereinsId);
-        allow update: if isSignedIn() || isClubAdmin(vereinsId);
+        allow read: if stateId != 'public_bookings_clear' || belongsToVerein(vereinsId);
+        allow create, update: if belongsToVerein(vereinsId) || isClubAdmin(vereinsId);
         allow delete: if isClubAdmin(vereinsId);
       }
 
@@ -382,27 +439,24 @@ service cloud.firestore {
 
       // Championship Templates
       match /championship_templates/{templateId} {
-        allow read: if true;
-        allow write: if request.auth != null;
-        allow delete: if request.auth != null;
+        allow read: if belongsToVerein(vereinsId);
+        allow write, delete: if isClubAdmin(vereinsId) || isSuperAdmin();
       }
 
       // Championship Tournaments & Subcollections
       match /championship_tournaments/{tournamentId} {
-        allow read: if true;
-        allow write: if request.auth != null;
-        allow delete: if request.auth != null;
+        allow read: if belongsToVerein(vereinsId);
+        allow write, delete: if belongsToVerein(vereinsId);
       }
       match /championship_tournaments/{tournamentId}/{allChildren=**} {
-        allow read: if true;
-        allow write: if request.auth != null;
-        allow delete: if request.auth != null;
+        allow read: if belongsToVerein(vereinsId);
+        allow write, delete: if belongsToVerein(vereinsId);
       }
 
       // Championships & Nested subcollections
       match /championships/{championshipId}/{allChildren=**} {
-        allow read: if true;
-        allow write: if request.auth != null;
+        allow read: if belongsToVerein(vereinsId);
+        allow write: if belongsToVerein(vereinsId);
       }
     }
   }

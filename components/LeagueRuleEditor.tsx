@@ -4,6 +4,7 @@ import { doc, deleteDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { getLeagueConfigVersions, saveLeagueConfigVersion, recalculateLeaguePointsFrom, LEAGUE_CONFIG_VERSIONS_COLLECTION } from "../services/league";
 import { LeagueConfigVersion } from "../types";
+import { useConfirm } from "../contexts/ConfirmContext";
 
 export interface LeagueRuleEditorProps {
   leagueId: string;
@@ -14,6 +15,7 @@ export interface LeagueRuleEditorProps {
 
 export const LeagueRuleEditor: React.FC<LeagueRuleEditorProps> = (props) => {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const [formData, setFormData] = useState({
     leagueId: props.leagueId,
     system_status: 'active',
@@ -145,7 +147,13 @@ export const LeagueRuleEditor: React.FC<LeagueRuleEditorProps> = (props) => {
   };
 
   const handleDelete = async (versionId: string) => {
-    if (!window.confirm("Möchten Sie dieses Regelwerk wirklich löschen?")) return;
+    const confirmed = await confirm({
+      title: "Regelwerk löschen",
+      message: "Möchten Sie dieses Regelwerk wirklich löschen?",
+      confirmLabel: "Löschen",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     try {
       const docRef = doc(db, LEAGUE_CONFIG_VERSIONS_COLLECTION, versionId);
       await deleteDoc(docRef);
@@ -157,7 +165,10 @@ export const LeagueRuleEditor: React.FC<LeagueRuleEditorProps> = (props) => {
       if (props.onSaved) props.onSaved();
     } catch (err: any) {
       console.error("Fehler beim Löschen:", err);
-      alert("Fehler beim Löschen: " + (err?.message || "Unbekannter Fehler"));
+      setStatusMessage({
+        type: 'error',
+        text: "Fehler beim Löschen: " + (err?.message || "Unbekannter Fehler"),
+      });
     }
   };
 

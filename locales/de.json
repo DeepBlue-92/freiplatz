@@ -1444,6 +1444,8 @@
     "noParticipantsYet": "Noch keine Anmeldungen",
     "details": "Details anzeigen",
     "noEvents": "Aktuell keine Events in diesem Bereich",
+    "noEventsDesc": "Sobald neue Turniere oder Vereinsevents geplant sind, erscheinen sie hier.",
+    "noTrashEventsDesc": "Gelöschte Veranstaltungen erscheinen hier und können bei Bedarf wiederhergestellt werden.",
     "selected": "Ausgewählt",
     "blocked": "Gesperrt",
     "open": "Offen",

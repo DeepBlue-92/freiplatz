@@ -107,7 +107,9 @@ export const ChampionshipHeroStatus: React.FC<ChampionshipHeroStatusProps> = ({
 
           <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
             {myParticipant ? (
-              nextMatch ? (
+              myParticipant.withdrawn ? (
+                <span className="text-amber-300">Aus diesem Turnier zurückgezogen</span>
+              ) : nextMatch ? (
                 <>
                   Nächste Partie: <span className="text-emerald-400">{opponentName}</span>
                 </>
@@ -121,7 +123,12 @@ export const ChampionshipHeroStatus: React.FC<ChampionshipHeroStatusProps> = ({
 
           <p className="text-xs text-slate-300 font-medium leading-relaxed">
             {myParticipant ? (
-              nextMatch ? (
+              myParticipant.withdrawn ? (
+                <>
+                  Deine Turnierteilnahme wurde als zurückgezogen markiert
+                  {myParticipant.withdrawnReason ? ` (${myParticipant.withdrawnReason})` : ''}. Du kannst alle Ergebnisse und Tabellen weiterhin verfolgen.
+                </>
+              ) : nextMatch ? (
                 <>
                   Phase: <strong className="text-white">{currentStage?.name || nextMatch.roundLabel}</strong>
                   {stageDeadline && (
@@ -148,7 +155,7 @@ export const ChampionshipHeroStatus: React.FC<ChampionshipHeroStatusProps> = ({
         </div>
 
         {/* Quick actions for participant */}
-        {myParticipant && nextMatch && (
+        {myParticipant && !myParticipant.withdrawn && nextMatch && (
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0 pt-2 md:pt-0">
             {canUserEditChampionshipMatch(nextMatch, currentTournament, currentUser) && (
               <button

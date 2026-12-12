@@ -88,19 +88,22 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return;
     }
 
-    const usersRef = collection(db, 'users');
-    const usersQuery = query(usersRef, limit(1));
+    const clubsRef = collection(db, 'vereine');
+    const clubsQuery = query(clubsRef, limit(1));
     const statusDocRef = doc(db, 'system', 'status');
 
     // 1. Cache-First: IndexedDB-Cache prüfen, um sofort ohne Timeout-Blockade zu reagieren
     let resolvedFromIdbCache = false;
     try {
-      const [usersCacheRes, statusCacheRes] = await Promise.allSettled([
-        getDocsFromCache(usersQuery),
+      const [clubsCacheRes, statusCacheRes] = await Promise.allSettled([
+        getDocsFromCache(clubsQuery),
         getDocFromCache(statusDocRef),
       ]);
 
-      if (usersCacheRes.status === 'fulfilled' && !usersCacheRes.value.empty) {
+      if (
+        (statusCacheRes.status === 'fulfilled' && statusCacheRes.value.exists() && statusCacheRes.value.data()?.isInitialized === true) ||
+        (clubsCacheRes.status === 'fulfilled' && !clubsCacheRes.value.empty)
+      ) {
         const cachedMt =
           statusCacheRes.status === 'fulfilled' && statusCacheRes.value.exists()
             ? statusCacheRes.value.data()?.multiTenantMode !== false
@@ -115,37 +118,42 @@ export const SystemConfigProvider: React.FC<{ children: React.ReactNode }> = ({ 
       // Cache miss ist normal beim ersten Start
     }
 
-    // 2. Parallele Netzwerkabfragen mit 6-Sekunden-Timeout
+    // 2. Parallele Netzwerkabfragen mit 6-Sekunden-Timeout (ohne unauthentifizierten /users-Zugriff)
     try {
-      const [usersRes, statusRes] = await Promise.allSettled([
-        withTimeout(getDocs(usersQuery), 6000, 'users collection'),
+      const [clubsRes, statusRes] = await Promise.allSettled([
+        withTimeout(getDocs(clubsQuery), 6000, 'vereine collection'),
         withTimeout(getDoc(statusDocRef), 6000, 'system/status'),
       ]);
 
       let nextInitialized = cached.initialized ?? (resolvedFromIdbCache ? true : null);
       let nextMultiTenant = cached.multiTenant;
 
-      if (usersRes.status === 'fulfilled') {
-        nextInitialized = !usersRes.value.empty;
-      } else {
-        const msg = String(usersRes.reason?.message || usersRes.reason || '');
-        console.warn('System initialization users check warning (using fallback):', msg);
-        if (nextInitialized === null) {
-          // Im Zweifel bei bestehendem System nicht fälschlich in Setup sperren
-          nextInitialized = true;
+      if (statusRes.status === 'fulfilled' && statusRes.value.exists()) {
+        const statusData = statusRes.value.data();
+        if (typeof statusData?.isInitialized === 'boolean') {
+          nextInitialized = statusData.isInitialized;
         }
-        setError(usersRes.reason instanceof Error ? usersRes.reason : new Error(msg));
-      }
-
-      if (statusRes.status === 'fulfilled') {
-        if (statusRes.value.exists()) {
-          nextMultiTenant = statusRes.value.data()?.multiTenantMode !== false;
-        } else {
-          nextMultiTenant = true;
-        }
-      } else {
+        nextMultiTenant = statusData?.multiTenantMode !== false;
+      } else if (statusRes.status === 'rejected') {
         const msg = String(statusRes.reason?.message || statusRes.reason || '');
         console.warn('Could not read system/status document, fallback to multiTenantMode:', msg);
+      }
+
+      if (nextInitialized === null || nextInitialized === false) {
+        if (clubsRes.status === 'fulfilled') {
+          if (!clubsRes.value.empty) {
+            nextInitialized = true;
+          } else if (nextInitialized === null) {
+            nextInitialized = false;
+          }
+        } else {
+          const msg = String(clubsRes.reason?.message || clubsRes.reason || '');
+          console.warn('System initialization clubs check warning (using fallback):', msg);
+          if (nextInitialized === null) {
+            nextInitialized = true;
+          }
+          setError(clubsRes.reason instanceof Error ? clubsRes.reason : new Error(msg));
+        }
       }
 
       setIsInitialized(nextInitialized);

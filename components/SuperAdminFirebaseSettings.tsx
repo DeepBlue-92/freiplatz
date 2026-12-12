@@ -5,6 +5,7 @@ import { getFirestore, doc, getDocFromServer } from "firebase/firestore";
 import { getAuth, signInWithEmailAndPassword } from "firebase/auth";
 import { getStorage, ref, getDownloadURL } from "firebase/storage";
 import { activeFirebaseConfig } from "../lib/firebase";
+import { useConfirm } from "../contexts/ConfirmContext";
 
 export interface FirebaseConfigType {
   projectId: string;
@@ -82,6 +83,7 @@ service firebase.storage {
 }`;
 
 export default function SuperAdminFirebaseSettings() {
+  const confirm = useConfirm();
   // Load saved or default configuration
   const [config, setConfig] = useState<FirebaseConfigType>(() => {
     try {
@@ -234,16 +236,19 @@ export default function SuperAdminFirebaseSettings() {
         setSaveSuccess(false);
       }, 4000);
     } catch (e: any) {
-      alert("Fehler beim Speichern: " + e.message);
+      setTestingStatus("error");
+      setTestMessage("Fehler beim Speichern: " + e.message);
     }
   };
 
-  const handleResetToDefault = () => {
-    if (
-      window.confirm(
-        "Möchtest du wirklich auf die Standard-Konfiguration der Anwendung zurücksetzen?"
-      )
-    ) {
+  const handleResetToDefault = async () => {
+    const confirmed = await confirm({
+      title: "Konfiguration zurücksetzen",
+      message: "Möchtest du wirklich auf die Standard-Konfiguration der Anwendung zurücksetzen?",
+      confirmLabel: "Zurücksetzen",
+      variant: "danger",
+    });
+    if (confirmed) {
       localStorage.removeItem("custom_firebase_config");
       setConfig(defaultFirebaseConfig as FirebaseConfigType);
       setSaveSuccess(true);

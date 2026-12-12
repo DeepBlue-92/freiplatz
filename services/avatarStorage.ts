@@ -1,5 +1,5 @@
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
-import { storage } from "../lib/firebase";
+import { storage, auth } from "../lib/firebase";
 
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB vor dem Read
 export const MAX_AVATAR_BLOB_SIZE_BYTES = 25 * 1024; // 25 KB Hard Limit für Firebase Storage
@@ -206,8 +206,9 @@ export async function uploadAvatarToStorage(
   }
 
   const safeUserId = userId ? userId.replace(/[^a-zA-Z0-9_-]/g, "_") : "user";
+  const ownerUid = auth.currentUser?.uid || safeUserId;
   const timestamp = Date.now();
-  const filePath = `avatars/${safeUserId}_v${timestamp}.webp`;
+  const filePath = `avatars/${ownerUid}/${safeUserId}_v${timestamp}.webp`;
   const storageRef = ref(storage, filePath);
 
   const metadata = {

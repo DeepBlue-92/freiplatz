@@ -26,7 +26,6 @@ import {
   listenToGlobalSystemSettings,
   saveGlobalSystemSettings,
   GlobalSystemSettings,
-  setGlobalLeagueEnabled,
   performClubMigration,
   listenToMemberships,
   DEFAULT_DYNAMIC_LEAGUES,
@@ -57,6 +56,8 @@ import SuperAdminPendingMatchesWidget from "./SuperAdminPendingMatchesWidget";
 import SuperAdminQuotaWidget from "./SuperAdminQuotaWidget";
 import { exportLeagueToExcel } from "../services/leagueExport";
 import { useTranslation } from "react-i18next";
+import { hashPasswordApi } from "../services/authClient";
+import { useConfirm } from "../contexts/ConfirmContext";
 
 export default function SuperAdminDashboard({
   currentUser,
@@ -70,6 +71,7 @@ export default function SuperAdminDashboard({
   onLanguageChange?: (lang: "de" | "en") => void;
 }) {
   const { t, i18n } = useTranslation();
+  const confirm = useConfirm();
   const [clubs, setClubs] = useState<any[]>([]);
   const [showNewClubModal, setShowNewClubModal] = useState(false);
   const [newClubForm, setNewClubForm] = useState({
@@ -1370,11 +1372,11 @@ export default function SuperAdminDashboard({
     setResetPasswordLoading(true);
     setResetPasswordError(null);
     try {
-      // Create updated user object. Update password, and set ersterLogin to false so they can log in
-      // or true to force them to change it? Let's leave it false to behave like new admins.
-      const updatedUser = {
+      const passwordHash = await hashPasswordApi(resetPasswordNewPassword);
+      const updatedUser: User = {
         ...resetPasswordModalUser,
-        password: resetPasswordNewPassword,
+        password: "",
+        passwordHash,
       };
       await saveUser(clubForReset, updatedUser);
       setResetPasswordModalUser(null);
@@ -3365,12 +3367,14 @@ export default function SuperAdminDashboard({
                   <button
                     type="button"
                     disabled={isCreatingProgress}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Möchtest du "${showOverwriteConflict.vereinsId}" und alle zugehörigen Daten wirklich unwiderruflich löschen, um den Verein komplett frisch neu anzulegen?`,
-                        )
-                      ) {
+                    onClick={async () => {
+                      const confirmed = await confirm({
+                        title: "Verein überschreiben",
+                        message: `Möchtest du "${showOverwriteConflict.vereinsId}" und alle zugehörigen Daten wirklich unwiderruflich löschen, um den Verein komplett frisch neu anzulegen?`,
+                        confirmLabel: "Komplett überschreiben",
+                        variant: "danger",
+                      });
+                      if (confirmed) {
                         handleResolveConflictOverwrite(
                           showOverwriteConflict.vereinsId,
                         );
@@ -3737,12 +3741,14 @@ export default function SuperAdminDashboard({
                     <button
                       type="button"
                       disabled={migrationLoading}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `MÖCHTEST DU DIE VEREINS-ID WIRKLICH ANDERN?\n\nVon: "${editClubForm.vereinsId}"\nNach: "${newClubIdInput}"\n\nDies verschiebt dauerhaft alle zugehörigen Daten wie Buchungen, Turnierdaten, Platzbelegungen und Spieler.`,
-                          )
-                        ) {
+                      onClick={async () => {
+                        const confirmed = await confirm({
+                          title: "Vereins-ID wirklich ändern?",
+                          message: `Von: "${editClubForm.vereinsId}"\nNach: "${newClubIdInput}"\n\nDies verschiebt dauerhaft alle zugehörigen Daten wie Buchungen, Turnierdaten, Platzbelegungen und Spieler.`,
+                          confirmLabel: "ID ändern",
+                          variant: "danger",
+                        });
+                        if (confirmed) {
                           handleMigrateId();
                         }
                       }}

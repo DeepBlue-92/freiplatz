@@ -31,6 +31,8 @@ import { ChampionshipAdmin } from './ChampionshipAdmin';
 import { ChampionshipBentoHeader, ChampionshipPhaseKey } from './ChampionshipBentoHeader';
 import { ChampionshipPrintView } from './ChampionshipPrintView';
 import { ChampionshipPrintModal } from './ChampionshipPrintModal';
+import { ChampionshipEditDrawer } from './ChampionshipEditDrawer';
+import { LoadingStateCard } from '../../components/common/LoadingStateCard';
 import { User, RankingState } from '../../types';
 
 interface ChampionshipHubProps {
@@ -58,6 +60,7 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
 }) => {
   const [tournaments, setTournaments] = useState<TournamentInstance[]>([]);
   const [templates, setTemplates] = useState<TournamentTemplate[]>([]);
+  const [isLoadingTournaments, setIsLoadingTournaments] = useState<boolean>(true);
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>('');
   const [activePhase, setActivePhase] = useState<ChampionshipPhaseKey>(
     initialAdminView ? 'admin' : 'groups'
@@ -74,11 +77,19 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
   // Print & PDF Preview modal
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
 
+  // Admin tournament edit drawer
+  const [isEditDrawerOpen, setIsEditDrawerOpen] = useState<boolean>(false);
+
   const isAdmin = isChampionshipAdmin(currentUser);
 
   // Listen to Firestore
   useEffect(() => {
-    if (!clubId) return;
+    if (!clubId) {
+      setIsLoadingTournaments(false);
+      return;
+    }
+
+    setIsLoadingTournaments(true);
 
     const unsubTemplates = listenToChampionshipTemplates(clubId, (tpls) => {
       setTemplates(tpls);
@@ -87,6 +98,7 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
 
     const unsubTournaments = listenToChampionshipTournaments(clubId, (tourns) => {
       setTournaments(tourns);
+      setIsLoadingTournaments(false);
       purgeExpiredTrashTournaments(clubId, tourns);
 
       // Default selected tournament: first active tournament on the far left
@@ -125,6 +137,23 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
     );
   }, [tournaments]);
 
+  const runningTournaments = useMemo(
+    () => activeTournaments.filter((t) => t.status !== 'archived'),
+    [activeTournaments]
+  );
+
+  const archivedTournaments = useMemo(
+    () =>
+      activeTournaments
+        .filter((t) => t.status === 'archived')
+        .sort((a, b) => {
+          const da = new Date(b.updatedAt || b.startDate || b.createdAt || 0).getTime();
+          const db = new Date(a.updatedAt || a.startDate || a.createdAt || 0).getTime();
+          return da - db;
+        }),
+    [activeTournaments]
+  );
+
   const activeTemplates = useMemo(
     () => templates.filter((t) => t.status !== 'trash'),
     [templates]
@@ -145,92 +174,71 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
     }
   }, [activeTournaments, selectedTournamentId]);
 
-  // Filter Halbfinale 1 & 2 exclusively
-  const semiMatches = useMemo(() => {
-    if (!currentTournament?.matches) return [];
-    const matches = currentTournament.matches;
-
-    return matches.filter((m) => {
-      const stage = currentTournament.stages?.find((s) => s.id === m.stageId);
-      if (m.groupId || stage?.type === 'group') return false;
-
-      const roundLower = (m.roundLabel || '').toLowerCase();
-      const stageNameLower = (stage?.name || '').toLowerCase();
-      const stageRoundLower = (stage?.roundName || '').toLowerCase();
-
-      // Exclude finals & placement matches
-      if (
-        roundLower.includes('finale') &&
-        !roundLower.includes('halb') &&
-        !roundLower.includes('hf')
-      ) {
-        return false;
+  // Dynamic stage tabs derived from currentTournament.stages
+  const stageTabs = useMemo(() => {
+    const sortedStages = [...(currentTournament?.stages || [])].sort((a, b) => a.order - b.order);
+    if (sortedStages.length === 0) {
+      return [
+        { key: 'groups', num: 1, label: 'Gruppenphase', mobileLabel: 'Gruppen', stage: null },
+        { key: 'semis', num: 2, label: 'Halbfinale', mobileLabel: 'Halbfinale', stage: null },
+        { key: 'finals', num: 3, label: 'Endrunde', mobileLabel: 'Endrunde', stage: null },
+      ];
+    }
+    let seenGroup = false;
+    return sortedStages.map((stage, idx) => {
+      let key = stage.id;
+      if (stage.type === 'group' && !seenGroup) {
+        key = 'groups';
+        seenGroup = true;
       }
-      if (roundLower.includes('platz 3') || roundLower.includes('kleines')) {
-        return false;
-      }
-
-      return (
-        roundLower.includes('halb') ||
-        roundLower.startsWith('hf') ||
-        roundLower.includes('hf ') ||
-        roundLower.includes('semi') ||
-        stageNameLower.includes('halb') ||
-        stageRoundLower.includes('halb') ||
-        (stage?.type === 'knockout' && stage?.bracketSize === 4)
-      );
-    }).sort((a, b) => (a.matchNumberInStage || 0) - (b.matchNumberInStage || 0));
-  }, [currentTournament]);
-
-  // Filter Großes & Kleines Finale exclusively
-  const finalMatches = useMemo(() => {
-    if (!currentTournament?.matches) return [];
-    const matches = currentTournament.matches;
-
-    const finals = matches.filter((m) => {
-      const stage = currentTournament.stages?.find((s) => s.id === m.stageId);
-      if (m.groupId || stage?.type === 'group') return false;
-
-      const roundLower = (m.roundLabel || '').toLowerCase();
-      const stageNameLower = (stage?.name || '').toLowerCase();
-      const stageRoundLower = (stage?.roundName || '').toLowerCase();
-
-      // Exclude Halbfinale
-      if (
-        roundLower.includes('halb') ||
-        roundLower.startsWith('hf') ||
-        stageNameLower.includes('halb')
-      ) {
-        return false;
-      }
-
-      const isGrand =
-        roundLower.includes('großes finale') ||
-        roundLower === 'finale' ||
-        stageRoundLower === 'finale' ||
-        (roundLower.includes('finale') && !roundLower.includes('klein'));
-
-      const isSmall =
-        roundLower.includes('kleines finale') ||
-        roundLower.includes('platz 3') ||
-        roundLower.includes('spiel um platz 3');
-
-      const isFinalStage = stage?.type === 'finals_day' || stage?.isFinalsDay;
-
-      return isGrand || isSmall || (isFinalStage && !roundLower.includes('halb'));
-    });
-
-    // Sort: Großes Finale first, Kleines Finale second
-    return finals.sort((a, b) => {
-      const aGrand =
-        (a.roundLabel || '').toLowerCase().includes('großes') || a.roundLabel === 'Finale';
-      const bGrand =
-        (b.roundLabel || '').toLowerCase().includes('großes') || b.roundLabel === 'Finale';
-      if (aGrand && !bGrand) return -1;
-      if (!aGrand && bGrand) return 1;
-      return (a.matchNumberInStage || 0) - (b.matchNumberInStage || 0);
+      const mobileLabel = stage.type === 'group' && stage.name === 'Gruppenphase'
+        ? 'Gruppen'
+        : stage.name;
+      return {
+        key,
+        num: idx + 1,
+        label: stage.name,
+        mobileLabel,
+        stage,
+      };
     });
   }, [currentTournament]);
+
+  // Keep activePhase aligned when switching tournaments or editing stages
+  useEffect(() => {
+    if (activePhase === 'admin' || stageTabs.length === 0) return;
+    if (!stageTabs.some((t) => t.key === activePhase)) {
+      setActivePhase(stageTabs[0].key);
+    }
+  }, [stageTabs, activePhase]);
+
+  const activeStageTab = useMemo(
+    () => stageTabs.find((t) => t.key === activePhase) || null,
+    [stageTabs, activePhase]
+  );
+
+  const activeStageMatches = useMemo(() => {
+    if (!currentTournament?.matches || !activeStageTab?.stage) return [];
+    const targetStage = activeStageTab.stage;
+    if (targetStage.type === 'group') return [];
+
+    const directMatches = currentTournament.matches.filter((m) => m.stageId === targetStage.id);
+
+    // Sort Großes Finale before Kleines Finale on finals_day
+    if (targetStage.type === 'finals_day' || targetStage.isFinalsDay) {
+      return [...directMatches].sort((a, b) => {
+        const aGrand =
+          (a.roundLabel || '').toLowerCase().includes('großes') || a.roundLabel === 'Finale';
+        const bGrand =
+          (b.roundLabel || '').toLowerCase().includes('großes') || b.roundLabel === 'Finale';
+        if (aGrand && !bGrand) return -1;
+        if (!aGrand && bGrand) return 1;
+        return (a.matchNumberInStage || 0) - (b.matchNumberInStage || 0);
+      });
+    }
+
+    return [...directMatches].sort((a, b) => (a.matchNumberInStage || 0) - (b.matchNumberInStage || 0));
+  }, [currentTournament, activeStageTab]);
 
   // Save match result with transaction audit log
   const handleSaveResult = async (matchId: string, result: MatchResult) => {
@@ -339,12 +347,6 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
     setIsResultModalOpen(true);
   };
 
-  const phases: Array<{ key: 'groups' | 'semis' | 'finals'; num: number; label: string; mobileLabel: string }> = [
-    { key: 'groups', num: 1, label: 'Gruppenphase', mobileLabel: 'Gruppen' },
-    { key: 'semis', num: 2, label: 'Halbfinale', mobileLabel: 'Halbfinale' },
-    { key: 'finals', num: 3, label: 'Endrunde', mobileLabel: 'Endrunde' },
-  ];
-
   return (
     <div className="max-w-[1600px] mx-auto lg:px-4 lg:py-4 flex flex-col gap-3.5 sm:gap-4 w-full flex-grow lg:animate-in lg:fade-in lg:duration-500 min-h-0">
       {/* ======================================================== */}
@@ -354,6 +356,8 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
         <ChampionshipBentoHeader
           tournament={currentTournament}
           activeTournaments={activeTournaments}
+          runningTournaments={runningTournaments}
+          archivedTournaments={archivedTournaments}
           selectedTournamentId={selectedTournamentId}
           onSelectTournamentId={(nextId) => {
             setSelectedTournamentId(nextId);
@@ -361,6 +365,7 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
           }}
           activePhase={activePhase}
           isAdmin={isAdmin}
+          onEditTournament={() => setIsEditDrawerOpen(true)}
           onNavigateToAdmin={onNavigateToAdmin}
           onSelectAdmin={() => setActivePhase('admin')}
           users={users}
@@ -372,11 +377,14 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
       {/* ======================================================== */}
       {/* BENTO-CARD 2: Dynamischer Inhaltscontainer (Unten)      */}
       {/* ======================================================== */}
+      {isLoadingTournaments && activePhase !== 'admin' ? (
+        <LoadingStateCard message="Meisterschaft wird geladen..." className="print:hidden" />
+      ) : (
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6 min-h-[360px] space-y-4 sm:space-y-5 print:hidden">
-        {/* Phasennavigation (1: Gruppe, 2: HF, 3: Finale) */}
-        {currentTournament && (
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-3 pb-3 sm:pb-4 border-b border-slate-100">
-            {phases.map((phase) => {
+        {/* Phasennavigation */}
+        {currentTournament && stageTabs.length > 0 && (
+          <div className="grid grid-flow-col auto-cols-fr gap-1.5 sm:gap-3 pb-3 sm:pb-4 border-b border-slate-100 overflow-x-auto no-scrollbar">
+            {stageTabs.map((phase) => {
               const isActive = activePhase === phase.key;
               return (
                 <button
@@ -386,7 +394,7 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
                     setActivePhase(phase.key);
                     setSelectedParticipantFilter(null);
                   }}
-                  className={`flex items-center justify-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all cursor-pointer text-center ${
+                  className={`flex items-center justify-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all cursor-pointer text-center min-w-[96px] ${
                     isActive
                       ? 'bg-slate-50 border-[var(--color-primary,#1b4332)] text-[var(--color-primary,#1b4332)] font-bold shadow-2xs'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -401,8 +409,8 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
                   >
                     {phase.num}
                   </span>
-                  <span className="hidden sm:inline whitespace-nowrap">{phase.label}</span>
-                  <span className="inline sm:hidden whitespace-nowrap">{phase.mobileLabel}</span>
+                  <span className="hidden sm:inline whitespace-nowrap truncate">{phase.label}</span>
+                  <span className="inline sm:hidden whitespace-nowrap truncate">{phase.mobileLabel}</span>
                 </button>
               );
             })}
@@ -441,9 +449,9 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
               transition={{ duration: 0.12, ease: 'easeInOut' }}
             >
               {/* ---------------------------------------------------- */}
-              {/* PHASE 1: GRUPPENPHASE                                */}
+              {/* GRUPPENPHASE                                         */}
               {/* ---------------------------------------------------- */}
-              {activePhase === 'groups' && (
+              {(activePhase === 'groups' || activeStageTab?.stage?.type === 'group') && (
                 <ChampionshipGroupView
                   tournament={currentTournament}
                   selectedParticipantId={selectedParticipantFilter}
@@ -458,69 +466,33 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
               )}
 
               {/* ---------------------------------------------------- */}
-              {/* PHASE 2: HALBFINALE                                  */}
+              {/* K.-O.- & ENDRUNDENPHASEN                             */}
               {/* ---------------------------------------------------- */}
-              {activePhase === 'semis' && (
+              {activePhase !== 'groups' && activeStageTab?.stage && activeStageTab.stage.type !== 'group' && (
                 <div className="space-y-3 sm:space-y-4">
                   <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-slate-100">
                     <h3 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
-                      Begegnungen Halbfinale
+                      Begegnungen {activeStageTab.stage.name}
                     </h3>
                   </div>
 
-                  {semiMatches.length === 0 ? (
+                  {activeStageMatches.length === 0 ? (
                     <div className="py-12 text-center space-y-2">
-                      <Clock className="w-9 h-9 text-slate-300 mx-auto" />
+                      {activeStageTab.stage.type === 'finals_day' || activeStageTab.stage.isFinalsDay ? (
+                        <Trophy className="w-9 h-9 text-slate-300 mx-auto" />
+                      ) : (
+                        <Clock className="w-9 h-9 text-slate-300 mx-auto" />
+                      )}
                       <h4 className="font-bold text-slate-800 text-sm">
-                        Noch keine Halbfinalpartien eingeteilt
+                        Noch keine Partien für „{activeStageTab.stage.name}“ eingeteilt
                       </h4>
                       <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                        Die Halbfinalpaarungen (Halbfinale 1 &amp; 2) werden nach Abschluss der vorangegangenen Gruppenphase automatisch ermittelt.
+                        Die Paarungen dieser Phase werden nach Abschluss der vorangegangenen Runde automatisch ermittelt.
                       </p>
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2 sm:gap-2.5">
-                      {semiMatches.map((match) => (
-                        <ChampionshipMatchCard
-                          key={match.id}
-                          match={match}
-                          tournament={currentTournament}
-                          users={users}
-                          currentUser={currentUser}
-                          isAdmin={isAdmin}
-                          onEnterResult={handleOpenResultModal}
-                          rankings={effectiveRankings}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* ---------------------------------------------------- */}
-              {/* PHASE 3: ENDRUNDE                                    */}
-              {/* ---------------------------------------------------- */}
-              {activePhase === 'finals' && (
-                <div className="space-y-3 sm:space-y-4">
-                  <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-slate-100">
-                    <h3 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
-                      Begegnungen Endrunde
-                    </h3>
-                  </div>
-
-                  {finalMatches.length === 0 ? (
-                    <div className="py-12 text-center space-y-2">
-                      <Trophy className="w-9 h-9 text-slate-300 mx-auto" />
-                      <h4 className="font-bold text-slate-800 text-sm">
-                        Noch keine Endrundenpartien eingeteilt
-                      </h4>
-                      <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                        Großes Finale (Platz 1 &amp; 2) und Kleines Finale (Platz 3) werden nach Abschluss der Halbfinals freigeschaltet.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2 sm:gap-2.5">
-                      {finalMatches.map((match) => (
+                      {activeStageMatches.map((match) => (
                         <ChampionshipMatchCard
                           key={match.id}
                           match={match}
@@ -544,17 +516,20 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeInOut' }}
-              className="py-12 text-center space-y-3"
+              className="py-12 text-center"
             >
-              <Trophy className="w-12 h-12 text-slate-300 mx-auto" />
-              <h3 className="font-bold text-slate-800 text-base">Aktuell keine Meisterschaft aktiv</h3>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto font-medium">
+              <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3 border border-slate-100">
+                <Trophy className="w-7 h-7" />
+              </div>
+              <h4 className="font-bold text-slate-800 text-sm">Aktuell keine Meisterschaft aktiv</h4>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
                 Die Vereinsleitung hat noch kein Turnier gestartet. Sobald die Meisterschaft eröffnet wird, findest du hier alle Spielpläne.
               </p>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
+      )}
 
       {/* Result Entry Modal */}
       {currentTournament && (
@@ -568,6 +543,18 @@ export const ChampionshipHub: React.FC<ChampionshipHubProps> = ({
           tournament={currentTournament}
           currentUser={currentUser}
           onSaveResult={handleSaveResult}
+          users={users}
+        />
+      )}
+
+      {/* Admin Edit Tournament Drawer */}
+      {currentTournament && isAdmin && (
+        <ChampionshipEditDrawer
+          isOpen={isEditDrawerOpen}
+          onClose={() => setIsEditDrawerOpen(false)}
+          tournament={currentTournament}
+          clubId={clubId}
+          currentUser={currentUser}
           users={users}
         />
       )}

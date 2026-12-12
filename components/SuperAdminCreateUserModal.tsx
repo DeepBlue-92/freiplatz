@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Role } from "../types";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
+import { hashPasswordApi } from "../services/authClient";
 import { useTranslation } from "react-i18next";
 
 interface Props {
@@ -89,6 +90,8 @@ export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreate
 
       const backendRole = primaryRole === Role.ADMIN ? "admin" : "spieler";
 
+      const passwordHash = await hashPasswordApi(form.password.trim());
+
       const userData: any = {
         id: docId,
         username: normalizedUsername,
@@ -104,8 +107,7 @@ export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreate
         role: backendRole,
         tenantId: primaryTenant,
         vereinsId: primaryTenant, // Fallback/Legacy
-        password: form.password,
-        passwort: form.password,
+        passwordHash,
         email: form.email.trim(),
         phone: form.phone.trim(),
         mustChangePassword: form.mustChangePassword,

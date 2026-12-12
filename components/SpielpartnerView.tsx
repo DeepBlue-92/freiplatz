@@ -13,12 +13,12 @@ import { resolveClubName } from '../services/clubHelper';
 import { getCanonicalClubId } from '../lib/userUtils';
 import { CreateAdModal } from './hobbyliga/CreateAdModal';
 import { UserAvatar } from './UserAvatar';
+import { LoadingStateCard } from './common/LoadingStateCard';
 import {
   Users,
   Plus,
   Edit3,
   Trash2,
-  RotateCw,
   Mail,
   Phone,
 } from 'lucide-react';
@@ -465,10 +465,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
 
       {/* 2. BENTO CARDS GRID */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-16 text-center text-slate-400 font-medium text-sm">
-          <RotateCw className="w-6 h-6 animate-spin mx-auto mb-2 text-slate-400" />
-          {t('spielpartner.loading', 'Spielpartner werden geladen...')}
-        </div>
+        <LoadingStateCard message={t('spielpartner.loading', 'Spielpartner werden geladen...')} />
       ) : filteredSearches.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 items-stretch">
           {filteredSearches.map((search) => {

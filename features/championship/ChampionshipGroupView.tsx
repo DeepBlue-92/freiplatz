@@ -101,7 +101,8 @@ export const ChampionshipGroupView: React.FC<ChampionshipGroupViewProps> = ({
             tournament.matches,
             tournament.participants,
             tournament.tieBreakRule,
-            advancingSlots
+            advancingSlots,
+            tournament.withdrawalRule || 'keep_played_walkover_open'
           );
 
           return (

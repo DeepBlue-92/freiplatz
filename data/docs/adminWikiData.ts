@@ -174,12 +174,16 @@ Administratoren können Plätze jederzeit für die allgemeine Buchung sperren:
         id: 'vereinsmeisterschaft-admin',
         title: 'Vereinsmeisterschaften (Turniervorlagen & Phasenpipeline)',
         summary: 'Strukturierte Turniere mit Vorlagen, Gruppenphasen, K.-o.-Bäumen und Finaltagen organisieren.',
-        keywords: ['meisterschaft', 'pipeline', 'vorlage', 'gruppenphase', 'k.o.', 'finaltag', 'baum', 'papierkorb'],
+        keywords: ['meisterschaft', 'pipeline', 'vorlage', 'gruppenphase', 'k.o.', 'finaltag', 'baum', 'papierkorb', 'bearbeiten', 'rückzug'],
         content: `### Meisterschaftszentrale im Adminbereich
 
-Im Bereich **Einstellungen ➔ Meisterschaft**:
+Im Bereich **Einstellungen ➔ Meisterschaft** (sowie direkt in der Meisterschaftsansicht über **„Turnier bearbeiten“**):
 - **Turniere (Aktiv, Archiviert, Papierkorb):** Standardmäßig werden aktive Turniere angezeigt. Laufende Turniere müssen zuerst über *„Archivieren“* ins Archiv verschoben werden, bevor sie dort direkt ohne Rückfrage in den 30-Tage-Papierkorb verschoben werden können.
-- **Turniervorlagen (Zweispaltiger Editor & Papierkorb):** Erstelle wiederverwendbare Turnierformate (*Einzel* oder *Doppel*). Links liegen kompakt die **Grunddaten** (Titel, Disziplin, Punktgleichstand-Regel), rechts die **Phasenpipeline** samt kompaktem Prüfhinweis (*„Phasenübergänge schlüssig“*) und den Speicher-Buttons in der oberen Kopfzeile.
+- **Laufende Meisterschaften nachbearbeiten:** Über **„Bearbeiten“** (Turnierverwaltung) oder **„Turnier bearbeiten“** (Meisterschaftsansicht) lassen sich folgende Punkte sicher anpassen:
+  1. **Grunddaten:** Turniername, Start-/Enddatum, Punktgleichstand-Regel, Ranglisten-Anzeige und Rückzugsregel.
+  2. **Phasen & Daten:** Fristen und feste Spieltage jeder Phase sowie nachträgliche strukturelle Änderungen ausschließlich an **noch ungespielten** Phasen. Phasen mit bereits erfassten Ergebnissen sind strukturell gesperrt (nur Name, Datum und Aufsteigerzahl änderbar).
+  3. **Spieler-Rückzug (reversibel):** Teilnehmer wegen Verletzung o. ä. zurückziehen oder wieder aktivieren. Je nach **Rückzugsregel** bleiben bereits gespielte Matches erhalten und nur offene werden 6:0, 6:0 w/o gewertet, oder alle Partien des Spielers werden als 6:0, 6:0 w/o gewertet (alte Ergebnisse bleiben für eine eventuelle Reaktivierung sicher erhalten).
+- **Turniervorlagen (Zweispaltiger Editor & Papierkorb):** Erstelle wiederverwendbare Turnierformate (*Einzel* oder *Doppel*). Links liegen kompakt die **Grunddaten** (Titel, Disziplin, Punktgleichstand-Regel, Wertung bei Spielerrückzug), rechts die **Phasenpipeline** samt kompaktem Prüfhinweis (*„Phasenübergänge schlüssig“*) und den Speicher-Buttons in der oberen Kopfzeile.
 - **Phasenpipeline & UX:** Konfiguriere chronologisch von oben nach unten:
   1. *Gruppenphase:* Anzahl Gruppen, Spieler pro Gruppe und Aufsteiger. Die Tabelle führt Sätze und Spiele inklusive Differenz kompakt zusammen (\`4:2 (+2)\`, \`36:24 (+12)\`).
   2. *K.-o.-Stufen:* Achtel-, Viertel-, Halbfinale oder Finale mit automatischer Titel-Synchronisation.

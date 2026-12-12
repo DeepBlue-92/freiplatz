@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { MobileBackButton } from "./components/MobileBackButton";
 import Layout, { GermanFlag, UKFlag } from "./components/Layout";
+import { DesktopNavBar, DesktopNavItem } from "./components/DesktopNavBar";
 import Dashboard from "./components/Dashboard";
 import { LandingPage } from "./components/LandingPage";
 import { EmbeddedCourtWidget } from "./components/EmbeddedCourtWidget";
@@ -60,7 +61,7 @@ import { getUserClubs, isClubAdmin, isSuperAdmin, getCanonicalClubId } from "./l
 import { calculateBookingFee, buildBookingFeeContext } from "./utils/guestFeeCalculator";
 import { TIME_SLOTS } from "./constants";
 import { getTenantTranslation } from "./services/tenantTranslations";
-import { loginWithUsername, logout, auth, db, fetchUserProfileByUid } from "./lib/firebase";
+import { loginWithUsername, logout, auth, db, fetchUserProfileByUid, waitForAuth } from "./lib/firebase";
 import { collection, query, where, getDocs, doc, deleteDoc } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import {
@@ -170,10 +171,19 @@ const App: React.FC = () => {
     }
   }, [publicWochenplanToken]);
 
+  const sanitizeUserForStorage = (u: User | null): User | null => {
+    if (!u) return null;
+    const copy: Record<string, any> = { ...u };
+    delete copy.password;
+    delete copy.passwort;
+    delete copy.passwordHash;
+    return copy as User;
+  };
+
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem("v2_current_user");
-      return saved ? JSON.parse(saved) : null;
+      return saved ? sanitizeUserForStorage(JSON.parse(saved)) : null;
     } catch {
       return null;
     }
@@ -198,8 +208,9 @@ const App: React.FC = () => {
   }, [bookingSyncError]);
 
   useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem("v2_current_user", JSON.stringify(currentUser));
+    const safeUser = sanitizeUserForStorage(currentUser);
+    if (safeUser) {
+      localStorage.setItem("v2_current_user", JSON.stringify(safeUser));
     } else {
       localStorage.removeItem("v2_current_user");
     }
@@ -213,15 +224,16 @@ const App: React.FC = () => {
   const [superAdminContext, setSuperAdminContext] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem("v2_superadmin_context");
-      return saved ? JSON.parse(saved) : null;
+      return saved ? sanitizeUserForStorage(JSON.parse(saved)) : null;
     } catch {
       return null;
     }
   });
 
   useEffect(() => {
-    if (superAdminContext) {
-      localStorage.setItem("v2_superadmin_context", JSON.stringify(superAdminContext));
+    const safeCtx = sanitizeUserForStorage(superAdminContext);
+    if (safeCtx) {
+      localStorage.setItem("v2_superadmin_context", JSON.stringify(safeCtx));
     } else {
       localStorage.removeItem("v2_superadmin_context");
     }
@@ -230,15 +242,16 @@ const App: React.FC = () => {
   const [proxyUser, setProxyUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem("v2_proxy_user");
-      return saved ? JSON.parse(saved) : null;
+      return saved ? sanitizeUserForStorage(JSON.parse(saved)) : null;
     } catch {
       return null;
     }
   });
 
   useEffect(() => {
-    if (proxyUser) {
-      localStorage.setItem("v2_proxy_user", JSON.stringify(proxyUser));
+    const safeProxy = sanitizeUserForStorage(proxyUser);
+    if (safeProxy) {
+      localStorage.setItem("v2_proxy_user", JSON.stringify(safeProxy));
     } else {
       localStorage.removeItem("v2_proxy_user");
     }
@@ -344,8 +357,9 @@ const App: React.FC = () => {
           const profile = await fetchUserProfileByUid(fbUser.uid, currentVereinsId);
           if (isMounted) {
             if (profile) {
-              setCurrentUser(profile);
-              localStorage.setItem("v2_current_user", JSON.stringify(profile));
+              const safeProfile = sanitizeUserForStorage(profile);
+              setCurrentUser(safeProfile);
+              localStorage.setItem("v2_current_user", JSON.stringify(safeProfile));
               const rawHash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
               if (!rawHash) {
                 setView((prev) => (prev === "landing_page" ? "reservation" : prev));
@@ -891,41 +905,6 @@ const App: React.FC = () => {
     };
   }, [currentVereinsId, settings.modules?.landing_page, settings?.unauthenticatedViewMode, currentUser]);
   const [isAdminDropdownOpen, setIsAdminDropdownOpen] = useState(false);
-  const [isMehrDropdownOpen, setIsMehrDropdownOpen] = useState(false);
-  const mehrDropdownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleMehrMouseEnter = () => {
-    if (mehrDropdownTimeoutRef.current) {
-      clearTimeout(mehrDropdownTimeoutRef.current);
-      mehrDropdownTimeoutRef.current = null;
-    }
-    setIsMehrDropdownOpen(true);
-  };
-
-  const handleMehrMouseLeave = () => {
-    if (mehrDropdownTimeoutRef.current) {
-      clearTimeout(mehrDropdownTimeoutRef.current);
-    }
-    mehrDropdownTimeoutRef.current = setTimeout(() => {
-      setIsMehrDropdownOpen(false);
-    }, 200);
-  };
-
-  const closeMehrDropdown = () => {
-    if (mehrDropdownTimeoutRef.current) {
-      clearTimeout(mehrDropdownTimeoutRef.current);
-      mehrDropdownTimeoutRef.current = null;
-    }
-    setIsMehrDropdownOpen(false);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (mehrDropdownTimeoutRef.current) {
-        clearTimeout(mehrDropdownTimeoutRef.current);
-      }
-    };
-  }, []);
   const [showProfile, setShowProfile] = useState(false);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
   const [triggerAceWelcome, setTriggerAceWelcome] = useState(false);
@@ -1237,37 +1216,40 @@ const App: React.FC = () => {
         });
       }
 
-      // C. Search Firestore 'users' and 'memberships' collections across all tenants
+      // C. Search Firestore 'users' and 'memberships' collections across all tenants (only when Firebase Auth session is active)
       try {
-        const searchTasks = [];
-        const normUsername = activeUser.name ? activeUser.name.toLowerCase().replace(/\s/g, "") : "";
-        if (normUsername && normUsername !== "superadmin") {
-          searchTasks.push(getDocs(query(collection(db, "users"), where("username", "==", normUsername))));
-        }
-        const cleanEmail = activeUser.email && !activeUser.is_placeholder_email && !activeUser.email.startsWith("no-email.") ? activeUser.email.trim() : "";
-        if (cleanEmail) {
-          searchTasks.push(getDocs(query(collection(db, "users"), where("email", "==", cleanEmail))));
-          searchTasks.push(getDocs(query(collection(db, "memberships"), where("email", "==", cleanEmail))));
-        }
-        const pId = (activeUser as any).personId || activeUser.id;
-        if (pId && !pId.includes("_")) {
-          searchTasks.push(getDocs(query(collection(db, "users"), where("personId", "==", pId))));
-          searchTasks.push(getDocs(query(collection(db, "memberships"), where("personId", "==", pId))));
-          searchTasks.push(getDocs(query(collection(db, "memberships"), where("userId", "==", pId))));
-        }
+        await waitForAuth;
+        if (auth.currentUser) {
+          const searchTasks = [];
+          const normUsername = activeUser.name ? activeUser.name.toLowerCase().replace(/\s/g, "") : "";
+          if (normUsername && normUsername !== "superadmin") {
+            searchTasks.push(getDocs(query(collection(db, "users"), where("username", "==", normUsername))));
+          }
+          const cleanEmail = activeUser.email && !activeUser.is_placeholder_email && !activeUser.email.startsWith("no-email.") ? activeUser.email.trim() : "";
+          if (cleanEmail) {
+            searchTasks.push(getDocs(query(collection(db, "users"), where("email", "==", cleanEmail))));
+            searchTasks.push(getDocs(query(collection(db, "memberships"), where("email", "==", cleanEmail))));
+          }
+          const pId = (activeUser as any).personId || activeUser.id;
+          if (pId && !pId.includes("_")) {
+            searchTasks.push(getDocs(query(collection(db, "users"), where("personId", "==", pId))));
+            searchTasks.push(getDocs(query(collection(db, "memberships"), where("personId", "==", pId))));
+            searchTasks.push(getDocs(query(collection(db, "memberships"), where("userId", "==", pId))));
+          }
 
-        if (searchTasks.length > 0) {
-          const querySnaps = await Promise.all(searchTasks);
-          querySnaps.forEach((snap) => {
-            snap.docs.forEach((docSnap) => {
-              const d = docSnap.data();
-              const tenantId = d.tenantId || d.vereinsId || d.vereinId || d.clubId;
-              if (tenantId) {
-                const matched = findClubMatch(tenantId);
-                addClubToMap(tenantId, matched, d, d.role === "admin" ? Role.ADMIN : Role.MITGLIED);
-              }
+          if (searchTasks.length > 0) {
+            const querySnaps = await Promise.all(searchTasks);
+            querySnaps.forEach((snap) => {
+              snap.docs.forEach((docSnap) => {
+                const d = docSnap.data();
+                const tenantId = d.tenantId || d.vereinsId || d.vereinId || d.clubId;
+                if (tenantId) {
+                  const matched = findClubMatch(tenantId);
+                  addClubToMap(tenantId, matched, d, d.role === "admin" ? Role.ADMIN : Role.MITGLIED);
+                }
+              });
             });
-          });
+          }
         }
       } catch (e) {
         console.warn("Error resolving multi-club user accounts:", e);
@@ -2309,7 +2291,7 @@ const App: React.FC = () => {
       };
       setCurrentUser(updatedTempAdmin);
       try {
-        localStorage.setItem("v2_current_user", JSON.stringify(updatedTempAdmin));
+        localStorage.setItem("v2_current_user", JSON.stringify(sanitizeUserForStorage(updatedTempAdmin)));
       } catch {}
     }
     const params = new URLSearchParams(window.location.search);
@@ -2320,9 +2302,10 @@ const App: React.FC = () => {
 
   const handleSuperAdminLoginAs = (tenantAdmin: User, targetClubId?: string) => {
     if (currentUser) {
-      setSuperAdminContext(currentUser);
+      const safeCtx = sanitizeUserForStorage(currentUser);
+      setSuperAdminContext(safeCtx);
       try {
-        localStorage.setItem("v2_superadmin_context", JSON.stringify(currentUser));
+        localStorage.setItem("v2_superadmin_context", JSON.stringify(safeCtx));
       } catch {}
     }
 
@@ -2342,7 +2325,9 @@ const App: React.FC = () => {
     }
 
     const normId = (safeTargetClubId || tenantAdmin.vereinsId || "sv-neuhausen").toLowerCase().replace(/\s/g, "");
-    const userToSet = safeTargetClubId ? { ...tenantAdmin, vereinsId: safeTargetClubId } : tenantAdmin;
+    const userToSet = sanitizeUserForStorage(
+      safeTargetClubId ? { ...tenantAdmin, vereinsId: safeTargetClubId } : tenantAdmin
+    )!;
     setCurrentUser(userToSet);
     try {
       localStorage.setItem("v2_current_user", JSON.stringify(userToSet));
@@ -3283,111 +3268,75 @@ const App: React.FC = () => {
     return String(currentVereinsId || "").toLowerCase().includes("neuhausen") ? "sans" : "serif";
   }, [settings.headerFontFamily, currentVereinsId]);
 
-  const memberNavItems: Array<{
-    id: string;
-    label: string;
-    IconComponent: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-    show: boolean;
-    barClass: string;
-    dropdownClass: string;
-  }> = [
+  const memberNavItems: DesktopNavItem[] = [
     {
       id: "landing_page",
       label: t("nav.landing_page"),
       IconComponent: Home,
       show: (settings.modules?.landing_page !== false) && (landingPageConfig?.is_enabled !== false),
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "reservation",
       label: t("nav.reservation"),
       IconComponent: Calendar,
       show: true,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "spielpartner",
       label: t("nav.spielpartner", "Spielpartner"),
       IconComponent: Users,
       show: settings.modules?.spielpartner !== false,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "tournaments",
       label: t("nav.tournaments"),
       IconComponent: PartyPopper,
       show: settings.modules?.events !== false,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "ranking",
       label: t("nav.ranking"),
       IconComponent: Medal,
       show: settings.modules?.ranking !== false,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "championship",
       label: t("nav.championship"),
       IconComponent: Trophy,
       show: settings.modules?.championship === true,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "league",
       label: t("nav.league"),
       IconComponent: Shield,
       show: isLeagueEnabled,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
     {
       id: "guests",
       label: t("nav.guests"),
       IconComponent: Ticket,
       show: isAdmin || settings.modules?.guests !== false,
-      barClass: "hidden xl:flex",
-      dropdownClass: "block xl:hidden",
     },
     {
       id: "arbeitseinsaetze",
       label: t("nav.arbeitseinsaetze"),
       IconComponent: Briefcase,
       show: settings.modules?.arbeitseinsaetze === true,
-      barClass: "hidden 2xl:flex",
-      dropdownClass: "block 2xl:hidden",
     },
   ];
 
-  const adminNavItems: Array<{
-    id: string;
-    label: string;
-    IconComponent: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-    show: boolean;
-    barClass: string;
-    dropdownClass: string;
-  }> = [
+  const adminNavItems: DesktopNavItem[] = [
     {
       id: "reports",
       label: t("nav.reports"),
       IconComponent: BarChart3,
       show: isAdmin,
-      barClass: "hidden xl:flex",
-      dropdownClass: "block xl:hidden",
     },
     {
       id: "adminSettings",
       label: t("nav.adminSettings"),
       IconComponent: Settings,
       show: isAdmin,
-      barClass: "flex",
-      dropdownClass: "hidden",
     },
   ];
 
@@ -3416,14 +3365,6 @@ const App: React.FC = () => {
     ...sortedMemberNavItems,
     ...adminNavItems,
   ];
-
-  const hasDropdownItems = desktopNavItems.some(
-    (item) => item.show && item.dropdownClass !== "hidden"
-  );
-
-  const isDropdownActive = desktopNavItems.some(
-    (item) => item.show && item.dropdownClass !== "hidden" && view === item.id
-  );
 
   // First-Run Setup & Auth Loading Guard:
   if (isSystemConfigLoading || (!isAuthReady && !currentUser)) {
@@ -3872,174 +3813,14 @@ const App: React.FC = () => {
   }
 
   const desktopNav = (
-    <motion.nav 
-      key={`desktopNav_${currentVereinsId}_${currentUser ? "auth" : "guest"}`}
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      className="hidden lg:flex bg-white/10 p-0.5 rounded-full shadow-sm gap-0.5 backdrop-blur-sm border border-white/10 relative items-center h-8"
-    >
-      {desktopNavItems
-        .filter((item) => item.show)
-        .map((item) => {
-          const isActive = view === item.id;
-          const IconComp = item.IconComponent;
-          return (
-            <motion.button
-              layout
-              transition={{ layout: { duration: 0.25, ease: "easeInOut" } }}
-              key={item.id}
-              onClick={() => {
-                handleSetView(item.id as typeof view);
-                closeMehrDropdown();
-              }}
-              className={`relative flex items-center justify-center px-3 h-[26px] text-[10px] font-medium tracking-wide rounded-full transition-colors cursor-pointer outline-none shrink-0 ${
-                isActive
-                  ? "text-white font-bold"
-                  : "text-white/70 hover:text-white/90 hover:bg-white/5"
-              } ${item.barClass}`}
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="desktopNavIndicatorMain"
-                  className="absolute inset-0 bg-white/20 rounded-full"
-                  transition={{ type: "spring", stiffness: 400, damping: 40 }}
-                />
-              )}
-              <span className="relative z-10 flex items-center justify-center gap-1.5 leading-none">
-                <IconComp
-                  className={`w-3.5 h-3.5 shrink-0 transition-colors ${
-                    isActive ? "text-white" : "text-white/70"
-                  } ${item.id === "guests" ? "scale-110 -translate-y-[1px]" : ""}`}
-                  strokeWidth={isActive ? 2.25 : 1.8}
-                />
-                <AnimatePresence mode="wait">
-                  <motion.span
-                    className="inline-flex items-center leading-none"
-                    key={item.label}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                  >
-                    {item.label}
-                  </motion.span>
-                </AnimatePresence>
-              </span>
-            </motion.button>
-          );
-        })}
-
-      {hasDropdownItems && (
-        <div
-          className={`relative shrink-0 ${
-            desktopNavItems.some(
-              (i) => i.show && i.dropdownClass.includes("2xl:hidden")
-            )
-              ? "2xl:hidden"
-              : "xl:hidden"
-          }`}
-          onMouseEnter={handleMehrMouseEnter}
-          onMouseLeave={handleMehrMouseLeave}
-        >
-          <motion.button
-            layout
-            transition={{ layout: { duration: 0.25, ease: "easeInOut" } }}
-            onClick={() => {
-              if (isMehrDropdownOpen) {
-                closeMehrDropdown();
-              } else {
-                handleMehrMouseEnter();
-              }
-            }}
-            className={`relative flex items-center justify-center px-3 h-[26px] text-[10px] font-medium tracking-wide rounded-full transition-colors cursor-pointer outline-none shrink-0 ${
-              isDropdownActive
-                ? "text-white font-bold"
-                : "text-white/70 hover:text-white/90 hover:bg-white/5"
-            }`}
-          >
-            {isDropdownActive && (
-              <motion.div
-                layoutId="desktopNavIndicatorDropdown"
-                className="absolute inset-0 bg-white/20 rounded-full"
-                transition={{ type: "spring", stiffness: 400, damping: 40 }}
-              />
-            )}
-            <span className="relative z-10 flex items-center justify-center gap-1.5">
-              <AnimatePresence mode="wait">
-                <motion.span
-                  key={t("nav.more")}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                >
-                  {t("nav.more")}
-                </motion.span>
-              </AnimatePresence>
-              <ChevronDown
-                className={`w-3 h-3 transition-transform duration-200 ${
-                  isMehrDropdownOpen ? "rotate-180" : ""
-                }`}
-                strokeWidth={1.8}
-              />
-            </span>
-          </motion.button>
-
-          <AnimatePresence>
-            {isMehrDropdownOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-[90] bg-transparent"
-                  onClick={closeMehrDropdown}
-                />
-                <motion.div
-                  initial={{ opacity: 0, y: -4, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.97 }}
-                  transition={{ duration: 0.15, ease: "easeOut" }}
-                  className="absolute right-0 top-full pt-2 w-48 z-[100]"
-                >
-                  <div
-                    className="rounded-xl shadow-xl p-1.5 border border-white/20 backdrop-blur-md flex flex-col gap-0.5"
-                    style={{ backgroundColor: settings.primaryColor || "#1b4332" }}
-                  >
-                    {desktopNavItems
-                      .filter((item) => item.show && item.dropdownClass !== "hidden")
-                      .map((item) => {
-                        const isActive = view === item.id;
-                        const DropdownIconComp = item.IconComponent;
-                        return (
-                          <button
-                            key={item.id}
-                            onClick={() => {
-                              handleSetView(item.id as typeof view);
-                              closeMehrDropdown();
-                            }}
-                            className={`w-full text-left px-3 py-2 text-[10px] font-medium tracking-wide rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${item.dropdownClass} ${
-                              isActive
-                                ? "bg-white/20 text-white font-bold shadow-xs"
-                                : "text-white/80 hover:text-white hover:bg-white/10"
-                            }`}
-                          >
-                            <DropdownIconComp
-                              className={`w-3.5 h-3.5 shrink-0 ${
-                                isActive ? "text-white" : "text-white/70"
-                              } ${item.id === "guests" ? "scale-110 -translate-y-[1px]" : ""}`}
-                              strokeWidth={isActive ? 2.25 : 1.8}
-                            />
-                            <span className="leading-none flex items-center">{item.label}</span>
-                          </button>
-                        );
-                      })}
-                  </div>
-                </motion.div>
-              </>
-            )}
-          </AnimatePresence>
-        </div>
-      )}
-    </motion.nav>
+    <DesktopNavBar
+      navKey={`desktopNav_${currentVereinsId}_${currentUser ? "auth" : "guest"}`}
+      items={desktopNavItems}
+      activeView={view}
+      onSelectView={(viewId) => handleSetView(viewId as typeof view)}
+      moreLabel={t("nav.more")}
+      primaryColor={settings.primaryColor}
+    />
   );
 
   let mobileHeaderTitle = "";

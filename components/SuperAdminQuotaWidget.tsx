@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { QuotaSnapshot } from "../services/quotaService";
+import { auth } from "../lib/firebase";
 
 export default function SuperAdminQuotaWidget() {
   const { t, i18n } = useTranslation();
@@ -10,11 +11,21 @@ export default function SuperAdminQuotaWidget() {
   const [error, setError] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState<boolean>(false);
 
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    } catch {
+      return {};
+    }
+  };
+
   // Fetch current quota from API
   const fetchQuota = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch("/api/superadmin/quota");
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/superadmin/quota", { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       const data = await res.json();
       if (data.success && data.quota) {
@@ -35,8 +46,10 @@ export default function SuperAdminQuotaWidget() {
     try {
       setRefreshing(true);
       setError(null);
+      const headers = await getAuthHeaders();
       const res = await fetch("/api/superadmin/quota/refresh", {
         method: "POST",
+        headers,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       const data = await res.json();

@@ -1,20 +1,23 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Trophy, Settings, Download, Printer, FileSpreadsheet, ChevronDown, FileText, Archive } from 'lucide-react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { Trophy, Settings, Download, Printer, FileSpreadsheet, ChevronDown, FileText, Archive, Edit2, Check } from 'lucide-react';
 import { TournamentInstance } from '../../types/championship';
 import { User } from '../../types';
 import { exportChampionshipToExcel } from '../../utils/championshipExport';
 import { exportChampionshipToPdf } from '../../utils/championshipPdfExport';
 
-export type ChampionshipPhaseKey = 'groups' | 'semis' | 'finals' | 'admin';
+export type ChampionshipPhaseKey = string;
 
 interface ChampionshipBentoHeaderProps {
   tournament: TournamentInstance;
   activeTournaments: TournamentInstance[];
+  runningTournaments?: TournamentInstance[];
+  archivedTournaments?: TournamentInstance[];
   selectedTournamentId: string;
   onSelectTournamentId: (id: string) => void;
   activePhase?: ChampionshipPhaseKey;
   onSelectPhase?: (phase: 'groups' | 'semis' | 'finals') => void;
   isAdmin?: boolean;
+  onEditTournament?: () => void;
   onNavigateToAdmin?: () => void;
   onSelectAdmin?: () => void;
   users?: Record<string, User>;
@@ -28,10 +31,13 @@ interface ChampionshipBentoHeaderProps {
 export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = ({
   tournament,
   activeTournaments,
+  runningTournaments: runningProp,
+  archivedTournaments: archivedProp,
   selectedTournamentId,
   onSelectTournamentId,
   activePhase,
   isAdmin = false,
+  onEditTournament,
   onNavigateToAdmin,
   onSelectAdmin,
   users = {},
@@ -42,22 +48,41 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
   onOpenPrintPreview,
 }) => {
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [isArchiveMenuOpen, setIsArchiveMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const archiveMenuRef = useRef<HTMLDivElement>(null);
 
-  // Click outside listener for export menu
+  const runningTournaments = useMemo(
+    () =>
+      runningProp ??
+      activeTournaments.filter((t) => t.status !== 'archived' && t.status !== 'trash'),
+    [runningProp, activeTournaments]
+  );
+
+  const archivedTournaments = useMemo(
+    () =>
+      archivedProp ??
+      activeTournaments.filter((t) => t.status === 'archived'),
+    [archivedProp, activeTournaments]
+  );
+
+  // Click outside listeners for dropdown menus
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
         setIsExportMenuOpen(false);
       }
+      if (archiveMenuRef.current && !archiveMenuRef.current.contains(event.target as Node)) {
+        setIsArchiveMenuOpen(false);
+      }
     };
-    if (isExportMenuOpen) {
+    if (isExportMenuOpen || isArchiveMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isExportMenuOpen]);
+  }, [isExportMenuOpen, isArchiveMenuOpen]);
 
   const handleExportExcelClick = () => {
     setIsExportMenuOpen(false);
@@ -195,6 +220,20 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
             )}
           </div>
 
+          {/* Button "Turnier bearbeiten" (für Admins direkt am Turnier) */}
+          {isAdmin && onEditTournament && tournament.status !== 'trash' && activePhase !== 'admin' && (
+            <button
+              type="button"
+              onClick={onEditTournament}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-2xs"
+              title="Namen, Phasen, Daten bearbeiten oder Spieler zurückziehen"
+            >
+              <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+              <span className="hidden sm:inline">Turnier bearbeiten</span>
+              <span className="inline sm:hidden">Bearbeiten</span>
+            </button>
+          )}
+
           {/* Button "Turnierverwaltung" (für Admins) */}
           {isAdmin && (
             <button
@@ -221,35 +260,143 @@ export const ChampionshipBentoHeader: React.FC<ChampionshipBentoHeaderProps> = (
         </div>
       </div>
 
-      {/* 2. Horizontale Turnierpill-Leiste direkt UNTERHALB des Untertitels */}
-      {activeTournaments.length > 0 && (
-        <div className="pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 w-full max-w-full">
-            {activeTournaments.map((t) => {
-              const isActive = t.id === selectedTournamentId;
-              const isArchived = t.status === 'archived';
-              return (
+      {/* 2. Laufende Turniere (Pills) + dezentes Archiv-Dropdown */}
+      {(runningTournaments.length > 0 || archivedTournaments.length > 0) && (
+        <div className="pt-2 border-t border-slate-100 space-y-2.5">
+          <div className="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
+              {runningTournaments.length > 0 ? (
+                runningTournaments.map((t) => {
+                  const isActive = t.id === selectedTournamentId;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onSelectTournamentId(t.id)}
+                      className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-[var(--color-primary)] text-white shadow-sm'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <span>{t.title}</span>
+                    </button>
+                  );
+                })
+              ) : (
+                <span className="text-xs font-medium text-slate-500">
+                  Aktuell keine laufende Meisterschaft
+                </span>
+              )}
+            </div>
+
+            {archivedTournaments.length > 0 && (
+              <div className="relative shrink-0" ref={archiveMenuRef}>
                 <button
-                  key={t.id}
                   type="button"
-                  onClick={() => onSelectTournamentId(t.id)}
-                  className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                    isActive
-                      ? 'bg-[var(--color-primary)] text-white shadow-sm'
-                      : isArchived
-                      ? 'bg-slate-100/80 hover:bg-slate-200/80 text-slate-500'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  onClick={() => setIsArchiveMenuOpen((prev) => !prev)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                    tournament.status === 'archived'
+                      ? 'bg-slate-100 border-slate-300 text-slate-800 font-semibold shadow-2xs'
+                      : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-600'
                   }`}
+                  title="Archivierte Meisterschaften anzeigen"
                 >
-                  {isArchived && <Archive className="w-3.5 h-3.5 shrink-0 opacity-75" />}
-                  <span>{t.title}</span>
-                  {isArchived && (
-                    <span className="text-[11px] font-normal opacity-80">(Archiv)</span>
-                  )}
+                  <Archive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>
+                    {tournament.status === 'archived'
+                      ? `Archiv: ${tournament.title}`
+                      : `Archiv (${archivedTournaments.length})`}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                      isArchiveMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-              );
-            })}
+
+                {isArchiveMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-72 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-xl border border-slate-200 p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+                    <div className="px-2.5 py-1.5 border-b border-slate-100 mb-1 flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        Archivierte Meisterschaften
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        {archivedTournaments.length}
+                      </span>
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto space-y-0.5">
+                      {archivedTournaments.map((t) => {
+                        const isSelected = t.id === selectedTournamentId;
+                        const yearStr = t.startDate
+                          ? t.startDate.slice(0, 4)
+                          : t.createdAt
+                          ? new Date(t.createdAt).getFullYear().toString()
+                          : '';
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectTournamentId(t.id);
+                              setIsArchiveMenuOpen(false);
+                            }}
+                            className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                              isSelected
+                                ? 'bg-slate-100 text-slate-900 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate text-slate-800">
+                                {t.title}
+                              </div>
+                              <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
+                                <span>{t.discipline === 'doubles' ? 'Doppel' : 'Einzel'}</span>
+                                {yearStr && <span>· {yearStr}</span>}
+                              </div>
+                            </div>
+                            {isSelected && (
+                              <Check className="w-3.5 h-3.5 text-[var(--color-primary)] shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {tournament.status === 'archived' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90 text-xs text-slate-600">
+              <div className="flex items-center gap-2 min-w-0">
+                <Archive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">
+                  Archivierte Meisterschaft:{' '}
+                  <strong className="text-slate-800">{tournament.title}</strong>
+                  <span className="hidden sm:inline text-slate-500">
+                    {' '}
+                    ·{' '}
+                    {isAdmin
+                      ? 'Für Mitglieder schreibgeschützt (Admin-Korrekturen möglich)'
+                      : 'Schreibgeschützte Ansicht'}
+                  </span>
+                </span>
+              </div>
+              {runningTournaments.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTournamentId(runningTournaments[0].id)}
+                  className="text-[var(--color-primary)] font-semibold hover:underline cursor-pointer shrink-0"
+                >
+                  Zurück zur laufenden Meisterschaft
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

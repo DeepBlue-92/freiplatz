@@ -19,6 +19,7 @@ import {
 } from '../../services/collisionService';
 import { MobileBackButton } from '../MobileBackButton';
 import { BookingPlayer1Card } from '../booking/BookingPlayer1Card';
+import { BookingTimeRangeCard } from '../booking/BookingTimeRangeCard';
 
 interface HobbyligaBookingDrawerProps {
   isOpen: boolean;
@@ -1463,15 +1464,15 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
                 </div>
 
                 {/* Platz wählen */}
-                <div className="bg-white p-4 rounded-xl border border-slate-200 shrink-0 shadow-sm">
-                  <label className="block text-[11px] font-black text-slate-600 uppercase tracking-wider mb-1.5">
+                <div className="bg-white p-3 rounded-xl border border-slate-200 shrink-0 shadow-sm">
+                  <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider mb-1">
                     Platz wählen
                   </label>
                   <div className="relative">
                     <select
                       value={selectedCourt}
                       onChange={(e) => setSelectedCourt(e.target.value)}
-                      className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer text-slate-800 font-sans font-medium"
+                      className="w-full h-8 px-3 py-1 pr-8 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer text-slate-800 font-sans font-medium"
                     >
                       {courtOptions.map(({ name, isAvailable }) => (
                         <option
@@ -1489,54 +1490,39 @@ export const HobbyligaBookingDrawer: React.FC<HobbyligaBookingDrawerProps> = ({
                 </div>
 
                 {/* Zeitraum */}
-                <div className={`p-4 rounded-xl border transition-all grid grid-cols-2 gap-4 shrink-0 shadow-sm ${
-                  playerCollision ? 'bg-red-50/20 border-red-500 ring-2 ring-red-100' : 'bg-white border-slate-200'
-                }`}>
-                  <div>
-                    <label className="block text-[11px] font-black text-slate-600 uppercase tracking-wider mb-1.5">
-                      Ab
-                    </label>
-                    <select
-                      value={modalStartTime}
-                      onChange={(e) => {
-                        const newStart = e.target.value;
-                        setModalStartTime(newStart);
-                        const startIdx = TIME_SLOTS.indexOf(newStart);
-                        if (startIdx >= 0) {
-                          const closingIdx = facilityClosingIdx >= 0 ? facilityClosingIdx : TIME_SLOTS.length - 1;
-                          const endIdx = Math.min(closingIdx, startIdx + 2);
-                          setEndTime(TIME_SLOTS[endIdx] || TIME_SLOTS[startIdx + 1] || newStart);
-                        }
-                      }}
-                      className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer font-sans font-medium"
-                    >
-                      {TIME_SLOTS.slice(0, -1).map((t) => (
-                        <option key={t} value={t}>
-                          {t} Uhr
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-black text-slate-600 uppercase tracking-wider mb-1.5">
-                      Bis (2 - 3 Std.)
-                    </label>
-                    <select
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-lg bg-white text-sm outline-none focus:border-amber-500 transition-colors appearance-none cursor-pointer font-sans font-medium"
-                    >
-                      {leagueEndTimeOptions.map((t) => {
-                        const dur = getDurationInHours(modalStartTime, t);
-                        return (
-                          <option key={t} value={t}>
-                            {t} Uhr ({dur.toFixed(dur % 1 === 0 ? 0 : 1)} Std.)
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                </div>
+                <BookingTimeRangeCard
+                  startLabel="Ab"
+                  endLabel="Bis (2 - 3 Std.)"
+                  startValue={modalStartTime}
+                  endValue={endTime}
+                  startOptions={TIME_SLOTS.slice(0, -1).map((tSlot) => ({
+                    value: tSlot,
+                    label: `${tSlot} Uhr`,
+                  }))}
+                  endOptions={leagueEndTimeOptions.map((tSlot) => {
+                    const dur = getDurationInHours(modalStartTime, tSlot);
+                    return {
+                      value: tSlot,
+                      label: `${tSlot} Uhr (${dur.toFixed(dur % 1 === 0 ? 0 : 1)} Std.)`,
+                    };
+                  })}
+                  onStartChange={(newStart) => {
+                    setModalStartTime(newStart);
+                    const startIdx = TIME_SLOTS.indexOf(newStart);
+                    if (startIdx >= 0) {
+                      const closingIdx = facilityClosingIdx >= 0 ? facilityClosingIdx : TIME_SLOTS.length - 1;
+                      const endIdx = Math.min(closingIdx, startIdx + 2);
+                      setEndTime(TIME_SLOTS[endIdx] || TIME_SLOTS[startIdx + 1] || newStart);
+                    }
+                  }}
+                  onEndChange={setEndTime}
+                  focusBorderClass="focus:border-amber-500"
+                  cardClassName={
+                    playerCollision
+                      ? 'bg-red-50/20 border-red-500 ring-2 ring-red-100'
+                      : 'bg-white border-slate-200'
+                  }
+                />
 
                 {/* Validation Warnings */}
                 {currentDuration > 0 && currentDuration < 2 && (

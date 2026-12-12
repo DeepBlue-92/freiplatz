@@ -42,6 +42,8 @@ import {
 } from '../../services/championshipService';
 import { ChampionshipTemplateEditor } from './ChampionshipTemplateEditor';
 import { ChampionshipTournamentStartWizard } from './ChampionshipTournamentStartWizard';
+import { LoadingStateCard } from '../../components/common/LoadingStateCard';
+import { ChampionshipEditDrawer } from './ChampionshipEditDrawer';
 
 interface ChampionshipAdminTabProps {
   clubId: string;
@@ -72,6 +74,7 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
 
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
   const [wizardTemplateId, setWizardTemplateId] = useState<string | undefined>(undefined);
+  const [tournamentToEdit, setTournamentToEdit] = useState<TournamentInstance | null>(null);
 
   const [actionFeedback, setActionFeedback] = useState<{
     text: string;
@@ -503,6 +506,11 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
                             ? 'Direkter Vergleich'
                             : 'Satzdifferenz'}
                         </span>
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          {tpl.withdrawalRule === 'annul_all_walkover'
+                            ? 'Rückzug: Alle 6:0 w/o'
+                            : 'Rückzug: Gespielte behalten'}
+                        </span>
                       </div>
 
                       {/* Pipeline summary */}
@@ -674,7 +682,9 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
           </div>
 
           {/* Tournament Cards List */}
-          {filteredTournaments.length === 0 ? (
+          {loading ? (
+            <LoadingStateCard message="Meisterschaften werden geladen..." />
+          ) : filteredTournaments.length === 0 ? (
             <div className="p-10 bg-white border border-slate-200 rounded-2xl text-center space-y-3">
               <Trophy className="w-10 h-10 text-slate-300 mx-auto" />
               <div className="text-sm font-bold text-slate-800">
@@ -731,6 +741,11 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
                             {tourn.groups.length} Gruppen
                           </span>
                         )}
+                        {(tourn.participants?.filter((p) => p.withdrawn).length || 0) > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
+                            {tourn.participants.filter((p) => p.withdrawn).length} zurückgezogen
+                          </span>
+                        )}
                       </div>
 
                       {/* Progress bar */}
@@ -761,7 +776,19 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
 
                     {/* Actions Bar */}
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {tourn.status !== 'trash' && (
+                          <button
+                            type="button"
+                            onClick={() => setTournamentToEdit(tourn)}
+                            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+                            title="Namen, Phasen, Daten bearbeiten oder Spieler zurückziehen"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>Bearbeiten</span>
+                          </button>
+                        )}
+
                         {tourn.status === 'active' && (
                           <button
                             type="button"
@@ -816,6 +843,19 @@ export const ChampionshipAdminTab: React.FC<ChampionshipAdminTabProps> = ({
           )}
         </div>
       )}
+
+      <ChampionshipEditDrawer
+        isOpen={Boolean(tournamentToEdit)}
+        onClose={() => setTournamentToEdit(null)}
+        tournament={tournamentToEdit}
+        clubId={clubId}
+        currentUser={currentUser || null}
+        users={users}
+        onSaved={(updated) => {
+          showFeedback(`Meisterschaft „${updated.title}“ wurde aktualisiert.`);
+          setTournamentToEdit(null);
+        }}
+      />
     </div>
   );
 };

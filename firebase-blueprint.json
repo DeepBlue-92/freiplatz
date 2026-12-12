@@ -9,7 +9,8 @@
         "username": { "type": "string" },
         "role": { "type": "string", "enum": ["super-admin", "admin", "mitglied", "spieler", "user"] },
         "tenantId": { "type": "string" },
-        "password": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "hasPassword": { "type": "boolean" },
         "firstName": { "type": "string" },
         "lastName": { "type": "string" },
         "email": { "type": "string" },
@@ -24,7 +25,7 @@
         "passwordResetSentAt": { "type": "string" },
         "createdAt": { "type": "string" }
       },
-      "required": ["id", "username", "role", "tenantId", "password"]
+      "required": ["id", "username", "role", "tenantId"]
     },
     "Booking": {
       "title": "Booking",
@@ -246,11 +247,11 @@
       "description": "Cross-club user memberships."
     },
     "vereine/{vereinsId}/championship_templates/{templateId}": {
-      "schema": { "title": "ChampionshipTemplate", "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "discipline": { "type": "string" }, "isLocked": { "type": "boolean" } } },
-      "description": "Championship tournament templates defining stages, tiebreak and match format."
+      "schema": { "title": "ChampionshipTemplate", "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "discipline": { "type": "string" }, "withdrawalRule": { "type": "string" }, "isLocked": { "type": "boolean" } } },
+      "description": "Championship tournament templates defining stages, tiebreak, withdrawal behavior and match format."
     },
     "vereine/{vereinsId}/championship_tournaments/{tournamentId}": {
-      "schema": { "title": "ChampionshipTournament", "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "stages": { "type": "array" }, "participants": { "type": "array" }, "matches": { "type": "array" }, "auditLog": { "type": "array" } } },
+      "schema": { "title": "ChampionshipTournament", "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "withdrawalRule": { "type": "string" }, "stages": { "type": "array" }, "participants": { "type": "array" }, "matches": { "type": "array" }, "auditLog": { "type": "array" } } },
       "description": "Live championship tournament instances with participants, groups, matches and audit log transactions."
     },
     "vereine/{vereinsId}/championships/{championshipId}": {

@@ -1563,6 +1563,8 @@ export const TRANSLATIONS: TranslationDictionary = {
     noParticipantsYet: { de: "Noch keine Anmeldungen", en: "No registrations yet" },
     details: { de: "Details anzeigen", en: "View Details" },
     noEvents: { de: "Aktuell keine Events in diesem Bereich", en: "No events currently in this section" },
+    noEventsDesc: { de: "Sobald neue Turniere oder Vereinsevents geplant sind, erscheinen sie hier.", en: "As soon as new tournaments or club events are scheduled, they will appear here." },
+    noTrashEventsDesc: { de: "Gelöschte Veranstaltungen erscheinen hier und können bei Bedarf wiederhergestellt werden.", en: "Deleted events will appear here and can be restored if needed." },
     selected: { de: "Ausgewählt", en: "Selected" },
     blocked: { de: "Gesperrt", en: "Blocked" },
     open: { de: "Offen", en: "Open" },

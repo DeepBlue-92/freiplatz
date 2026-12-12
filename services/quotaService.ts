@@ -120,22 +120,28 @@ const DEFAULT_AVG_DOC_BYTES: Record<string, number> = {
  * Uses high-speed aggregation counts (getCountFromServer) and 1-doc samples in parallel,
  * finishing in milliseconds without downloading entire collections or burning read quota.
  */
-export async function calculateFirestoreFootprint(): Promise<{
+export async function calculateFirestoreFootprint(isAuthed: boolean = Boolean(auth.currentUser)): Promise<{
   totalBytes: number;
   totalDocs: number;
   collections: Record<string, { count: number; estimatedBytes: number }>;
 }> {
-  const collectionNames = [
-    "vereine",
-    "users",
-    "bookings",
-    "arbeitseinsaetze",
-    "tournaments",
-    "league_matches",
-    "dynamic_leagues",
-    "backups",
-    "system_settings",
-  ];
+  const collectionNames = isAuthed
+    ? [
+        "vereine",
+        "users",
+        "bookings",
+        "arbeitseinsaetze",
+        "tournaments",
+        "league_matches",
+        "dynamic_leagues",
+        "backups",
+        "system_settings",
+      ]
+    : [
+        "vereine",
+        "dynamic_leagues",
+        "system_settings",
+      ];
 
   // Helper with timeout to prevent hanging on Firestore network stalls
   const withTimeout = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => {
@@ -218,7 +224,7 @@ export async function runHourlyQuotaCheck(): Promise<QuotaSnapshot> {
     ? true
     : await ensureServerAuthenticated().catch(() => false);
 
-  const footprint = await calculateFirestoreFootprint();
+  const footprint = await calculateFirestoreFootprint(isAuthed);
   const usedMb = Number((footprint.totalBytes / (1024 * 1024)).toFixed(2));
   const storageLimitMb = SPARK_LIMITS.STORAGE_MB;
   const storagePercent = Number(((usedMb / storageLimitMb) * 100).toFixed(1));

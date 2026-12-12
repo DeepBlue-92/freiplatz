@@ -110,8 +110,10 @@ export default function SuperAdminUserPurgeTab({
   });
   
   const [showGlobalPassword, setShowGlobalPassword] = useState(false);
+  const [globalEditError, setGlobalEditError] = useState<string | null>(null);
 
   const handleOpenGlobalEdit = (user: Person, linkedClubs: any[]) => {
+    setGlobalEditError(null);
     setGlobalEditUser({ user, linkedClubs });
     
     const initialAssignments: Record<string, Role> = {};
@@ -149,16 +151,18 @@ export default function SuperAdminUserPurgeTab({
 
   const handleSaveGlobalEdit = async () => {
     if (!globalEditUser) return;
-    
+    setGlobalEditError(null);
+
     if (globalEditForm.newPassword && globalEditForm.newPassword !== globalEditForm.passwordConfirm) {
-      alert("Die Passwörter stimmen nicht überein.");
+      setGlobalEditError("Die Passwörter stimmen nicht überein.");
       return;
     }
 
     try {
       setLoadingAction("global_edit");
-      const { doc, updateDoc } = await import("firebase/firestore");
+      const { doc, updateDoc, deleteField } = await import("firebase/firestore");
       const { db } = await import("../lib/firebase");
+      const { hashPasswordApi } = await import("../services/authClient");
       
       const userRef = doc(db, "users", globalEditUser.user.id);
       
@@ -183,8 +187,9 @@ export default function SuperAdminUserPurgeTab({
       };
 
       if (globalEditForm.newPassword && globalEditForm.newPassword.trim().length >= 4) {
-        updates.password = globalEditForm.newPassword.trim();
-        updates.passwort = globalEditForm.newPassword.trim();
+        updates.passwordHash = await hashPasswordApi(globalEditForm.newPassword.trim());
+        updates.password = deleteField();
+        updates.passwort = deleteField();
         if (globalEditForm.mustChangePassword) {
           updates.mustChangePassword = true;
         } else {
@@ -1947,6 +1952,12 @@ export default function SuperAdminUserPurgeTab({
                   <p className="text-xs text-amber-700 mt-1 font-medium flex items-center gap-1.5 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
                     <i className="fa-solid fa-circle-info text-xs"></i>
                     Benutzer wird beim nächsten Login zur Passwortänderung aufgefordert.
+                  </p>
+                )}
+                {globalEditError && (
+                  <p role="alert" className="text-xs text-rose-700 mt-1 font-semibold flex items-center gap-1.5 bg-rose-50 p-2.5 rounded-xl border border-rose-200">
+                    <i className="fa-solid fa-circle-exclamation text-xs"></i>
+                    {globalEditError}
                   </p>
                 )}
               </div>
