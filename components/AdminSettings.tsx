@@ -19,6 +19,7 @@ import {
   ClubFeeSettings,
 } from "../types";
 import { GuestFeeSettingsEditor } from "./admin/GuestFeeSettingsEditor";
+import { GermanFlag, UKFlag } from "./Layout";
 import { getDefaultFeeSettings, validateFeeSettings } from "../utils/guestFeeCalculator";
 import {
   ClubSettings,
@@ -3221,7 +3222,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       firstName: editingUser.firstName?.trim(),
       lastName: editingUser.lastName?.trim(),
       email: editingUser.email?.trim() || "",
-      is_placeholder_email: !editingUser.email?.trim(),
+      is_placeholder_email: false,
       phone: editingUser.phone?.trim() || "",
       showContactInfo: editingUser.showContactInfo !== undefined ? !!editingUser.showContactInfo : (existingUser ? existingUser.showContactInfo !== false : false),
       onboarding_pending: editingUser.onboarding_pending !== undefined ? !!editingUser.onboarding_pending : (existingUser ? !!(existingUser.onboarding_pending ?? existingUser.onboardingPending) : true),
@@ -4530,8 +4531,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                               {/* Primäre Standardsprache (Fest aktiv / locked) */}
                               <div className="flex items-center justify-between p-2.5 bg-white rounded-lg border border-slate-200/70 text-slate-700">
                                 <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-slate-800">
-                                    {defaultLanguage === "de" ? "🇩🇪 Deutsch (DE)" : "🇬🇧 English (EN)"}
+                                  <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-800">
+                                    <span className="w-4 h-4 rounded-full overflow-hidden shrink-0 inline-block shadow-xs border border-slate-200/80">
+                                      {defaultLanguage === "de" ? <GermanFlag /> : <UKFlag />}
+                                    </span>
+                                    <span>{defaultLanguage === "de" ? "Deutsch (DE)" : "English (EN)"}</span>
                                   </span>
                                   <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                     {t("admin.generalSettings.alwaysActive")}
@@ -4548,8 +4552,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                               {/* Optionale Zweitsprache (Frei konfigurierbar) */}
                               <label className="flex items-center justify-between p-2.5 bg-white rounded-lg border border-slate-200/70 hover:border-slate-300 transition-colors cursor-pointer text-slate-700">
                                 <div className="flex items-center gap-2">
-                                  <span className="text-xs font-semibold text-slate-800">
-                                    {defaultLanguage === "de" ? "🇬🇧 English (EN)" : "🇩🇪 Deutsch (DE)"}
+                                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800">
+                                    <span className="w-4 h-4 rounded-full overflow-hidden shrink-0 inline-block shadow-xs border border-slate-200/80">
+                                      {defaultLanguage === "de" ? <UKFlag /> : <GermanFlag />}
+                                    </span>
+                                    <span>{defaultLanguage === "de" ? "English (EN)" : "Deutsch (DE)"}</span>
                                   </span>
                                   <span className="text-[10px] text-slate-500">
                                     {t("admin.generalSettings.allowOptionalLang")}

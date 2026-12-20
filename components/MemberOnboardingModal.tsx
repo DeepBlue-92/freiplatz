@@ -8,8 +8,10 @@ import {
   Gender,
   ClubOnboardingSettings,
 } from "../types";
-import { saveUser, ClubSettings, DEFAULT_SETTINGS } from "../services/db";
+import { ClubSettings, DEFAULT_SETTINGS } from "../services/db";
+import { completeMemberOnboarding } from "../services/onboardingService";
 import { hashPasswordApi } from "../services/authClient";
+import { parseDateToYYYYMMDD } from "../utils/playerHelper";
 import { OnboardingHero } from "./onboarding/OnboardingHero";
 import { OnboardingBentoCards } from "./onboarding/OnboardingBentoCards";
 import { AlertCircle, ArrowRight } from "lucide-react";
@@ -20,6 +22,7 @@ interface MemberOnboardingModalProps {
   currentClubId: string;
   logoUrl?: string | null;
   clubName?: string;
+  isPreview?: boolean;
   onSuccess: (updatedUser: User) => void;
   onClose?: () => void;
 }
@@ -30,6 +33,7 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
   currentClubId,
   logoUrl,
   clubName,
+  isPreview = false,
   onSuccess,
   onClose,
 }) => {
@@ -121,7 +125,7 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
   const [firstName, setFirstName] = useState(currentUser?.firstName || "");
   const [lastName, setLastName] = useState(currentUser?.lastName || "");
   const [gender, setGender] = useState<Gender>(currentUser?.gender || "m");
-  const [birthDate, setBirthDate] = useState(currentUser?.birthDate || "");
+  const [birthDate, setBirthDate] = useState(() => parseDateToYYYYMMDD(currentUser?.birthDate));
   const [avatarUrl, setAvatarUrl] = useState<string | null>(currentUser?.avatarUrl || null);
   const [avatarIcon, setAvatarIcon] = useState<string | null>(currentUser?.avatarIcon || "initials");
   const [avatarColor, setAvatarColor] = useState<string | null>(currentUser?.avatarColor || null);
@@ -268,12 +272,21 @@ export const MemberOnboardingModal: React.FC<MemberOnboardingModalProps> = ({
         onboardingPending: false,
       };
 
-      await saveUser(currentClubId, updatedUser);
-      const { passwordHash: _omitHash, ...safeUser } = updatedUser;
+      const persistedUser = await completeMemberOnboarding({
+        currentUser,
+        currentClubId,
+        updatedUser,
+        isPreview,
+        editableFields: {
+          name: fieldName === "EDITABLE",
+          demographics: fieldDemographics === "EDITABLE",
+          avatar: fieldAvatar === "EDITABLE",
+          password: fieldPassword === "EDITABLE",
+        },
+        passwordHash: onboardingPasswordHash,
+      });
+      const { passwordHash: _omitHash, ...safeUser } = persistedUser as User & { passwordHash?: string };
       onSuccess({ ...safeUser, password: "" });
-      if (onClose) {
-        onClose();
-      }
     } catch (err: any) {
       setErrorMessage(
         err.message || "Fehler beim Speichern der Onboarding-Daten. Bitte versuche es erneut."

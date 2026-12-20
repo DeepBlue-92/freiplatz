@@ -11,6 +11,7 @@ import { parseDateToYYYYMMDD } from "../utils/playerHelper";
 import { AvatarUploader } from "./AvatarUploader";
 import { UserNotificationAccordion } from "./profile/UserNotificationAccordion";
 import { MobileBackButton } from "./MobileBackButton";
+import { GermanFlag, UKFlag } from "./Layout";
 
 
 interface ProfileModalProps {
@@ -521,7 +522,9 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                                 : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                             }`}
                           >
-                            <span className="text-base leading-none">🇩🇪</span>
+                            <span className="w-4 h-4 rounded-full overflow-hidden shrink-0 inline-block shadow-xs border border-slate-200/80">
+                              <GermanFlag />
+                            </span>
                             <span>Deutsch (DE)</span>
                           </button>
                           <button
@@ -533,7 +536,9 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                                 : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                             }`}
                           >
-                            <span className="text-base leading-none">🇬🇧</span>
+                            <span className="w-4 h-4 rounded-full overflow-hidden shrink-0 inline-block shadow-xs border border-slate-200/80">
+                              <UKFlag />
+                            </span>
                             <span>English (EN)</span>
                           </button>
                         </div>

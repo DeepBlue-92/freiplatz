@@ -171,7 +171,7 @@ export default function SuperAdminUserPurgeTab({
         lastName: globalEditForm.lastName.trim(),
         name: globalEditForm.name.trim(),
         email: globalEditForm.email?.trim() || "",
-        is_placeholder_email: !globalEditForm.email?.trim(),
+        is_placeholder_email: false,
         phone: globalEditForm.phone.trim(),
         gender: globalEditForm.gender,
         birthDate: globalEditForm.birthDate || null,

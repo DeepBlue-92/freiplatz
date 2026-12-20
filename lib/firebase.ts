@@ -18,7 +18,7 @@ import {
 import { getStorage } from 'firebase/storage';
 import defaultFirebaseConfig from '../firebase-applet-config.json';
 import { User, Role } from '../types';
-import { getUserClubs } from './userUtils';
+import { getUserClubs, getCanonicalClubId } from './userUtils';
 
 setLogLevel('error');
 
@@ -147,7 +147,8 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
   const enteredPass = (passwordRaw || '').trim();
   const pwd = enteredPass.length < 6 ? `${enteredPass}-tennis` : enteredPass;
 
-  const isSuperadmin = normalizedUsername === 'superadmin';
+  const isSuperadmin =
+    normalizedUsername === 'superadmin' || normalizedUsername === 'superadmin@system.local';
   const defaultSysEmail = isSuperadmin
     ? 'superadmin@system.local'
     : `${normalizedUsername}@${normalizedVereinsId}.system.local`;
@@ -167,20 +168,26 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
 
     let signedInUid: string | null = null;
 
+    const isTooManyRequestsErr = (err: any) => {
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '');
+      return code === 'auth/too-many-requests' || msg.includes('TOO_MANY_ATTEMPTS_TRY_LATER');
+    };
+    const TOO_MANY_MSG =
+      'Zu viele Anmeldeversuche. Firebase hat dieses Konto kurzzeitig pausiert – bitte warte einige Minuten und versuche es erneut.';
+
     // 1. Direct Firebase Auth sign-in when user enters an email address
     if (rawInput.includes('@')) {
-      try {
-        const cred = await signInWithEmailAndPassword(auth, rawInput.toLowerCase(), pwd);
-        signedInUid = cred.user.uid;
-      } catch {
-        // Retry with raw enteredPass in case account was created directly with >=6 chars without suffix logic
-        if (enteredPass !== pwd) {
-          try {
-            const cred = await signInWithEmailAndPassword(auth, rawInput.toLowerCase(), enteredPass);
-            signedInUid = cred.user.uid;
-          } catch {
-            // Fall through to backend resolver for legacy / authEmail migration
+      for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
+        try {
+          const cred = await signInWithEmailAndPassword(auth, rawInput.toLowerCase(), candidatePwd);
+          signedInUid = cred.user.uid;
+          break;
+        } catch (emailErr: any) {
+          if (isTooManyRequestsErr(emailErr)) {
+            throw new Error(TOO_MANY_MSG);
           }
+          // Retry with next password variant or fall through to backend resolver
         }
       }
     }
@@ -224,22 +231,38 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
       }
 
       if (resolvedAuthEmail) {
-        try {
-          const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, pwd);
-          signedInUid = cred.user.uid;
-        } catch {
-          if (enteredPass !== pwd) {
-            const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, enteredPass);
+        let resolvedSignedIn = false;
+        for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
+          try {
+            const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, candidatePwd);
             signedInUid = cred.user.uid;
-          } else {
-            throw new Error('Benutzername oder Passwort falsch.');
+            resolvedSignedIn = true;
+            break;
+          } catch (resErr: any) {
+            if (isTooManyRequestsErr(resErr)) {
+              throw new Error(TOO_MANY_MSG);
+            }
           }
         }
+        if (!resolvedSignedIn) {
+          throw new Error('Benutzername oder Passwort falsch.');
+        }
       } else if (serverFallbackAllowed && !rawInput.includes('@')) {
-        try {
-          const cred = await signInWithEmailAndPassword(auth, defaultSysEmail, pwd);
-          signedInUid = cred.user.uid;
-        } catch {
+        let fallbackSignedIn = false;
+        for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
+          try {
+            const cred = await signInWithEmailAndPassword(auth, defaultSysEmail, candidatePwd);
+            signedInUid = cred.user.uid;
+            fallbackSignedIn = true;
+            break;
+          } catch (fbErr: any) {
+            if (isTooManyRequestsErr(fbErr)) {
+              throw new Error(TOO_MANY_MSG);
+            }
+            // Try next password form
+          }
+        }
+        if (!fallbackSignedIn) {
           throw new Error('Benutzername oder Passwort falsch.');
         }
       } else {
@@ -336,11 +359,30 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
 
     if (!userData) {
       // Check superadmin fallback (only exact superadmin@system.local or superadmin uid)
-      if (uid === 'superadmin' || auth.currentUser?.email?.toLowerCase() === 'superadmin@system.local') {
-        const saSnap = await getDoc(doc(db, 'users', 'superadmin'));
-        if (saSnap.exists()) {
+      const currentEmailLower = auth.currentUser?.email?.toLowerCase() || '';
+      if (uid === 'superadmin' || currentEmailLower === 'superadmin@system.local') {
+        const saSnap = await getDoc(doc(db, 'users', 'superadmin')).catch(() => null);
+        if (saSnap && saSnap.exists()) {
           userData = saSnap.data();
           docId = 'superadmin';
+        } else if (currentEmailLower === 'superadmin@system.local') {
+          const nowIso = new Date().toISOString();
+          userData = {
+            id: uid,
+            username: 'superadmin',
+            name: 'Superadmin',
+            firstName: 'Super',
+            lastName: 'Admin',
+            email: currentEmailLower,
+            authEmail: currentEmailLower,
+            role: 'super-admin',
+            hauptAdmin: true,
+            isSuspended: false,
+            status: 'active',
+            createdAt: nowIso,
+          };
+          docId = uid;
+          setDoc(doc(db, 'users', uid), userData, { merge: true }).catch(() => {});
         }
       }
     }
@@ -350,26 +392,42 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
     }
 
     const resolvedClubs = getUserClubs(userData);
+    const canonTarget = getCanonicalClubId(normVereinsId) || normVereinsId;
     const isSuper = (userData.role === 'super-admin' || userData.role === 'superadmin' || userData.role === 'SUPER_ADMIN');
+    const normalizedAdminClubIds = Array.isArray(userData.adminClubIds)
+      ? userData.adminClubIds.filter(Boolean).map((id: any) => String(id).trim().toLowerCase().replace(/\s/g, ''))
+      : [];
     const clubRole = resolvedClubs.find(c => {
-      const cid = (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, '');
-      return cid === normVereinsId;
+      const cid = getCanonicalClubId(c.vereinsId || c.id || '') || (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, '');
+      return cid === canonTarget;
     })?.role;
+    const isAdminInList = normalizedAdminClubIds.some(
+      (cid: string) => (getCanonicalClubId(cid) || cid) === canonTarget
+    );
     const isAdminOfCurrentClub = (
-      userData.role === 'admin' ||
+      String(userData.role || '').toLowerCase() === 'admin' ||
       userData.role === Role.ADMIN ||
-      clubRole === 'admin' ||
+      String(clubRole || '').toLowerCase() === 'admin' ||
       clubRole === Role.ADMIN ||
       userData.hauptAdmin === true ||
-      (Array.isArray(userData.adminClubIds) && userData.adminClubIds.includes(normVereinsId))
+      isAdminInList
     );
+
+    const normalizedProfileClubs = resolvedClubs.map((c) => {
+      const cid = getCanonicalClubId(c.vereinsId || c.id || '') || (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, '');
+      if (isAdminInList && cid === canonTarget) {
+        return { ...c, role: Role.ADMIN };
+      }
+      return c;
+    });
 
     return {
       id: docId,
       name: userData.username || userData.name || '',
       role: isSuper ? Role.SUPER_ADMIN : (isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED),
       vereinsId: userData.tenantId || userData.vereinsId || normVereinsId,
-      clubs: resolvedClubs.length > 0 ? resolvedClubs : [{ vereinsId: normVereinsId, clubName: normVereinsId, role: isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED }],
+      adminClubIds: normalizedAdminClubIds,
+      clubs: normalizedProfileClubs.length > 0 ? normalizedProfileClubs : [{ vereinsId: normVereinsId, clubName: normVereinsId, role: isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED }],
       password: '',
       klarname: `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.klarname || userData.username,
       firstName: userData.firstName || '',
@@ -442,9 +500,11 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
  */
 let serverAuthPromise: Promise<boolean> | null = null;
 let serverAuthNoticeLogged = false;
+let serverAuthCooldownUntil = 0;
 export async function ensureServerAuthenticated(): Promise<boolean> {
   if (isBrowser) return false;
   if (auth.currentUser) return true;
+  if (Date.now() < serverAuthCooldownUntil) return false;
   if (serverAuthPromise) return serverAuthPromise;
 
   serverAuthPromise = (async () => {
@@ -462,13 +522,22 @@ export async function ensureServerAuthenticated(): Promise<boolean> {
     for (const candidatePwd of Array.from(new Set([envPass, normalizedPwd]))) {
       try {
         await signInWithEmailAndPassword(auth, envEmail, candidatePwd);
+        serverAuthCooldownUntil = 0;
         console.log(`[ServerAuth] Authenticated backend via environment credentials as ${envEmail}`);
         return true;
-      } catch {
+      } catch (err: any) {
+        const code = String(err?.code || '');
+        const msg = String(err?.message || '');
+        if (code === 'auth/too-many-requests' || msg.includes('TOO_MANY_ATTEMPTS_TRY_LATER')) {
+          serverAuthCooldownUntil = Date.now() + 15 * 60 * 1000;
+          console.warn(`[ServerAuth] Rate-limited by Firebase Auth for ${envEmail}; pausing retries for 15 minutes.`);
+          return false;
+        }
         // Try next form
       }
     }
 
+    serverAuthCooldownUntil = Date.now() + 30 * 1000;
     if (!serverAuthNoticeLogged) {
       serverAuthNoticeLogged = true;
       console.warn(`[ServerAuth] Could not sign in with configured SERVER_SUPERADMIN_EMAIL (${envEmail}).`);

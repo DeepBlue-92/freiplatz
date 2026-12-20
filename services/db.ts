@@ -779,7 +779,7 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
   const q = query(collection(db, 'users'), where('tenantId', '==', normalizedId));
   return onSnapshot(q, (snapshot) => {
     const data: Record<string, User> = {};
-    const docMeta: Record<string, { score: number; updatedAt: string }> = {};
+    const docMeta: Record<string, { score: number; updatedAt: string; isAuthUid: boolean }> = {};
 
     const computeDocPriority = (dId: string, docData: any): number => {
       let score = 0;
@@ -797,14 +797,20 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
       if (!username) return;
       const key = username.toLowerCase().replace(/\s/g, '');
       const updatedAt = typeof docData.updatedAt === 'string' ? docData.updatedAt : '';
+      const isAuthUid = !!(auth.currentUser?.uid && d.id === auth.currentUser.uid);
       const score = computeDocPriority(d.id, docData);
 
       if (data[key]) {
         const existingMeta = docMeta[key];
-        const isFresherTimestamp = updatedAt && (!existingMeta.updatedAt || updatedAt > existingMeta.updatedAt);
-        const isSameOrNoTimestamp = !updatedAt && !existingMeta.updatedAt;
-        if (!isFresherTimestamp && (existingMeta.updatedAt > updatedAt || (isSameOrNoTimestamp && existingMeta.score >= score) || (updatedAt === existingMeta.updatedAt && existingMeta.score >= score))) {
+        if (existingMeta.isAuthUid && !isAuthUid) {
           return;
+        }
+        if (!(isAuthUid && !existingMeta.isAuthUid)) {
+          const isFresherTimestamp = updatedAt && (!existingMeta.updatedAt || updatedAt > existingMeta.updatedAt);
+          const isSameOrNoTimestamp = !updatedAt && !existingMeta.updatedAt;
+          if (!isFresherTimestamp && (existingMeta.updatedAt > updatedAt || (isSameOrNoTimestamp && existingMeta.score >= score) || (updatedAt === existingMeta.updatedAt && existingMeta.score >= score))) {
+            return;
+          }
         }
       }
 
@@ -822,7 +828,7 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
       }
 
       const userClubs = getUserClubs(docData);
-      docMeta[key] = { score, updatedAt };
+      docMeta[key] = { score, updatedAt, isAuthUid };
       data[key] = {
         id: d.id,
         name: username,
@@ -1162,22 +1168,40 @@ export async function updateBookingPaidDate(
   }
 }
 
-export async function savePublicBookings(vereinsId: string, anonymizedList: any[]) {
+export async function savePublicBookings(
+  vereinsId: string,
+  anonymizedList: any[],
+  silentPermissionError: boolean = false
+) {
   const normalizedId = getNormalizedVereinsId(vereinsId);
   const path = `vereine/${normalizedId}/state/public_bookings`;
   try {
     await setDoc(doc(db, 'vereine', normalizedId, 'state', 'public_bookings'), { bookings: anonymizedList });
-  } catch (error) {
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    const msg = String(error?.message || '');
+    if (silentPermissionError && (code === 'permission-denied' || msg.includes('Missing or insufficient permissions'))) {
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-export async function saveClearBookings(vereinsId: string, clearList: any[]) {
+export async function saveClearBookings(
+  vereinsId: string,
+  clearList: any[],
+  silentPermissionError: boolean = false
+) {
   const normalizedId = getNormalizedVereinsId(vereinsId);
   const path = `vereine/${normalizedId}/state/public_bookings_clear`;
   try {
     await setDoc(doc(db, 'vereine', normalizedId, 'state', 'public_bookings_clear'), { bookings: clearList });
-  } catch (error) {
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    const msg = String(error?.message || '');
+    if (silentPermissionError && (code === 'permission-denied' || msg.includes('Missing or insufficient permissions'))) {
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -1441,13 +1465,27 @@ export async function saveUser(vereinsId: string, user: User) {
     resolvedPasswordHash = existingData.passwordHash;
   }
 
+  const existingRoleStr = String(existingData.role || '').toLowerCase();
+  const isSelfNonAdminUpdate =
+    Object.keys(existingData).length > 0 &&
+    !!auth.currentUser?.uid &&
+    docId === auth.currentUser.uid &&
+    existingRoleStr !== 'admin' &&
+    existingRoleStr !== 'super-admin' &&
+    existingRoleStr !== 'superadmin' &&
+    !existingData.hauptAdmin;
+
   const finalDoc: any = {
     id: user.id || existingData.id || docId,
     username: normalizedUsername,
     name: normalizedUsername,
-    role: backendRole,
-    tenantId: existingData.tenantId || normalizedId,
-    vereinsId: existingData.vereinsId || normalizedId,
+    ...(isSelfNonAdminUpdate
+      ? {}
+      : {
+          role: backendRole,
+          tenantId: existingData.tenantId || normalizedId,
+          vereinsId: existingData.vereinsId || normalizedId,
+        }),
     ...(resolvedPasswordHash ? { passwordHash: resolvedPasswordHash } : {}),
     createdAt: user.createdAt || existingData.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
@@ -1465,24 +1503,34 @@ export async function saveUser(vereinsId: string, user: User) {
     finalDoc.klarname = user.name || normalizedUsername;
   }
 
-  const isPlaceholder = user.is_placeholder_email === true || 
-    (!user.email && user.is_placeholder_email !== false) || 
-    (user.email && user.email.startsWith('no-email.') && user.email.endsWith('@internal.app'));
+  const isLegacyPlaceholderEmail = (val: unknown): boolean =>
+    typeof val === 'string' && val.startsWith('no-email.') && val.endsWith('@internal.app');
 
-  if (isPlaceholder) {
-    finalDoc.is_placeholder_email = true;
-    finalDoc.email = existingData.email || `no-email.${normalizedId}.${user.id || docId}@internal.app`;
-  } else {
+  if (user.email !== undefined) {
+    const trimmedEmail = String(user.email || '').trim();
+    if (!trimmedEmail || isLegacyPlaceholderEmail(trimmedEmail)) {
+      finalDoc.email = '';
+      finalDoc.is_placeholder_email = false;
+    } else {
+      finalDoc.email = trimmedEmail;
+      finalDoc.is_placeholder_email = false;
+    }
+  } else if (existingData.email && !isLegacyPlaceholderEmail(existingData.email)) {
+    finalDoc.email = existingData.email;
     finalDoc.is_placeholder_email = false;
-    if (user.email !== undefined) finalDoc.email = user.email.trim();
+  } else {
+    finalDoc.email = '';
+    finalDoc.is_placeholder_email = false;
   }
 
   if (user.phone !== undefined) finalDoc.phone = user.phone;
   if (user.gender !== undefined) finalDoc.gender = user.gender;
   if (user.birthDate !== undefined) finalDoc.birthDate = user.birthDate;
   if (user.showContactInfo !== undefined) finalDoc.showContactInfo = !!user.showContactInfo;
-  if (user.isSuspended !== undefined) finalDoc.isSuspended = !!user.isSuspended;
-  if (user.hauptAdmin !== undefined) finalDoc.hauptAdmin = !!user.hauptAdmin;
+  if (!isSelfNonAdminUpdate) {
+    if (user.isSuspended !== undefined) finalDoc.isSuspended = !!user.isSuspended;
+    if (user.hauptAdmin !== undefined) finalDoc.hauptAdmin = !!user.hauptAdmin;
+  }
   if (user.showAiAssistant !== undefined) {
     finalDoc.showAiAssistant = !!user.showAiAssistant;
   } else if (existingData.showAiAssistant !== undefined) {
@@ -1513,42 +1561,44 @@ export async function saveUser(vereinsId: string, user: User) {
     finalDoc.avatarColor = existingData.avatarColor;
   }
 
-  // Preserve & safely merge multi-club memberships
-  const userClubs = getUserClubs(user);
-  const existingClubs = existingData.clubs || [];
-  const mergedClubsMap = new Map<string, any>();
+  if (!isSelfNonAdminUpdate) {
+    // Preserve & safely merge multi-club memberships
+    const userClubs = getUserClubs(user);
+    const existingClubs = existingData.clubs || [];
+    const mergedClubsMap = new Map<string, any>();
 
-  // Add existing clubs from database
-  existingClubs.forEach((c: any) => {
-    const cid = String(c.vereinsId || c.id || c).toLowerCase().replace(/\s/g, '');
-    mergedClubsMap.set(cid, typeof c === 'object' ? c : { vereinsId: cid, clubName: cid, role: 'mitglied' });
-  });
-
-  // Set or update the membership role for the current club
-  mergedClubsMap.set(normalizedId, {
-    vereinsId: normalizedId,
-    clubName: normalizedId,
-    role: backendRole as Role
-  });
-
-  // Add any explicitly supplied user clubs
-  if (userClubs && userClubs.length > 0) {
-    userClubs.forEach(c => {
-      const cid = String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, '');
-      mergedClubsMap.set(cid, c);
+    // Add existing clubs from database
+    existingClubs.forEach((c: any) => {
+      const cid = String(c.vereinsId || c.id || c).toLowerCase().replace(/\s/g, '');
+      mergedClubsMap.set(cid, typeof c === 'object' ? c : { vereinsId: cid, clubName: cid, role: 'mitglied' });
     });
-  }
 
-  finalDoc.clubs = Array.from(mergedClubsMap.values());
-  finalDoc.clubIds = Array.from(mergedClubsMap.keys());
+    // Set or update the membership role for the current club
+    mergedClubsMap.set(normalizedId, {
+      vereinsId: normalizedId,
+      clubName: normalizedId,
+      role: backendRole as Role
+    });
 
-  const adminClubs = Array.from(mergedClubsMap.values())
-    .filter((c: any) => c.role === 'admin' || c.role === Role.ADMIN)
-    .map((c: any) => String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, ''));
-  if (backendRole === 'admin' && !adminClubs.includes(normalizedId)) {
-    adminClubs.push(normalizedId);
+    // Add any explicitly supplied user clubs
+    if (userClubs && userClubs.length > 0) {
+      userClubs.forEach(c => {
+        const cid = String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, '');
+        mergedClubsMap.set(cid, c);
+      });
+    }
+
+    finalDoc.clubs = Array.from(mergedClubsMap.values());
+    finalDoc.clubIds = Array.from(mergedClubsMap.keys());
+
+    const adminClubs = Array.from(mergedClubsMap.values())
+      .filter((c: any) => c.role === 'admin' || c.role === Role.ADMIN)
+      .map((c: any) => String(c.vereinsId || c.id).toLowerCase().replace(/\s/g, ''));
+    if (backendRole === 'admin' && !adminClubs.includes(normalizedId)) {
+      adminClubs.push(normalizedId);
+    }
+    finalDoc.adminClubIds = Array.from(new Set([...adminClubs, ...(existingData.adminClubIds || [])])).filter(Boolean);
   }
-  finalDoc.adminClubIds = Array.from(new Set([...adminClubs, ...(existingData.adminClubIds || [])])).filter(Boolean);
 
   const sanitizeForFirestore = (obj: any): any => {
     if (obj === undefined) return null;
@@ -1572,6 +1622,9 @@ export async function saveUser(vereinsId: string, user: User) {
   const safeDoc = sanitizeForFirestore(finalDoc);
   safeDoc.password = deleteField();
   safeDoc.passwort = deleteField();
+  if (existingData.passwordHash === null && !resolvedPasswordHash) {
+    safeDoc.passwordHash = deleteField();
+  }
 
   await setDoc(doc(db, 'users', docId), safeDoc, { merge: true });
 

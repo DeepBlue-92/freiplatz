@@ -3,6 +3,7 @@ import React, {
   useMemo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
@@ -337,6 +338,9 @@ interface DashboardProps {
   onSwitchClub?: (clubId: string) => void;
   initialBookingSlot?: { date: string; time: string; court: string } | null;
   onClearInitialBookingSlot?: () => void;
+  onBookingModalOpenChange?: (isOpen: boolean) => void;
+  onDirectBookingLoginIntentChange?: (active: boolean) => void;
+  closeBookingModalSignal?: number;
 }
 
 const Dashboard: React.FC<DashboardProps> = ({
@@ -362,6 +366,9 @@ const Dashboard: React.FC<DashboardProps> = ({
   onSwitchClub,
   initialBookingSlot,
   onClearInitialBookingSlot,
+  onBookingModalOpenChange,
+  onDirectBookingLoginIntentChange,
+  closeBookingModalSignal,
 }) => {
   const { t, i18n } = useTranslation();
   const dateLocale = i18n.language === "en" ? "en-US" : "de-DE";
@@ -751,8 +758,27 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [isAnimatingIn, setIsAnimatingIn] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
 
-  const handleOpenModal = useCallback(() => {
+  useEffect(() => {
+    onBookingModalOpenChange?.(isModalOpen);
+  }, [isModalOpen, onBookingModalOpenChange]);
+
+  useEffect(() => {
+    if (!closeBookingModalSignal) return;
+    setIsModalOpen(false);
     setIsClosing(false);
+    setIsAnimatingIn(false);
+    setIsPublicLoginModalOpen(false);
+    setPendingBookingSlot(null);
+    setError(null);
+  }, [closeBookingModalSignal]);
+
+  const handleOpenModal = useCallback((immediate = false) => {
+    setIsClosing(false);
+    if (immediate) {
+      setIsAnimatingIn(true);
+      setIsModalOpen(true);
+      return;
+    }
     setIsAnimatingIn(false);
     setIsModalOpen(true);
     // Trigger entrance animation with a small delay
@@ -1312,6 +1338,12 @@ const Dashboard: React.FC<DashboardProps> = ({
     let active = true;
     const fetchLeagueUsers = async () => {
       if (!isLeagueEnabledInClub) return;
+      if (!currentUser || !auth.currentUser) {
+        if (active && users) {
+          setLeagueUsers(Object.values(users).filter((u) => u && u.isSuspended !== true));
+        }
+        return;
+      }
       try {
         // Query all registered users across all clubs and tenants without restriction
         const snap = await getDocs(collection(db, "users"));
@@ -1358,8 +1390,12 @@ const Dashboard: React.FC<DashboardProps> = ({
         }
 
         setLeagueUsers(Array.from(map.values()));
-      } catch (e) {
-        console.error("Error fetching league users:", e);
+      } catch (e: any) {
+        if (e?.code === "permission-denied" || String(e?.message || "").includes("Missing or insufficient permissions")) {
+          console.warn("Skipped league users fetch while unauthenticated.");
+        } else {
+          console.error("Error fetching league users:", e);
+        }
         if (active && users) {
           setLeagueUsers(Object.values(users).filter((u) => u && u.isSuspended !== true));
         }
@@ -1367,7 +1403,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     };
     fetchLeagueUsers();
     return () => { active = false; };
-  }, [isLeagueEnabledInClub, users]);
+  }, [isLeagueEnabledInClub, users, currentUser?.id]);
 
   // Dynamic Leagues Configuration from DB/Firestore & settings fallback
   const [dynamicLeagues, setDynamicLeagues] = useState<DynamicLeague[]>(() => {
@@ -2513,11 +2549,20 @@ const Dashboard: React.FC<DashboardProps> = ({
     time: string,
     court: string,
     booking?: Booking,
+    authenticatedUserOverride?: User,
+    immediateOpen = false,
   ) => {
     const isPassed = isSlotPassed(date, time);
+    const effectiveAuthUser = authenticatedUserOverride || currentUser;
+    const effectiveIsAdmin = authenticatedUserOverride
+      ? isSuperAdmin(authenticatedUserOverride) ||
+        isClubAdmin(authenticatedUserOverride, settings?.id, allClubs)
+      : isAdmin;
+    const effectiveIsPastAllowed =
+      effectiveIsAdmin || (reservationRules?.allowPastBookings ?? true);
 
-    if (isPublicWochenplan || !currentUser) {
-      if (isPassed && !isPastAllowed) {
+    if (!authenticatedUserOverride && (isPublicWochenplan || !effectiveAuthUser)) {
+      if (isPassed && !effectiveIsPastAllowed) {
         if (booking) {
           setInlineLoginPrompt(
             `Bitte melde dich an, um Details zu dieser Buchung (${court}, ${time} Uhr) einzusehen.`
@@ -2540,7 +2585,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       return;
     }
 
-    if (!isPublicWochenplan && currentUser && date) {
+    if (effectiveAuthUser && date) {
       const knownClubIds = (availableClubsList || []).map((c: any) => c.vereinsId || c.id).filter(Boolean);
       prefetchCrossClubAppointments(date, knownClubIds, settings?.vereinsId);
     }
@@ -2551,7 +2596,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
     if (isSyntheticLock) {
       // Admins can book on blocked slots (Sperren, not events/series bookings)
-      if (isAdmin && !booking.isEvent) {
+      if (effectiveIsAdmin && !booking.isEvent) {
         // Treat as a new booking
         activeBooking = undefined;
       } else {
@@ -2566,10 +2611,10 @@ const Dashboard: React.FC<DashboardProps> = ({
       return;
     }
 
-    if (!activeBooking && isPassed && !isPastAllowed) return;
+    if (!activeBooking && isPassed && !effectiveIsPastAllowed) return;
 
     // Block standard users from editing/viewing past regular bookings if not permitted by settings
-    if (activeBooking && !activeBooking.isLocked && isPassed && !isPastAllowed)
+    if (activeBooking && !activeBooking.isLocked && isPassed && !effectiveIsPastAllowed)
       return;
 
     let blockStartTime = time;
@@ -2724,39 +2769,33 @@ const Dashboard: React.FC<DashboardProps> = ({
 
     setError(null);
     setShowGuestPriceRules(false);
-    handleOpenModal();
+    handleOpenModal(immediateOpen);
     setIsFullDay(detectedFullDay);
   };
 
   // Auto-open booking modal when navigated from landing page or deep link with a prefilled slot
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (initialBookingSlot) {
       const { date, time, court } = initialBookingSlot;
       setSelectedDate(date);
-      const timer = setTimeout(() => {
-        const existing = bookings.find(
-          (b) => b.court === court && b.date === date && b.time === time
-        );
-        handleSlotClick(date, time, court, existing);
-        onClearInitialBookingSlot?.();
-      }, 60);
-      return () => clearTimeout(timer);
+      const existing = bookings.find(
+        (b) => b.court === court && b.date === date && b.time === time
+      );
+      handleSlotClick(date, time, court, existing, undefined, true);
+      onClearInitialBookingSlot?.();
     }
   }, [initialBookingSlot]);
 
   // When a user logs in (e.g. via inline modal or header bar) while a pending slot exists,
-  // automatically open the booking modal/slider for that slot
-  useEffect(() => {
+  // automatically open the booking modal/slider for that slot without flashing the calendar
+  useLayoutEffect(() => {
     if (currentUser && pendingBookingSlot) {
       const pending = pendingBookingSlot;
       setPendingBookingSlot(null);
-      const timer = setTimeout(() => {
-        const existing = bookings.find(
-          (b) => b.court === pending.court && b.date === pending.date && b.time === pending.time
-        );
-        handleSlotClick(pending.date, pending.time, pending.court, existing);
-      }, 150);
-      return () => clearTimeout(timer);
+      const existing = bookings.find(
+        (b) => b.court === pending.court && b.date === pending.date && b.time === pending.time
+      );
+      handleSlotClick(pending.date, pending.time, pending.court, existing, currentUser, true);
     }
   }, [currentUser]);
 
@@ -3805,17 +3844,27 @@ const Dashboard: React.FC<DashboardProps> = ({
               e.preventDefault();
               setInlineLoginError(null);
               setIsInlineLoggingIn(true);
+              onDirectBookingLoginIntentChange?.(true);
               try {
                 const loggedInUser = await loginWithUsername(
                   inlineUsername,
                   inlinePassword,
                   settings?.vereinsId || settings?.id || "djk-furth"
                 );
+                const pending = pendingBookingSlot;
+                if (pending) {
+                  const existing = bookings.find(
+                    (b) => b.court === pending.court && b.date === pending.date && b.time === pending.time
+                  );
+                  setPendingBookingSlot(null);
+                  handleSlotClick(pending.date, pending.time, pending.court, existing, loggedInUser, true);
+                }
                 setIsPublicLoginModalOpen(false);
                 if (onPublicLoginSuccess) {
                   onPublicLoginSuccess(loggedInUser);
                 }
               } catch (err: any) {
+                onDirectBookingLoginIntentChange?.(false);
                 setInlineLoginError(
                   err.message || "Benutzername oder Passwort falsch."
                 );
@@ -5952,6 +6001,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                         e.preventDefault();
                         setInlineLoginError(null);
                         setIsInlineLoggingIn(true);
+                        onDirectBookingLoginIntentChange?.(true);
                         try {
                           const loggedInUser = await loginWithUsername(
                             inlineUsername,
@@ -5962,6 +6012,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                             onPublicLoginSuccess(loggedInUser);
                           }
                         } catch (err: any) {
+                          onDirectBookingLoginIntentChange?.(false);
                           setInlineLoginError(err.message || "Benutzername oder Passwort falsch.");
                         } finally {
                           setIsInlineLoggingIn(false);

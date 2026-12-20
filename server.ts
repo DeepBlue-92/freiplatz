@@ -1626,7 +1626,9 @@ ${cachedTutorial}
       const normalizedVereinsId = getNormalizedVereinsId(vereinsId || "sv-neuhausen");
       const normalizedUsername = rawInput.toLowerCase().replace(/\s/g, "");
 
-      if (!checkAuthRateLimit(`login:${clientIp}:${normalizedUsername}`)) {
+      const isSuperadmin =
+        normalizedUsername === "superadmin" || normalizedUsername === "superadmin@system.local";
+      if (!checkAuthRateLimit(`login:${clientIp}:${normalizedUsername}`, isSuperadmin ? 10 : 25)) {
         return res.status(429).json({
           ok: false,
           error: "RATE_LIMITED",
@@ -1684,14 +1686,14 @@ ${cachedTutorial}
         }
       }
 
-      if (!matchedDoc && normalizedUsername === "superadmin") {
+      if (!matchedDoc && isSuperadmin) {
         const directDoc = await getDoc(doc(db, "users", "superadmin"));
         if (directDoc.exists()) {
           matchedDoc = directDoc;
         }
       }
 
-      if (!matchedDoc) {
+      if (!matchedDoc && !isSuperadmin) {
         return res.status(401).json({
           ok: false,
           error: "INVALID_CREDENTIALS",
@@ -1699,10 +1701,10 @@ ${cachedTutorial}
         });
       }
 
-      const userData = matchedDoc.data() as Record<string, any>;
-      const docId = matchedDoc.id;
+      const userData = matchedDoc ? (matchedDoc.data() as Record<string, any>) : null;
+      const docId = matchedDoc ? matchedDoc.id : null;
 
-      if (userData.isSuspended) {
+      if (userData?.isSuspended) {
         return res.status(403).json({
           ok: false,
           error: "ACCOUNT_SUSPENDED",
@@ -1711,14 +1713,23 @@ ${cachedTutorial}
       }
 
       const pwd = enteredPass.length < 6 ? `${enteredPass}-tennis` : enteredPass;
-      const isSuperadmin = normalizedUsername === "superadmin";
       const defaultSysEmail = isSuperadmin
         ? "superadmin@system.local"
         : `${normalizedUsername}@${normalizedVereinsId}.system.local`;
 
+      const rawEnvSuperEmail = isSuperadmin
+        ? process.env.SERVER_SUPERADMIN_EMAIL?.trim().toLowerCase() || null
+        : null;
+      const envSuperEmail =
+        rawEnvSuperEmail && SUPERADMIN_EMAILS.has(rawEnvSuperEmail) ? rawEnvSuperEmail : null;
+
       const authEmailsToTry = Array.from(
-        new Set([userData.authEmail, userData.email, defaultSysEmail].filter(Boolean))
-      ) as string[];
+        new Set(
+          [userData?.authEmail, userData?.email, envSuperEmail, defaultSysEmail]
+            .filter(Boolean)
+            .map((e) => String(e).trim().toLowerCase())
+        )
+      );
 
       const apiKey = (activeFirebaseConfig as any)?.apiKey;
       const lookupHeaders: Record<string, string> = { "Content-Type": "application/json" };
@@ -1728,11 +1739,12 @@ ${cachedTutorial}
       }
 
       // 1. Verify against existing Firebase Auth accounts without touching the server's SDK session
-      const isTempId = docId.includes("_") || docId.startsWith("temp_");
+      const isTempId = !docId || docId.includes("_") || docId.startsWith("temp_");
       let matchedAuthEmail: string | null = null;
       let matchedAuthUid: string | null = null;
+      let hitFirebaseRateLimit = false;
 
-      if (!isTempId && apiKey && apiKey !== "missing-api-key") {
+      if ((!isTempId || isSuperadmin) && apiKey && apiKey !== "missing-api-key") {
         for (const candidateEmail of authEmailsToTry) {
           for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
             try {
@@ -1753,26 +1765,74 @@ ${cachedTutorial}
                 matchedAuthEmail = candidateEmail;
                 matchedAuthUid = signInJson?.localId ? String(signInJson.localId) : null;
                 break;
+              } else {
+                const errJson: any = await signInRes.json().catch(() => ({}));
+                const errMsg = String(errJson?.error?.message || "");
+                if (errMsg.includes("TOO_MANY_ATTEMPTS_TRY_LATER")) {
+                  hitFirebaseRateLimit = true;
+                  break;
+                }
               }
             } catch {
               // continue trying next candidate
             }
           }
-          if (matchedAuthEmail) break;
+          if (matchedAuthEmail || hitFirebaseRateLimit) break;
         }
       }
 
+      if (hitFirebaseRateLimit && !matchedAuthEmail) {
+        return res.status(429).json({
+          ok: false,
+          error: "RATE_LIMITED",
+          message:
+            "Zu viele Anmeldeversuche. Firebase hat dieses Konto kurzzeitig pausiert – bitte warte einige Minuten und versuche es erneut.",
+        });
+      }
+
       if (matchedAuthEmail) {
-        // Silently remove any leftover legacy plaintext password field and ensure hash exists
-        if (userData.password || userData.passwort || !userData.passwordHash) {
-          await updateDoc(doc(db, "users", docId), {
-            passwordHash: userData.passwordHash || hashPasswordScrypt(enteredPass),
-            password: deleteField(),
-            passwort: deleteField(),
-            authEmail: matchedAuthEmail,
-          }).catch(() => {});
+        if (docId && userData) {
+          // Silently remove any leftover legacy plaintext password field and ensure scrypt hash exists
+          if (userData.password || userData.passwort || !userData.passwordHash) {
+            await updateDoc(doc(db, "users", docId), {
+              passwordHash: userData.passwordHash || hashPasswordScrypt(enteredPass),
+              password: deleteField(),
+              passwort: deleteField(),
+              authEmail: matchedAuthEmail,
+            }).catch(() => {});
+          }
+        } else if (isSuperadmin && matchedAuthUid) {
+          // Bootstrap missing superadmin profile doc defensively without plaintext passwords
+          const nowIso = new Date().toISOString();
+          await setDoc(
+            doc(db, "users", matchedAuthUid),
+            {
+              id: matchedAuthUid,
+              username: "superadmin",
+              name: "Superadmin",
+              firstName: "Super",
+              lastName: "Admin",
+              email: matchedAuthEmail,
+              authEmail: matchedAuthEmail,
+              role: "super-admin",
+              hauptAdmin: true,
+              isSuspended: false,
+              status: "active",
+              passwordHash: hashPasswordScrypt(enteredPass),
+              createdAt: nowIso,
+            },
+            { merge: true }
+          ).catch(() => {});
         }
         return res.json({ ok: true, authEmail: matchedAuthEmail, uid: matchedAuthUid || docId });
+      }
+
+      if (!userData || !docId) {
+        return res.status(401).json({
+          ok: false,
+          error: "INVALID_CREDENTIALS",
+          message: "Benutzername oder Passwort falsch.",
+        });
       }
 
       // 2. Verify against scrypt passwordHash or legacy plaintext password for one-time migration
@@ -1805,13 +1865,14 @@ ${cachedTutorial}
       }
 
       // Create/align a Firebase Auth user via Identity Toolkit REST API and migrate Firestore doc to UID
-      const preferredAlias = isTempId
+      const preferDefaultEmail = isTempId || (isSuperadmin && docId === "superadmin");
+      const preferredAlias = preferDefaultEmail
         ? defaultSysEmail
         : defaultSysEmail.includes("@")
           ? defaultSysEmail.replace("@", `.${Date.now()}@`)
           : `${normalizedUsername}.${Date.now()}@system.local`;
 
-      const signUpEmails = isTempId
+      const signUpEmails = preferDefaultEmail
         ? [defaultSysEmail, `${normalizedUsername}.${Date.now()}@system.local`]
         : [preferredAlias, `${normalizedUsername}.${Date.now()}@system.local`];
 

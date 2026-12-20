@@ -31,3 +31,12 @@ Hier landen Vereine, die du gelöscht hast.
 ## Sicherheitshinweis zu Passwörtern & Bestätigungen
 - Wenn du für ein Konto ein neues Passwort vergibst oder zurücksetzt, wird es direkt serverseitig verschlüsselt und niemals im Klartext in der Datenbank oder im Browser-Speicher abgelegt.
 - Kritische Aktionen (wie das Ändern einer Vereins-ID oder das Überschreiben eines Vereins) öffnen ein einheitliches Bestätigungsfenster direkt innerhalb der Oberfläche.
+
+## Anmeldung als Super-Admin einrichten
+Aus Sicherheitsgründen steht das Super-Admin-Passwort **niemals** im Quellcode – weder im Klartext noch als gespeicherter Hash. Die Anmeldung wird direkt über Firebase Authentication geprüft.
+- **Umgebungsvariablen (Server):** Trage in den Einstellungen unter *Environment Variables / Secrets* die Werte `SERVER_SUPERADMIN_EMAIL` (z. B. `superadmin@system.local`) und `SERVER_SUPERADMIN_PASSWORD` (dein gewähltes Passwort) ein.
+- **Firebase-Benutzerkonto:** Prüfe in der Firebase Console unter *Authentication → Users*, dass das Konto `superadmin@system.local` vorhanden ist und dasselbe Passwort besitzt. Bei Bedarf kannst du es dort direkt neu setzen.
+- **Tipp:** Wähle für den Live-Betrieb ein langes, sicheres Passwort. Nach der Anmeldung kannst du im Reiter [Zugangsdaten](#der-reiter-zugangsdaten) weitere Vereins-Administratoren verwalten.
+- **Zu viele Versuche:** Nach mehreren fehlgeschlagenen Anmeldungen pausiert Firebase das Konto automatisch für einige Minuten. In diesem Fall erscheint eine entsprechende Meldung – warte kurz und melde dich danach einmalig mit den korrekten Daten an.
+
+

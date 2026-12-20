@@ -56,6 +56,11 @@ import { ChampionshipHub } from "./features/championship/ChampionshipHub";
 import { RichTextRenderer } from "./components/RichText";
 import { User, Booking, Role, Tournament, RankingState, UserClub, LandingPageConfig, DynamicLeague } from "./types";
 import { getLandingPageConfig, listenToLandingPageConfig, DEFAULT_LANDING_PAGE } from "./services/landingPageService";
+import {
+  markOnboardingDismissedForSession,
+  clearOnboardingDismissedForSession,
+  isOnboardingDismissedForSession,
+} from "./services/onboardingService";
 import { listenToDynamicLeagues } from "./services/league";
 import { getUserClubs, isClubAdmin, isSuperAdmin, getCanonicalClubId } from "./lib/userUtils";
 import { calculateBookingFee, buildBookingFeeContext } from "./utils/guestFeeCalculator";
@@ -349,6 +354,7 @@ const App: React.FC = () => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!isMounted) return;
       if (!fbUser) {
+        directBookingLoginRef.current = false;
         setCurrentUser(null);
         localStorage.removeItem("v2_current_user");
         setIsAuthReady(true);
@@ -845,6 +851,8 @@ const App: React.FC = () => {
       return;
     }
 
+    setCloseBookingModalSignal((n) => n + 1);
+
     if (
       view === "adminSettings" &&
       adminSettingsDirty &&
@@ -862,6 +870,7 @@ const App: React.FC = () => {
       setIsStartPageLoginModalOpen(true);
       return;
     }
+    setCloseBookingModalSignal((n) => n + 1);
     setShowProfile(true);
   };
 
@@ -907,6 +916,9 @@ const App: React.FC = () => {
   const [isAdminDropdownOpen, setIsAdminDropdownOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
+  const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
+  const directBookingLoginRef = useRef(false);
+  const [closeBookingModalSignal, setCloseBookingModalSignal] = useState(0);
   const [triggerAceWelcome, setTriggerAceWelcome] = useState(false);
 
   // Global System Settings (Chatbot & SuperAdmin Flags)
@@ -938,7 +950,7 @@ const App: React.FC = () => {
     if (!currentUser || !users) return;
     const userKey = (currentUser.id || currentUser.name || "").toLowerCase().replace(/\s/g, "");
     const nameKey = (currentUser.name || "").toLowerCase().replace(/\s/g, "");
-    const dbUser = users[userKey] || (currentUser.id ? users[currentUser.id] : undefined) || (nameKey ? users[nameKey] : undefined);
+    const dbUser = (nameKey ? users[nameKey] : undefined) || users[userKey] || (currentUser.id ? users[currentUser.id] : undefined);
     if (dbUser) {
       const dbPending = !!(dbUser.onboarding_pending ?? (dbUser as any).onboardingPending);
       const currPending = !!(currentUser.onboarding_pending ?? (currentUser as any).onboardingPending);
@@ -960,9 +972,9 @@ const App: React.FC = () => {
     }
   }, [users, currentUser?.id, currentUser?.name, currentUser?.onboarding_pending, (currentUser as any)?.onboardingPending]);
 
-  // Automatically show onboarding modal if user has onboarding pending (e.g. on login, page refresh or auth restore)
+  // Automatically show onboarding modal if user has onboarding pending on regular login (never while booking window is open or during direct-to-book login)
   useEffect(() => {
-    if (!currentUser || proxyUser) {
+    if (!currentUser || proxyUser || isBookingModalOpen || directBookingLoginRef.current) {
       setShowOnboardingModal(false);
       return;
     }
@@ -979,12 +991,10 @@ const App: React.FC = () => {
       return;
     }
 
-    const userKey = currentUser.id || currentUser.name;
-    const dismissed = sessionStorage.getItem(`onboarding_dismissed_${userKey}`);
-    if (!dismissed) {
+    if (!isOnboardingDismissedForSession(currentUser)) {
       setShowOnboardingModal(true);
     }
-  }, [currentUser?.id, currentUser?.name, currentUser?.onboarding_pending, (currentUser as any)?.onboardingPending, proxyUser]);
+  }, [currentUser?.id, currentUser?.name, currentUser?.onboarding_pending, (currentUser as any)?.onboardingPending, proxyUser, isBookingModalOpen]);
 
   const [initialBookingSlot, setInitialBookingSlot] = useState<{ date: string; time: string; court: string } | null>(() => {
     if (typeof window === "undefined") return null;
@@ -1929,7 +1939,25 @@ const App: React.FC = () => {
 
   // Keep the public anonymized and clear-name feeds synchronized in the background whenever bookings change
   useEffect(() => {
-    if (currentUser && isAuthReady && auth.currentUser && bookings && settings) {
+    if (currentUser && isAuthReady && auth.currentUser && bookings && settings && currentVereinsId) {
+      const toCanon = (v: any) =>
+        getCanonicalClubId(v) || String(v || "").trim().toLowerCase().replace(/\s/g, "");
+      const normCurrentClub = toCanon(currentVereinsId);
+      if (!normCurrentClub || normCurrentClub === "super-admin" || normCurrentClub === "system") {
+        return;
+      }
+
+      const belongsToCurrentClub =
+        isAdmin ||
+        isSuperAdmin(currentUser) ||
+        toCanon(currentUser.vereinsId) === normCurrentClub ||
+        getUserClubs(currentUser, allClubs).some(
+          (c: any) => toCanon(c?.vereinsId || c?.id) === normCurrentClub
+        );
+      if (!belongsToCurrentClub) {
+        return;
+      }
+
       const getSevenDaysAgoStr = () => {
         const d = new Date();
         d.setDate(d.getDate() - 7);
@@ -1981,23 +2009,28 @@ const App: React.FC = () => {
         try {
           if (settings.feedAnonEnabled) {
             const list = getAnonymizedBookingsList();
-            await savePublicBookings(currentVereinsId, list);
+            await savePublicBookings(currentVereinsId, list, true);
           } else {
-            await savePublicBookings(currentVereinsId, []);
+            await savePublicBookings(currentVereinsId, [], true);
           }
 
           if (settings.feedRealEnabled) {
             const list = getClearBookingsList();
-            await saveClearBookings(currentVereinsId, list);
+            await saveClearBookings(currentVereinsId, list, true);
           } else {
-            await saveClearBookings(currentVereinsId, []);
+            await saveClearBookings(currentVereinsId, [], true);
           }
 
           // Always synchronize anonymous public weeks document in public_weeks/{YYYY-WW}
           await syncPublicWeekDocuments(bookings, currentVereinsId);
           console.log("Public feeds and anonymous week documents synchronized automatically.");
-        } catch (err) {
-          console.error("Failed to auto-sync public feeds:", err);
+        } catch (err: any) {
+          const msg = String(err?.message || err || "");
+          if (msg.includes("Missing or insufficient permissions") || err?.code === "permission-denied") {
+            console.warn("Skipped background public feed sync due to club write permissions.");
+            return;
+          }
+          console.warn("Failed to auto-sync public feeds:", err);
         }
       };
 
@@ -2006,7 +2039,7 @@ const App: React.FC = () => {
       }, 1200);
       return () => clearTimeout(timer);
     }
-  }, [bookings, currentUser, currentVereinsId, settings, isAuthReady]);
+  }, [bookings, currentUser, currentVereinsId, settings, isAuthReady, isAdmin, allClubs]);
 
   const isFullScreenLoginPage = Boolean(
     !isLoading &&
@@ -2104,10 +2137,17 @@ const App: React.FC = () => {
       setShowOnboardingModal(false);
     } else {
       const isPending = !!(u.onboarding_pending ?? (u as any).onboardingPending);
-      if (isPending) {
-        sessionStorage.removeItem(`onboarding_dismissed_${u.id || u.name}`);
+      if (initialBookingSlot) {
+        // Logged in while directly jumping to a booking slot -> suppress onboarding
+        directBookingLoginRef.current = true;
+        markOnboardingDismissedForSession(u);
+        setShowOnboardingModal(false);
+      } else if (isPending) {
+        directBookingLoginRef.current = false;
+        clearOnboardingDismissedForSession(u);
         setShowOnboardingModal(true);
       } else {
+        directBookingLoginRef.current = false;
         setShowOnboardingModal(false);
       }
     }
@@ -2156,6 +2196,25 @@ const App: React.FC = () => {
     return u;
   };
 
+  const handleDirectBookingLoginIntentChange = (active: boolean) => {
+    directBookingLoginRef.current = active;
+    if (active) {
+      setShowOnboardingModal(false);
+    }
+  };
+
+  const handleDirectBookingLoginSuccess = (loggedInUser: User) => {
+    // Direct login from a calendar slot to book immediately must never pop up onboarding
+    directBookingLoginRef.current = true;
+    markOnboardingDismissedForSession(loggedInUser);
+    setShowOnboardingModal(false);
+    const safeUser = sanitizeUserForStorage(loggedInUser);
+    setCurrentUser(safeUser);
+    try {
+      localStorage.setItem("v2_current_user", JSON.stringify(safeUser));
+    } catch {}
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoggingIn(true);
@@ -2170,8 +2229,9 @@ const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    directBookingLoginRef.current = false;
     if (currentUser) {
-      sessionStorage.removeItem(`onboarding_dismissed_${currentUser.id || currentUser.name}`);
+      clearOnboardingDismissedForSession(currentUser);
     }
     await logout();
     setProxyUser(null);
@@ -4411,19 +4471,11 @@ const App: React.FC = () => {
                         setMobileSelectedDate(d);
                       }}
                       isPublicWochenplan={!currentUser}
-                      onPublicLoginSuccess={(loggedInUser) => {
-                        setCurrentUser(loggedInUser);
-                        const isSuper = isSuperAdmin(loggedInUser) || loggedInUser.role === Role.SUPER_ADMIN || (loggedInUser as any).role === "super-admin" || loggedInUser.vereinsId === "super-admin";
-                        const isPending = !isSuper && !!(loggedInUser.onboarding_pending ?? (loggedInUser as any).onboardingPending);
-                        if (isPending) {
-                          sessionStorage.removeItem(`onboarding_dismissed_${loggedInUser.id || loggedInUser.name}`);
-                          setShowOnboardingModal(true);
-                        } else {
-                          setShowOnboardingModal(false);
-                        }
-                      }}
+                      onPublicLoginSuccess={handleDirectBookingLoginSuccess}
+                      onDirectBookingLoginIntentChange={handleDirectBookingLoginIntentChange}
                       initialBookingSlot={initialBookingSlot}
                       onClearInitialBookingSlot={() => setInitialBookingSlot(null)}
+                      closeBookingModalSignal={closeBookingModalSignal}
                     />
                   </div>
                 </div>
@@ -5147,19 +5199,12 @@ const App: React.FC = () => {
                     handleSetView("reservation");
                   }}
                   isPublicWochenplan={!currentUser}
-                  onPublicLoginSuccess={(loggedInUser) => {
-                    setCurrentUser(loggedInUser);
-                    const isSuper = isSuperAdmin(loggedInUser) || loggedInUser.role === Role.SUPER_ADMIN || (loggedInUser as any).role === "super-admin" || loggedInUser.vereinsId === "super-admin";
-                    const isPending = !isSuper && !!(loggedInUser.onboarding_pending ?? (loggedInUser as any).onboardingPending);
-                    if (isPending) {
-                      sessionStorage.removeItem(`onboarding_dismissed_${loggedInUser.id || loggedInUser.name}`);
-                      setShowOnboardingModal(true);
-                    } else {
-                      setShowOnboardingModal(false);
-                    }
-                  }}
+                  onPublicLoginSuccess={handleDirectBookingLoginSuccess}
+                  onDirectBookingLoginIntentChange={handleDirectBookingLoginIntentChange}
                   initialBookingSlot={initialBookingSlot}
                   onClearInitialBookingSlot={() => setInitialBookingSlot(null)}
+                  onBookingModalOpenChange={setIsBookingModalOpen}
+                  closeBookingModalSignal={closeBookingModalSignal}
                 />
               )}
             </motion.div>
@@ -5253,6 +5298,7 @@ const App: React.FC = () => {
 
         {/* Multi-Tenant Member Onboarding Modal on Login */}
         {showOnboardingModal &&
+          !isBookingModalOpen &&
           currentUser &&
           !!(currentUser.onboarding_pending ?? (currentUser as any).onboardingPending) &&
           !proxyUser && (
@@ -5271,16 +5317,25 @@ const App: React.FC = () => {
               clubName={settings.clubName}
               onSuccess={(updatedUser) => {
                 setShowOnboardingModal(false);
-                sessionStorage.removeItem(`onboarding_dismissed_${updatedUser.id || updatedUser.name}`);
-                setCurrentUser(updatedUser);
-                const key = (updatedUser.id || updatedUser.name).toLowerCase().replace(/\s/g, '');
-                setUsers((prev) => ({ ...prev, [key]: updatedUser }));
+                clearOnboardingDismissedForSession(updatedUser);
+                const safeUpdated = sanitizeUserForStorage(updatedUser);
+                setCurrentUser(safeUpdated);
+                try {
+                  localStorage.setItem("v2_current_user", JSON.stringify(safeUpdated));
+                } catch {}
+                const nameKey = (updatedUser.name || "").toLowerCase().replace(/\s/g, '');
+                const idKey = (updatedUser.id || "").toLowerCase().replace(/\s/g, '');
+                setUsers((prev) => ({
+                  ...prev,
+                  ...(nameKey ? { [nameKey]: updatedUser } : {}),
+                  ...(idKey && idKey !== nameKey ? { [idKey]: updatedUser } : {}),
+                }));
                 // Trigger Ace welcome callout bubble right after onboarding completion
                 setTriggerAceWelcome(true);
               }}
               onClose={() => {
                 setShowOnboardingModal(false);
-                sessionStorage.setItem(`onboarding_dismissed_${currentUser.id || currentUser.name}`, "true");
+                markOnboardingDismissedForSession(currentUser);
               }}
             />
         )}
@@ -5308,6 +5363,7 @@ const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setCloseBookingModalSignal((n) => n + 1);
               const todayStr = getTodayStr();
               if (view === "reservation" && mobileViewType === "day") {
                 if (mobileSelectedDate !== todayStr) {
@@ -5336,6 +5392,7 @@ const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setCloseBookingModalSignal((n) => n + 1);
               setMobileViewType("week");
               handleSetView("reservation");
               setIsMoreMenuOpen(false);
@@ -5357,6 +5414,7 @@ const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setCloseBookingModalSignal((n) => n + 1);
               if (showMobileCalendar && view === "reservation" && !isMoreMenuOpen) {
                 setShowMobileCalendar(false);
               } else {
@@ -5383,6 +5441,7 @@ const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setCloseBookingModalSignal((n) => n + 1);
               if (view !== "reservation") {
                 setView("reservation");
                 setIsMoreMenuOpen(true);

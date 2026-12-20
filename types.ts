@@ -64,6 +64,7 @@ export interface Person {
   is_placeholder_email?: boolean;
   mustChangePassword?: boolean;
   clubs?: UserClub[];
+  adminClubIds?: string[];
   avatarUrl?: string | null; // WebP komprimiertes Profilbild (< 25 KB, permanent gecached)
   avatarIcon?: string | null; // Zero-Bandwidth Vektoricon ID (z.B. "tennis-ball", "racket", "trophy")
   avatarColor?: string | null; // Freie Farbwahl für Icon-Avatar (z.B. "#1b4332", "#2563eb")

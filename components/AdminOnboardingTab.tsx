@@ -187,6 +187,7 @@ export const AdminOnboardingTab: React.FC<AdminOnboardingTabProps> = ({
             club_onboarding_settings: config,
           }}
           currentClubId={currentClubId}
+          isPreview={true}
           onSuccess={() => setPreviewOpen(false)}
           onClose={() => setPreviewOpen(false)}
         />

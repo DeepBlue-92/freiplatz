@@ -272,17 +272,25 @@ export function isClubAdmin(
   }
 
   const normTarget = getCanonicalClubId(currentClubId);
+  const adminClubIds = (user as any).adminClubIds;
+  if (
+    Array.isArray(adminClubIds) &&
+    adminClubIds.some((cid: any) => getCanonicalClubId(cid) === normTarget)
+  ) {
+    return true;
+  }
+
   const clubs = getUserClubs(user, systemClubs);
   const matchedClub = clubs.find(c => getCanonicalClubId(c.vereinsId || (c as any).id) === normTarget);
 
-  if (matchedClub) {
-    return matchedClub.role === Role.ADMIN || (matchedClub.role as any) === 'admin';
+  if (matchedClub && (matchedClub.role === Role.ADMIN || String(matchedClub.role || '').toLowerCase() === 'admin')) {
+    return true;
   }
 
   // Fallback: check if user's singular vereinsId matches target and role is admin
   const singularId = user.vereinsId || (user as any).tenantId || (user as any).clubId || (user as any).vereinId;
   if (singularId && getCanonicalClubId(singularId) === normTarget) {
-    return user.role === Role.ADMIN || (user.role as any) === 'admin' || user.hauptAdmin === true;
+    return user.role === Role.ADMIN || String(user.role || '').toLowerCase() === 'admin' || user.hauptAdmin === true;
   }
 
   return false;
