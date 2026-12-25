@@ -14,6 +14,60 @@ export function getCanonicalClubId(id: any): string {
   return s;
 }
 
+export const TENANT_ACCESS_DENIED_MESSAGE =
+  'Für diesen Verein existiert kein Mitglieds- oder Administratorkonto mit diesen Zugangsdaten.';
+
+const SYSTEM_TENANT_KEYS = new Set(['super-admin', 'superadmin', 'system', 'api', 'null', 'undefined', '']);
+
+/**
+ * Checks whether a raw Firestore user document belongs to the given tenant
+ * (as player, member, club admin, or super-admin).
+ * Uses canonical club IDs so legacy slug variants match reliably.
+ */
+export function isUserAuthorizedForTenant(userData: any, targetVereinsId?: string): boolean {
+  if (!userData || typeof userData !== 'object') return false;
+
+  const roleLower = String(userData.role || '').trim().toLowerCase();
+  const emailLower = String(userData.email || userData.authEmail || '').trim().toLowerCase();
+  if (
+    roleLower === 'super-admin' ||
+    roleLower === 'superadmin' ||
+    roleLower === 'super_admin' ||
+    emailLower === 'superadmin@system.local'
+  ) {
+    return true;
+  }
+
+  const targetCanon = getCanonicalClubId(targetVereinsId);
+  if (!targetCanon || SYSTEM_TENANT_KEYS.has(targetCanon)) {
+    return false;
+  }
+
+  const matchesClub = (raw: any): boolean => {
+    const rawId = typeof raw === 'string' ? raw : (raw?.vereinsId || raw?.id || '');
+    const canon = getCanonicalClubId(rawId);
+    return Boolean(canon) && !SYSTEM_TENANT_KEYS.has(canon) && canon === targetCanon;
+  };
+
+  // When an explicit `clubs` array exists on the user document, treat it as authoritative
+  // so stale leftover `clubIds`, `adminClubIds`, `clubId`, or `vereinsId` entries from an
+  // earlier club removal can never grant login access to a club the user no longer belongs to.
+  if (Array.isArray(userData.clubs)) {
+    return userData.clubs.some(matchesClub);
+  }
+
+  if (matchesClub(userData.tenantId) || matchesClub(userData.vereinsId) || matchesClub(userData.clubId)) {
+    return true;
+  }
+  if (Array.isArray(userData.clubIds) && userData.clubIds.some(matchesClub)) {
+    return true;
+  }
+  if (Array.isArray(userData.adminClubIds) && userData.adminClubIds.some(matchesClub)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Generates clean 2-3 letter initials for a club to use as a fallback badge.
  */

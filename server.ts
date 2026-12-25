@@ -8,6 +8,11 @@ import { doc, getDoc, updateDoc, collection, getDocs, query, where, setDoc, dele
 import { db, auth, ensureServerAuthenticated, activeFirebaseConfig } from "./lib/firebase";
 import { fetchUserDocWithToken } from "./services/firestoreRest";
 import {
+  getCanonicalClubId,
+  isUserAuthorizedForTenant,
+  TENANT_ACCESS_DENIED_MESSAGE,
+} from "./lib/userUtils";
+import {
   sendNotificationMail,
   getAllTemplates,
   saveCustomTemplate,
@@ -1620,7 +1625,7 @@ ${cachedTutorial}
   app.post("/api/auth/login-resolve", async (req: express.Request, res: express.Response) => {
     try {
       const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
-      const { username, password, vereinsId } = req.body || {};
+      const { username, password, vereinsId, forceAuthCheck } = req.body || {};
       const rawInput = typeof username === "string" ? username.trim() : "";
       const enteredPass = typeof password === "string" ? password.trim() : "";
       const normalizedVereinsId = getNormalizedVereinsId(vereinsId || "sv-neuhausen");
@@ -1653,36 +1658,140 @@ ${cachedTutorial}
         });
       }
 
+      const logAuthConflict = async (params: {
+        conflictType:
+          | "duplicate_docs"
+          | "auth_email_mismatch"
+          | "legacy_migration_blocked"
+          | "orphaned_auth_suspect"
+          | "username_registry_mismatch";
+        usernameKey: string;
+        docIds: string[];
+        primaryDocId: string | null;
+        message: string;
+      }) => {
+        try {
+          const safeU = (params.usernameKey || "unknown").replace(/[^a-z0-9._\-]/g, "_");
+          const conflictId = `${params.conflictType}_${safeU}`.slice(0, 140);
+          const conflictRef = doc(db, "system_auth_conflicts", conflictId);
+          const existingSnap = await getDoc(conflictRef).catch(() => null);
+          const nowIso = new Date().toISOString();
+          const prevCount = existingSnap && existingSnap.exists() ? Number(existingSnap.data()?.occurrences || 0) : 0;
+          const firstSeenAt =
+            existingSnap && existingSnap.exists() && existingSnap.data()?.firstSeenAt
+              ? String(existingSnap.data()?.firstSeenAt)
+              : nowIso;
+          await setDoc(
+            conflictRef,
+            {
+              id: conflictId,
+              username: params.usernameKey || "unknown",
+              conflictType: params.conflictType,
+              docIds: Array.from(new Set(params.docIds.filter(Boolean))).slice(0, 50),
+              primaryDocId: params.primaryDocId || null,
+              tenantId: normalizedVereinsId || null,
+              message: params.message.slice(0, 480),
+              status: "open",
+              occurrences: prevCount + 1,
+              firstSeenAt,
+              lastSeenAt: nowIso,
+              resolvedAt: null,
+            },
+            { merge: true }
+          );
+        } catch (logErr) {
+          console.warn("[login-resolve] Conflict log write skipped:", logErr);
+        }
+      };
+
+      const isLegacyId = (id: string) => id.includes("_") || id.startsWith("temp_") || id === "superadmin";
+      const hasTimestampEmail = (val: unknown) => typeof val === "string" && /\.\d{10,}@/.test(val.toLowerCase());
+
       const pickPreferredDoc = (docs: any[]) => {
-        return (
-          docs.find((d) => {
-            const u = d.data();
+        const sorted = [...docs].sort((a, b) => {
+          const ua = a.data() || {};
+          const ub = b.data() || {};
+          const score = (dId: string, u: any) => {
+            let s = 0;
+            if (!isLegacyId(dId)) s += 40;
+            if (!hasTimestampEmail(u.authEmail)) s += 25;
+            if (!u.isSuspended) s += 15;
             const tId = getNormalizedVereinsId(u.tenantId || u.vereinsId || "");
-            if (tId === normalizedVereinsId) return true;
+            if (tId === normalizedVereinsId) s += 10;
             const clubIds = (u.clubs || []).map((c: any) =>
               getNormalizedVereinsId(c?.vereinsId || c?.id || "")
             );
-            return clubIds.includes(normalizedVereinsId);
-          }) || docs[0]
-        );
+            if (clubIds.includes(normalizedVereinsId)) s += 8;
+            return s;
+          };
+          const diff = score(b.id, ub) - score(a.id, ua);
+          if (diff !== 0) return diff;
+          return String(ub.updatedAt || ub.createdAt || "").localeCompare(
+            String(ua.updatedAt || ua.createdAt || "")
+          );
+        });
+        return sorted[0];
       };
 
+      // 0. Check global /usernames registry first for canonical 1:1 resolution
       let matchedDoc: any = null;
-      const qUsername = query(collection(db, "users"), where("username", "==", normalizedUsername));
-      const snapUsername = await getDocs(qUsername);
-      if (!snapUsername.empty) {
-        matchedDoc = pickPreferredDoc(snapUsername.docs);
-      } else {
-        const qName = query(collection(db, "users"), where("name", "==", normalizedUsername));
-        const snapName = await getDocs(qName);
-        if (!snapName.empty) {
-          matchedDoc = pickPreferredDoc(snapName.docs);
-        } else {
+      let registryUserId: string | null = null;
+      try {
+        const regSnap = await getDoc(doc(db, "usernames", normalizedUsername));
+        if (regSnap.exists()) {
+          registryUserId = regSnap.data()?.userId ? String(regSnap.data()?.userId) : null;
+          if (registryUserId) {
+            const regUserSnap = await getDoc(doc(db, "users", registryUserId));
+            if (regUserSnap.exists()) {
+              matchedDoc = regUserSnap;
+            } else {
+              await logAuthConflict({
+                conflictType: "username_registry_mismatch",
+                usernameKey: normalizedUsername,
+                docIds: [registryUserId],
+                primaryDocId: null,
+                message: `Namensregister verweist auf fehlendes Benutzerdokument (${registryUserId}).`,
+              });
+            }
+          }
+        }
+      } catch {
+        // Fallback to direct query below
+      }
+
+      // Fast path: when /usernames resolved a valid active user document, skip the full
+      // collection cross-check queries to cut login latency and read quota. Duplicate docs
+      // remain covered by the Super-Admin Rohdaten-Scanner.
+      let candidateDocs: any[] = [];
+      if (!matchedDoc) {
+        const qUsername = query(collection(db, "users"), where("username", "==", normalizedUsername));
+        const snapUsername = await getDocs(qUsername);
+        candidateDocs = [...snapUsername.docs];
+
+        if (candidateDocs.length === 0) {
+          const qName = query(collection(db, "users"), where("name", "==", normalizedUsername));
+          const snapName = await getDocs(qName);
+          candidateDocs = [...snapName.docs];
+        }
+
+        if (candidateDocs.length === 0) {
           const qEmail = query(collection(db, "users"), where("email", "==", rawInput.toLowerCase()));
           const snapEmail = await getDocs(qEmail);
-          if (!snapEmail.empty) {
-            matchedDoc = pickPreferredDoc(snapEmail.docs);
-          }
+          candidateDocs = [...snapEmail.docs];
+        }
+
+        if (candidateDocs.length > 0) {
+          matchedDoc = pickPreferredDoc(candidateDocs);
+        }
+
+        if (candidateDocs.length > 1) {
+          void logAuthConflict({
+            conflictType: "duplicate_docs",
+            usernameKey: normalizedUsername,
+            docIds: candidateDocs.map((d) => d.id),
+            primaryDocId: matchedDoc?.id || null,
+            message: `Beim Login wurden ${candidateDocs.length} Dokumente für denselben Benutzernamen gefunden.`,
+          });
         }
       }
 
@@ -1713,6 +1822,12 @@ ${cachedTutorial}
       }
 
       const pwd = enteredPass.length < 6 ? `${enteredPass}-tennis` : enteredPass;
+      const userTenantId = getNormalizedVereinsId(
+        userData?.tenantId || userData?.vereinsId || normalizedVereinsId
+      );
+      const userTenantSysEmail = isSuperadmin
+        ? "superadmin@system.local"
+        : `${normalizedUsername}@${userTenantId}.system.local`;
       const defaultSysEmail = isSuperadmin
         ? "superadmin@system.local"
         : `${normalizedUsername}@${normalizedVereinsId}.system.local`;
@@ -1723,11 +1838,14 @@ ${cachedTutorial}
       const envSuperEmail =
         rawEnvSuperEmail && SUPERADMIN_EMAILS.has(rawEnvSuperEmail) ? rawEnvSuperEmail : null;
 
+      const isPlaceholderEmail = (e: string) =>
+        e.startsWith("no-email.") && e.endsWith("@internal.app");
       const authEmailsToTry = Array.from(
         new Set(
-          [userData?.authEmail, userData?.email, envSuperEmail, defaultSysEmail]
+          [userData?.authEmail, userData?.email, envSuperEmail, userTenantSysEmail, defaultSysEmail]
             .filter(Boolean)
             .map((e) => String(e).trim().toLowerCase())
+            .filter((e) => !isPlaceholderEmail(e))
         )
       );
 
@@ -1738,13 +1856,94 @@ ${cachedTutorial}
         lookupHeaders["Referer"] = originHeader;
       }
 
-      // 1. Verify against existing Firebase Auth accounts without touching the server's SDK session
-      const isTempId = !docId || docId.includes("_") || docId.startsWith("temp_");
+      // 1. Verify against existing Firebase Auth accounts without touching the server's SDK session.
+      // Also run for temp/legacy IDs (e.g. username_club) so an already-existing Auth account with
+      // the same password is automatically adopted instead of failing with EMAIL_EXISTS.
+      // Check whether the authenticated user actually belongs to the requested tenant
+      // (as member/player, club admin, or super-admin). Only ever called AFTER credentials
+      // are verified so callers cannot probe which clubs a username belongs to.
+      const hasTenantMembership = async (
+        uData: Record<string, any> | null,
+        ...candidateDocIds: Array<string | null | undefined>
+      ): Promise<boolean> => {
+        if (isSuperadmin) return true;
+        if (!uData) return false;
+        if (isUserAuthorizedForTenant(uData, normalizedVereinsId)) return true;
+
+        // If the document has an explicit `clubs` array and did not match above,
+        // do not fall back to potentially orphaned subcollection docs.
+        if (Array.isArray(uData.clubs)) {
+          return false;
+        }
+
+        const canonClub = getCanonicalClubId(normalizedVereinsId) || normalizedVereinsId;
+        const clubIdsToCheck = Array.from(new Set([normalizedVereinsId, canonClub].filter(Boolean)));
+        const idsToCheck = Array.from(
+          new Set(candidateDocIds.filter((id): id is string => Boolean(id && String(id).trim())))
+        );
+
+        for (const cId of clubIdsToCheck) {
+          for (const memberId of idsToCheck) {
+            try {
+              const memSnap = await getDoc(doc(db, "vereine", cId, "mitglieder", memberId));
+              if (
+                memSnap.exists() &&
+                memSnap.data()?.geloescht !== true &&
+                memSnap.data()?.deleted !== true
+              ) {
+                return true;
+              }
+            } catch {
+              // ignore lookup failure
+            }
+          }
+        }
+        return false;
+      };
+
+      const isTempId = !docId || isLegacyId(docId);
+
+      // Fast path: verify local scrypt passwordHash + tenant membership BEFORE calling
+      // Google Identity Toolkit REST API, eliminating the duplicate password round-trip.
+      // Client still performs the authoritative Firebase Auth signInWithEmailAndPassword
+      // (and retries once with forceAuthCheck=true if Firebase Auth password drifted).
+      const storedAuthEmail =
+        typeof userData?.authEmail === "string" ? userData.authEmail.trim().toLowerCase() : "";
+      const hasScryptHash =
+        typeof userData?.passwordHash === "string" && userData.passwordHash.startsWith("scrypt$");
+
+      if (
+        !forceAuthCheck &&
+        !isTempId &&
+        docId &&
+        userData &&
+        storedAuthEmail &&
+        hasScryptHash &&
+        verifyScryptHash(enteredPass, userData.passwordHash)
+      ) {
+        if (!isSuperadmin) {
+          const allowedInTenant = await hasTenantMembership(userData, docId);
+          if (!allowedInTenant) {
+            return res.status(403).json({
+              ok: false,
+              error: "TENANT_ACCESS_DENIED",
+              message: TENANT_ACCESS_DENIED_MESSAGE,
+            });
+          }
+        }
+        return res.json({
+          ok: true,
+          authEmail: storedAuthEmail,
+          uid: docId,
+          usedFastPath: true,
+        });
+      }
+
       let matchedAuthEmail: string | null = null;
       let matchedAuthUid: string | null = null;
       let hitFirebaseRateLimit = false;
 
-      if ((!isTempId || isSuperadmin) && apiKey && apiKey !== "missing-api-key") {
+      if (apiKey && apiKey !== "missing-api-key") {
         for (const candidateEmail of authEmailsToTry) {
           for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
             try {
@@ -1791,18 +1990,75 @@ ${cachedTutorial}
       }
 
       if (matchedAuthEmail) {
+        if (!isSuperadmin) {
+          const allowedInTenant = await hasTenantMembership(userData, matchedAuthUid, docId);
+          if (!allowedInTenant) {
+            return res.status(403).json({
+              ok: false,
+              error: "TENANT_ACCESS_DENIED",
+              message: TENANT_ACCESS_DENIED_MESSAGE,
+            });
+          }
+        }
         if (docId && userData) {
-          // Silently remove any leftover legacy plaintext password field and ensure scrypt hash exists
-          if (userData.password || userData.passwort || !userData.passwordHash) {
-            await updateDoc(doc(db, "users", docId), {
+          if (isTempId && matchedAuthUid && matchedAuthUid !== docId) {
+            // Seamlessly migrate legacy/temp doc (username_club) onto the matching Firebase Auth UID
+            const migratedDoc: Record<string, any> = {
+              ...userData,
+              id: matchedAuthUid,
+              email: userData.email || "",
+              authEmail: matchedAuthEmail,
               passwordHash: userData.passwordHash || hashPasswordScrypt(enteredPass),
+              updatedAt: new Date().toISOString(),
+            };
+            delete migratedDoc.password;
+            delete migratedDoc.passwort;
+
+            await setDoc(
+              doc(db, "users", matchedAuthUid),
+              {
+                ...migratedDoc,
+                password: deleteField(),
+                passwort: deleteField(),
+              },
+              { merge: true }
+            ).catch(() => {});
+
+            await setDoc(doc(db, "usernames", normalizedUsername), {
+              username: normalizedUsername,
+              userId: matchedAuthUid,
+              tenantId: userTenantId,
+              status: "active",
+              updatedAt: new Date().toISOString(),
+            }).catch(() => {});
+
+            await deleteDoc(doc(db, "users", docId)).catch(() => {});
+            return res.json({ ok: true, authEmail: matchedAuthEmail, uid: matchedAuthUid });
+          }
+
+          if (matchedAuthUid && matchedAuthUid !== docId && !isTempId) {
+            await logAuthConflict({
+              conflictType: "auth_email_mismatch",
+              usernameKey: normalizedUsername,
+              docIds: [docId, matchedAuthUid],
+              primaryDocId: matchedAuthUid,
+              message: `Auth-UID (${matchedAuthUid}) weicht vom Benutzerdokument (${docId}) ab.`,
+            });
+          }
+          // Silently remove any leftover legacy plaintext password field and keep scrypt hash fresh
+          // (non-blocking so the login response returns immediately).
+          const needsHashRefresh =
+            !userData.passwordHash ||
+            (hasScryptHash && !verifyScryptHash(enteredPass, userData.passwordHash));
+          if (userData.password || userData.passwort || needsHashRefresh || storedAuthEmail !== matchedAuthEmail) {
+            void updateDoc(doc(db, "users", docId), {
+              passwordHash: needsHashRefresh ? hashPasswordScrypt(enteredPass) : userData.passwordHash,
               password: deleteField(),
               passwort: deleteField(),
               authEmail: matchedAuthEmail,
             }).catch(() => {});
           }
         } else if (isSuperadmin && matchedAuthUid) {
-          // Bootstrap missing superadmin profile doc defensively without plaintext passwords
           const nowIso = new Date().toISOString();
           await setDoc(
             doc(db, "users", matchedAuthUid),
@@ -1856,6 +2112,17 @@ ${cachedTutorial}
         });
       }
 
+      if (!isSuperadmin) {
+        const allowedInTenant = await hasTenantMembership(userData, docId);
+        if (!allowedInTenant) {
+          return res.status(403).json({
+            ok: false,
+            error: "TENANT_ACCESS_DENIED",
+            message: TENANT_ACCESS_DENIED_MESSAGE,
+          });
+        }
+      }
+
       if (!apiKey || apiKey === "missing-api-key") {
         return res.status(503).json({
           ok: false,
@@ -1864,49 +2131,65 @@ ${cachedTutorial}
         });
       }
 
-      // Create/align a Firebase Auth user via Identity Toolkit REST API and migrate Firestore doc to UID
-      const preferDefaultEmail = isTempId || (isSuperadmin && docId === "superadmin");
-      const preferredAlias = preferDefaultEmail
-        ? defaultSysEmail
-        : defaultSysEmail.includes("@")
-          ? defaultSysEmail.replace("@", `.${Date.now()}@`)
-          : `${normalizedUsername}.${Date.now()}@system.local`;
-
-      const signUpEmails = preferDefaultEmail
-        ? [defaultSysEmail, `${normalizedUsername}.${Date.now()}@system.local`]
-        : [preferredAlias, `${normalizedUsername}.${Date.now()}@system.local`];
-
+      // Never generate timestamped alias emails (username.<Date.now()>@system.local).
+      // Migrate strictly against the single canonical auth email belonging to the user's home tenant.
+      const canonicalSignUpEmail = String(userData.authEmail || userTenantSysEmail).trim().toLowerCase();
       let createdUid: string | null = null;
       let createdEmail: string | null = null;
+      let emailAlreadyExists = false;
 
-      for (const candidateEmail of signUpEmails) {
-        try {
-          const signUpRes = await fetch(
-            `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: lookupHeaders,
-              body: JSON.stringify({
-                email: candidateEmail,
-                password: pwd,
-                returnSecureToken: false,
-              }),
-            }
-          );
-          if (signUpRes.ok) {
-            const signUpJson: any = await signUpRes.json().catch(() => ({}));
-            if (signUpJson?.localId) {
-              createdUid = String(signUpJson.localId);
-              createdEmail = candidateEmail;
-              break;
-            }
+      try {
+        const signUpRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: lookupHeaders,
+            body: JSON.stringify({
+              email: canonicalSignUpEmail,
+              password: pwd,
+              returnSecureToken: false,
+            }),
           }
-        } catch {
-          // Try next email alias
+        );
+        if (signUpRes.ok) {
+          const signUpJson: any = await signUpRes.json().catch(() => ({}));
+          if (signUpJson?.localId) {
+            createdUid = String(signUpJson.localId);
+            createdEmail = canonicalSignUpEmail;
+          }
+        } else {
+          const errJson: any = await signUpRes.json().catch(() => ({}));
+          const errMsg = String(errJson?.error?.message || "");
+          if (errMsg.includes("EMAIL_EXISTS")) {
+            emailAlreadyExists = true;
+          } else if (errMsg.includes("TOO_MANY_ATTEMPTS_TRY_LATER")) {
+            return res.status(429).json({
+              ok: false,
+              error: "RATE_LIMITED",
+              message:
+                "Zu viele Anmeldeversuche. Firebase hat dieses Konto kurzzeitig pausiert – bitte warte einige Minuten.",
+            });
+          }
         }
+      } catch {
+        // handled below
       }
 
       if (!createdUid || !createdEmail) {
+        if (emailAlreadyExists) {
+          await logAuthConflict({
+            conflictType: "orphaned_auth_suspect",
+            usernameKey: normalizedUsername,
+            docIds: [docId],
+            primaryDocId: docId,
+            message: `Firebase Auth enthält bereits ein Konto für "${canonicalSignUpEmail}", aber das Passwort stimmt nicht überein oder ein Alt-Konto blockiert die Übernahme. Kein Zweitkonto erstellt.`,
+          });
+          return res.status(409).json({
+            ok: false,
+            error: "ACCOUNT_CONFLICT",
+            message: `In Firebase Authentication existiert bereits der Eintrag "${canonicalSignUpEmail}" mit anderem Passwort. Bitte entferne diesen Alt-Eintrag einmalig in der Firebase Console unter Authentication → Users (oder setze dort dasselbe Passwort). Es wurde bewusst kein Zweitkonto angelegt.`,
+          });
+        }
         return res.status(401).json({
           ok: false,
           error: "INVALID_CREDENTIALS",
@@ -1917,18 +2200,32 @@ ${cachedTutorial}
       const migratedDoc: Record<string, any> = {
         ...userData,
         id: createdUid,
-        email: userData.email || createdEmail,
+        email: userData.email || "",
         authEmail: createdEmail,
         passwordHash: userData.passwordHash || hashPasswordScrypt(enteredPass),
+        updatedAt: new Date().toISOString(),
       };
       delete migratedDoc.password;
       delete migratedDoc.passwort;
 
-      await setDoc(doc(db, "users", createdUid), {
-        ...migratedDoc,
-        password: deleteField(),
-        passwort: deleteField(),
-      }, { merge: true });
+      await setDoc(
+        doc(db, "users", createdUid),
+        {
+          ...migratedDoc,
+          password: deleteField(),
+          passwort: deleteField(),
+        },
+        { merge: true }
+      );
+
+      // Update global username registry to point canonically to the new UID
+      await setDoc(doc(db, "usernames", normalizedUsername), {
+        username: normalizedUsername,
+        userId: createdUid,
+        tenantId: getNormalizedVereinsId(userData.tenantId || userData.vereinsId || normalizedVereinsId),
+        status: "active",
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
 
       if (docId !== createdUid) {
         await deleteDoc(doc(db, "users", docId)).catch(() => {});
@@ -2103,26 +2400,77 @@ ${cachedTutorial}
         });
       }
 
-      // Multi-Club check: If user belongs to multiple clubs, detach from this club instead of deleting
+      const targetCanon = getCanonicalClubId(normalizedId) || normalizedId;
+      const matchesRemovedClub = (raw: any) => {
+        const rawId = typeof raw === "string" ? raw : (raw?.vereinsId || raw?.id || "");
+        const canon = getCanonicalClubId(rawId) || String(rawId).toLowerCase().replace(/\s/g, "");
+        return canon === targetCanon;
+      };
+
+      // Clean up canonical membership documents in vereine/{clubId}/mitglieder
+      const clubIdsForMemDelete = Array.from(new Set([normalizedId, targetCanon].filter(Boolean)));
+      for (const cId of clubIdsForMemDelete) {
+        try {
+          const mitgliederRef = collection(db, "vereine", cId, "mitglieder");
+          const [s1, s2, direct] = await Promise.all([
+            getDocs(query(mitgliederRef, where("personId", "==", targetUser.id))).catch(() => null),
+            getDocs(query(mitgliederRef, where("id", "==", targetUser.id))).catch(() => null),
+            getDoc(doc(db, "vereine", cId, "mitglieder", targetUser.id)).catch(() => null),
+          ]);
+          const memIds = new Set<string>();
+          s1?.forEach((d) => memIds.add(d.id));
+          s2?.forEach((d) => memIds.add(d.id));
+          if (direct && direct.exists()) memIds.add(direct.id);
+          await Promise.all(
+            Array.from(memIds).map((mId) =>
+              deleteDoc(doc(db, "vereine", cId, "mitglieder", mId)).catch(() => {})
+            )
+          );
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+
+      // Multi-Club check: If user belongs to multiple clubs, detach cleanly from ALL club fields
       const userClubs = Array.isArray(targetUser.clubs) ? targetUser.clubs : [];
-      const remainingClubs = userClubs.filter((c: any) => {
-        const cid = String(c.vereinsId || c.id || c).toLowerCase().replace(/\s/g, "");
-        return cid !== normalizedId;
-      });
+      const remainingClubs = userClubs.filter((c: any) => !matchesRemovedClub(c));
 
       if (remainingClubs.length > 0) {
-        const remainingIds = remainingClubs.map((c: any) =>
-          String(c.vereinsId || c.id || c).toLowerCase().replace(/\s/g, "")
+        const remainingIds = Array.from(
+          new Set(
+            remainingClubs
+              .map((c: any) =>
+                String(c?.vereinsId || c?.id || c).toLowerCase().replace(/\s/g, "")
+              )
+              .filter(Boolean)
+          )
         );
+        const remainingAdminIds = Array.isArray(targetUser.adminClubIds)
+          ? targetUser.adminClubIds.filter((c: any) => !matchesRemovedClub(c))
+          : [];
         const newPrimaryTenant =
-          targetUser.tenantId === normalizedId ? remainingIds[0] : targetUser.tenantId;
+          !targetUser.tenantId || matchesRemovedClub(targetUser.tenantId)
+            ? remainingIds[0]
+            : targetUser.tenantId;
+        const newPrimaryVereinsId =
+          !targetUser.vereinsId || matchesRemovedClub(targetUser.vereinsId)
+            ? newPrimaryTenant
+            : targetUser.vereinsId;
+        const newClubId =
+          targetUser.clubId && matchesRemovedClub(targetUser.clubId)
+            ? newPrimaryTenant
+            : targetUser.clubId || null;
 
         await setDoc(
           targetDocRef,
           {
             clubs: remainingClubs,
             clubIds: remainingIds,
+            adminClubIds: remainingAdminIds,
             tenantId: newPrimaryTenant,
+            vereinsId: newPrimaryVereinsId,
+            clubId: newClubId,
+            updatedAt: new Date().toISOString(),
           },
           { merge: true }
         );

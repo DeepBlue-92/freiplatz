@@ -201,6 +201,17 @@ service cloud.firestore {
              (!('vereinsId' in data) || (data.vereinsId is string && data.vereinsId.size() <= 128));
     }
 
+    function isValidUsernameReservation(data, uname) {
+      return data.keys().hasAll(['username', 'userId', 'tenantId', 'status', 'updatedAt']) &&
+             data.keys().hasOnly(['username', 'userId', 'tenantId', 'status', 'updatedAt']) &&
+             data.username is string && data.username == uname &&
+             data.username.size() >= 1 && data.username.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.tenantId is string && data.tenantId.size() <= 128 &&
+             data.status is string && data.status in ['active', 'reserved', 'legacy'] &&
+             data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     function isSystemUninitialized() {
       return !exists(/databases/$(database)/documents/system/status) ||
              get(/databases/$(database)/documents/system/status).data.get('isInitialized', false) != true;
@@ -340,6 +351,30 @@ service cloud.firestore {
     match /user_tenant_membership/{utmId} {
       allow read: if isSignedIn();
       allow write: if isSuperAdmin();
+    }
+
+    // Global unique username reservation index (no PII)
+    match /usernames/{username} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       username.size() >= 1 && username.size() <= 128 &&
+                       isValidUsernameReservation(incoming(), username) &&
+                       (isSuperAdmin() || isClubAdmin(incoming().tenantId));
+      allow update: if isSignedIn() &&
+                       isValidUsernameReservation(incoming(), username) &&
+                       (
+                         isSuperAdmin() ||
+                         existing().get('userId', '') == request.auth.uid ||
+                         isClubAdmin(existing().get('tenantId', ''))
+                       );
+      allow delete: if isSuperAdmin() || (
+                       isSignedIn() && isClubAdmin(existing().get('tenantId', ''))
+                     );
+    }
+
+    // Login & legacy duplicate conflict log (Super-Admin only)
+    match /system_auth_conflicts/{conflictId} {
+      allow read, write: if isSuperAdmin();
     }
 
     // Anonymous public week schedules (no personal data)

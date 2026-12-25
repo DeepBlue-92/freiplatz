@@ -2085,40 +2085,60 @@ const App: React.FC = () => {
 
     const isSuper = isSuperAdmin(u) || u.role === Role.SUPER_ADMIN || (u as any).role === "super-admin" || u.vereinsId === "super-admin";
 
-    // Synchronize tenant and pre-fetch club settings & active modules BEFORE revealing authenticated state
+    // Synchronize tenant settings & active modules for the club the user actually logged into.
+    // Never silently switch the user to a different club on login.
     let targetTenant = "";
-    if (u.vereinsId && !isSuper) {
+    if (!isSuper) {
       const params = new URLSearchParams(window.location.search);
-      const currentParam = params.get("tenant");
-      const userClubIds = (u.clubs || []).map((c: any) => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ""));
-      targetTenant = (currentParam && userClubIds.includes(currentParam.toLowerCase().replace(/\s/g, "")))
-        ? currentParam.toLowerCase().replace(/\s/g, "")
-        : u.vereinsId.toLowerCase().replace(/\s/g, "");
-      
-      if (params.get("tenant") !== targetTenant) {
+      const requestedTenant = (params.get("tenant") || currentVereinsId || "")
+        .toLowerCase()
+        .replace(/\s/g, "");
+      const requestedCanon = getCanonicalClubId(requestedTenant) || requestedTenant;
+      const matchingClub = (u.clubs || []).find((c: any) => {
+        const cid = c?.vereinsId || c?.id || "";
+        return (getCanonicalClubId(cid) || String(cid).toLowerCase().replace(/\s/g, "")) === requestedCanon;
+      });
+      targetTenant = matchingClub?.vereinsId
+        ? String(matchingClub.vereinsId).toLowerCase().replace(/\s/g, "")
+        : requestedTenant;
+
+      if (targetTenant && params.get("tenant") !== targetTenant) {
         params.set("tenant", targetTenant);
         window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
       }
-      setSelectedTenantId(targetTenant);
+      if (targetTenant) {
+        setSelectedTenantId(targetTenant);
+      }
 
-      try {
-        const [freshSettings, freshLandingPage] = await Promise.all([
-          fetchClubSettings(targetTenant),
-          getLandingPageConfig(targetTenant).catch(() => null),
-        ]);
-        if (freshSettings) {
-          setSettings(freshSettings);
-          setIsSettingsLoaded(true);
-          try {
-            localStorage.setItem(`v2_cached_settings_${targetTenant}`, JSON.stringify(freshSettings));
-            localStorage.setItem("v2_cached_settings", JSON.stringify(freshSettings));
-          } catch {}
+      const refreshTenantData = async () => {
+        try {
+          const [freshSettings, freshLandingPage] = await Promise.all([
+            fetchClubSettings(targetTenant),
+            getLandingPageConfig(targetTenant).catch(() => null),
+          ]);
+          if (freshSettings) {
+            setSettings(freshSettings);
+            setIsSettingsLoaded(true);
+            try {
+              localStorage.setItem(`v2_cached_settings_${targetTenant}`, JSON.stringify(freshSettings));
+              localStorage.setItem("v2_cached_settings", JSON.stringify(freshSettings));
+            } catch {}
+          }
+          if (freshLandingPage) {
+            setLandingPageConfig(freshLandingPage);
+          }
+        } catch (e) {
+          console.warn("Pre-fetch club settings during login error:", e);
         }
-        if (freshLandingPage) {
-          setLandingPageConfig(freshLandingPage);
-        }
-      } catch (e) {
-        console.warn("Pre-fetch club settings during login error:", e);
+      };
+
+      const loadedCanon = getCanonicalClubId(settings?.vereinsId || (settings as any)?.id || "");
+      const alreadyLoadedForTenant = isSettingsLoaded && Boolean(requestedCanon) && loadedCanon === requestedCanon;
+      if (alreadyLoadedForTenant) {
+        // Current club settings are already loaded; refresh silently without delaying login transition.
+        void refreshTenantData();
+      } else {
+        await refreshTenantData();
       }
     }
 

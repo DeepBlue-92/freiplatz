@@ -85,7 +85,7 @@ const ORDERED_EVENT_ITEMS: EventItemConfig[] = [
 export const UserNotificationAccordion: React.FC<UserNotificationAccordionProps> = ({
   settings,
   onChange,
-  clubId = "sv-neuhausen",
+  clubId = "",
   clubSettings,
 }) => {
   const { t } = useTranslation();

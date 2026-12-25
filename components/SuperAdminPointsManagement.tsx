@@ -81,7 +81,7 @@ export default function SuperAdminPointsManagement({
       const profile = leagueProfiles[pId];
       const name = p.firstName || p.lastName ? `${p.firstName || ''} ${p.lastName || ''}`.trim() : p.name || pId;
       const email = p.email || '';
-      const clubId = profile?.clubId || p.vereinsId || 'sv-neuhausen';
+      const clubId = profile?.clubId || p.vereinsId || '';
       const leagueId = profile?.leagueId || '';
       
       const leagueObj = dynamicLeagues.find((l) => l.id === leagueId);
@@ -94,7 +94,7 @@ export default function SuperAdminPointsManagement({
       const matchCount = profile?.matchesCount || 0;
       const lastActive = profile?.lastMatchDate || profile?.updatedAt || null;
 
-      let clubName = clubId;
+      let clubName = clubId || 'Ohne Verein';
       if (clubId === 'sv-neuhausen') clubName = 'SV Neuhausen';
       else if (clubId === 'djk-furth') clubName = 'DJK Furth';
 

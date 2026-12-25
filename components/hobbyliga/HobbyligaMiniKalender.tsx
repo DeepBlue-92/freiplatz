@@ -91,11 +91,6 @@ export const HobbyligaMiniKalender: React.FC<HobbyligaMiniKalenderProps> = ({
       sourceClubs = participatingClubs;
     } else if (systemClubs && systemClubs.length > 0) {
       sourceClubs = systemClubs.filter(isClubLigaActive);
-    } else {
-      sourceClubs = [
-        { id: 'sv-neuhausen', vereinsId: 'sv-neuhausen', clubName: 'SV Neuhausen' },
-        { id: 'djk-furth', vereinsId: 'djk-furth', clubName: 'DJK Furth' },
-      ];
     }
 
     sourceClubs.forEach((c) => {
@@ -170,14 +165,14 @@ export const HobbyligaMiniKalender: React.FC<HobbyligaMiniKalenderProps> = ({
     });
 
     // Always ensure current club is in the list if the map is empty
-    const currentCanonical = getCanonicalClubId(clubId || 'sv-neuhausen');
+    const currentCanonical = getCanonicalClubId(clubId || '');
     if (map.size === 0 && currentCanonical && !['super-admin', 'system'].includes(currentCanonical)) {
       const known = KNOWN_CLUBS_STAMMDATEN[currentCanonical];
       map.set(currentCanonical, {
         id: currentCanonical,
         vereinsId: currentCanonical,
-        clubName: settings?.clubName || known?.clubName || 'SV Neuhausen',
-        name: settings?.clubName || known?.clubName || 'SV Neuhausen',
+        clubName: settings?.clubName || known?.clubName || currentCanonical,
+        name: settings?.clubName || known?.clubName || currentCanonical,
         logoUrl: settings?.logoUrl || settings?.headerLogoUrl || known?.logoUrl,
       });
     }
@@ -186,7 +181,7 @@ export const HobbyligaMiniKalender: React.FC<HobbyligaMiniKalenderProps> = ({
   }, [participatingClubs, systemClubs, clubId, settings]);
 
   const currentClub = useMemo(() => {
-    const normSelected = getCanonicalClubId(selectedMiniClubId || clubId || 'sv-neuhausen');
+    const normSelected = getCanonicalClubId(selectedMiniClubId || clubId || '');
     const found = uniqueClubs.find((c) => {
       const id = c.vereinsId || c.id;
       return getCanonicalClubId(id) === normSelected;

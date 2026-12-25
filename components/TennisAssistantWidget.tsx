@@ -515,12 +515,24 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
         ? `${settings?.guestFeeAmount ?? 5} € pauschal pro Gast`
         : `${settings?.guestFeeAmount ?? 5} € pro Stunde und Gast`;
 
+      const configuredEquipment = Array.isArray(settings?.equipmentList)
+        ? settings.equipmentList.map((item: any) => String(item || '').trim()).filter(Boolean)
+        : [];
+      const hasBallMachine =
+        configuredEquipment.some((item: string) => {
+          const lower = item.toLowerCase();
+          return lower.includes('ballmaschine') || lower.includes('ball machine');
+        }) || (settings?.reservationRules?.availableBallMachines ?? 0) > 0;
+      const hasEquipment = configuredEquipment.length > 0 || hasBallMachine;
+
       const dynamicVars = {
-        GAST_FEE_TEXT: guestFeeFormatted,
-        ADVANCE_DAYS: String(settings?.advanceBookingDays ?? 7),
-        ACTIVE_BOOKINGS: String(settings?.maxActiveBookingsPerUser ?? 3),
-        SOLL_STUNDEN: String(settings?.requiredWorkDutyHours ?? 10),
-        CLUB_NAME: settings?.clubName || 'unserem Verein'
+        guestFeeText: guestFeeFormatted,
+        advanceDays: String(settings?.advanceBookingDays ?? settings?.reservationRules?.maxAdvanceDays ?? 7),
+        activeBookings: String(settings?.maxActiveBookingsPerUser ?? settings?.reservationRules?.maxActiveBookings ?? 3),
+        sollStunden: String(settings?.requiredWorkDutyHours ?? settings?.arbeitseinsaetzeSettings?.sollStunden ?? 10),
+        clubName: settings?.clubName || 'unserem Verein',
+        hasBallMachine,
+        hasEquipment
       };
 
       const knowledgeMatch = findKnowledgeAnswer(trimmedQuestion, dynamicVars);
@@ -552,7 +564,16 @@ export const TennisAssistantWidget: React.FC<TennisAssistantWidgetProps> = ({
     // Step 4: Comprehensive Club & Tutorial Fallback adhering to personality
     if (!replyText) {
       const sollStunden = settings?.requiredWorkDutyHours ?? 10;
-      replyText = `Dazu hob i im Handbuch leider nix g'funden – frag am besten kurz direkt beim Sportwart oder beim Vorstand nach.\n\nIn unserem **Vereins-Handbuch** findest du alle wichtigen Regeln und Abläufe:\n\n• **Plätze reservieren:** Einzel 60 Min, Doppel bis 120 Min. Es muss immer ein Partner, ein Gast oder die Ballmaschine eingetragen sein.\n• **Gastspiele:** Keine Barzahlung auf der Anlage – die Abrechnung erfolgt bequem am Saisonende per SEPA-Lastschrift.\n• **Meisterschaft:** Bei 1:1 Sätzen wird kein 3. Satz gespielt, sondern direkt ein Match-Tiebreak bis 10 Punkte.\n• **Arbeitseinsätze:** ${sollStunden} Sollstunden pro Saison (Übersicht und Einreichung im Menü *Arbeitseinsätze*).\n• **Platzpflege:** Nach dem Spiel kreisförmig abziehen, Linien säubern und wässern (keine Pfützen wegschieben).\n\nFrag mi gerne zu einem dieser Bereiche genauer! 🎾`;
+      const configuredEquipment = Array.isArray(settings?.equipmentList)
+        ? settings.equipmentList.map((item: any) => String(item || '').trim()).filter(Boolean)
+        : [];
+      const hasClubEquipment =
+        configuredEquipment.length > 0 ||
+        (settings?.reservationRules?.availableBallMachines ?? 0) > 0;
+      const coplayerRuleText = hasClubEquipment
+        ? 'Es muss immer ein Partner, ein Gast oder verfügbare Vereinsausrüstung eingetragen sein.'
+        : 'Es muss immer ein Partner oder ein Gast eingetragen sein.';
+      replyText = `Dazu hob i im Handbuch leider nix g'funden – frag am besten kurz direkt beim Sportwart oder beim Vorstand nach.\n\nIn unserem **Vereins-Handbuch** findest du alle wichtigen Regeln und Abläufe:\n\n• **Plätze reservieren:** Einzel 60 Min, Doppel bis 120 Min. ${coplayerRuleText}\n• **Gastspiele:** Keine Barzahlung auf der Anlage – die Abrechnung erfolgt bequem am Saisonende per SEPA-Lastschrift.\n• **Meisterschaft:** Bei 1:1 Sätzen wird kein 3. Satz gespielt, sondern direkt ein Match-Tiebreak bis 10 Punkte.\n• **Arbeitseinsätze:** ${sollStunden} Sollstunden pro Saison (Übersicht und Einreichung im Menü *Arbeitseinsätze*).\n• **Platzpflege:** Nach dem Spiel kreisförmig abziehen, Linien säubern und wässern (keine Pfützen wegschieben).\n\nFrag mi gerne zu einem dieser Bereiche genauer! 🎾`;
     }
 
     // Enforce Rule 1: First answer must start with "Servus {{VORNAME}}!" (or "Servus!")

@@ -59,7 +59,18 @@ export function buildClubAssistantContext(options: AssistantContextOptions = {})
   const singleDuration = rules.maxDurationMinutesSingle ?? 60;
   const doubleDuration = rules.maxDurationMinutesDouble ?? 120;
   const cancelDeadline = rules.cancellationDeadlineMinutes ?? 30;
-  const ballMachinesCount = rules.availableBallMachines ?? 1;
+  const configuredEquipment = Array.isArray(settings.equipmentList)
+    ? settings.equipmentList.map((item) => String(item || '').trim()).filter(Boolean)
+    : [];
+  const equipmentBallMachineCount = configuredEquipment.filter((item) => {
+    const lower = item.toLowerCase();
+    return lower.includes('ballmaschine') || lower.includes('ball machine');
+  }).length;
+  const ballMachinesCount =
+    equipmentBallMachineCount > 0
+      ? equipmentBallMachineCount
+      : Math.max(0, Number(rules.availableBallMachines ?? 0) || 0);
+  const hasEquipment = configuredEquipment.length > 0 || ballMachinesCount > 0;
 
   // 3. Arbeitseinsätze
   const isArbeitseinsaetzeActive = settings.modules?.arbeitseinsaetze !== false;
@@ -77,7 +88,7 @@ export function buildClubAssistantContext(options: AssistantContextOptions = {})
   let context = `=== DYNAMISCHE VEREINS-KONFIGURATION & ECHTZEIT-REGELN ===
 • Verein: ${clubName} (${settings.city ? settings.city : 'Tennisanlage'})
 • Plätze: ${courts.length} Plätze (${courts.join(', ')})
-• Ballmaschine: ${ballMachinesCount > 0 ? `${ballMachinesCount} Ballmaschine(n) vorhanden (im Buchungsfenster per Häkchen zubuchbar)` : 'Keine Ballmaschine verfügbar'}
+• Ausrüstung: ${configuredEquipment.length > 0 ? configuredEquipment.join(', ') : (ballMachinesCount > 0 ? `${ballMachinesCount} Ballmaschine(n) vorhanden` : 'Keine buchbare Ausrüstung hinterlegt')}
 
 GÄSTE & GASTSPIELE:
 • Gastgebühr: ${guestFeeText}
@@ -89,7 +100,7 @@ PLATZRESERVIERUNG & REGELN:
 • Spieldauer Einzel: ${singleDuration} Minuten (Standard: 60 Minuten).
 • Spieldauer Doppel: Bis zu ${doubleDuration} Minuten (im Dropdown "Bis" wählbar).
 • Stornierung: Bis zu ${cancelDeadline} Minuten vor Spielbeginn kostenlos über das Buchungsfenster möglich.
-• Mindestbelegung: Mindestens 1 Mitspieler (Partner), 1 Gast oder die Ballmaschine erforderlich. Reines Alleintraining ohne Ballmaschine blockiert das System.
+• Mindestbelegung: ${hasEquipment ? 'Mindestens 1 Mitspieler (Partner), 1 Gast oder verfügbare Vereinsausrüstung erforderlich.' : 'Mindestens 1 Mitspieler (Partner) oder 1 Gast erforderlich. Reine Alleinbuchungen blockiert das System.'}
 
 ARBEITSEINSÄTZE (GEMEINSCHAFTSSTUNDEN):
 • Status Modul: ${isArbeitseinsaetzeActive ? 'Aktiviert' : 'Deaktiviert'}

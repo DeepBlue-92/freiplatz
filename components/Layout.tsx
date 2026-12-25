@@ -682,7 +682,7 @@ const Layout: React.FC<LayoutProps> = ({
                   {onPerformLogin ? (
                     <form
                       onSubmit={handleInlineLogin}
-                      className="hidden lg:flex items-center gap-2 transition-all"
+                      className="relative hidden lg:flex items-center gap-2 transition-all"
                     >
                       <div className="relative flex items-center">
                         <User className="w-3.5 h-3.5 text-white/50 absolute left-2.5 pointer-events-none" />
@@ -739,9 +739,18 @@ const Layout: React.FC<LayoutProps> = ({
                       </button>
 
                       {inlineLoginError && (
-                        <span className="text-[11px] font-semibold text-rose-200 bg-rose-600/90 px-2.5 py-1 rounded-full whitespace-nowrap shadow-sm border border-rose-400/40 animate-in fade-in zoom-in-95 duration-200">
-                          {inlineLoginError}
-                        </span>
+                        <div className="absolute top-full right-0 mt-2 z-50 w-80 max-w-[90vw] bg-rose-700 text-white text-xs font-semibold leading-relaxed px-3.5 py-2.5 rounded-xl shadow-xl border border-rose-400/50 flex items-start gap-2 animate-in fade-in slide-in-from-top-1 duration-200 whitespace-normal break-words">
+                          <i className="fa-solid fa-triangle-exclamation text-rose-200 mt-0.5 shrink-0"></i>
+                          <span className="flex-1">{inlineLoginError}</span>
+                          <button
+                            type="button"
+                            onClick={() => setInlineLoginError(null)}
+                            className="text-rose-200 hover:text-white cursor-pointer shrink-0 leading-none px-1"
+                            aria-label="Fehlermeldung schließen"
+                          >
+                            ×
+                          </button>
+                        </div>
                       )}
                     </form>
                   ) : null}

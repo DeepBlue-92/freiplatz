@@ -827,7 +827,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const canBookHobbyLeague = isLeagueEnabledInClub && hasHobbyLeagueOptIn;
 
   // Multi-facility state for booking slider
-  const [selectedFacilityClubId, setSelectedFacilityClubId] = useState<string>(settings?.vereinsId || 'sv-neuhausen');
+  const [selectedFacilityClubId, setSelectedFacilityClubId] = useState<string>(settings?.vereinsId || '');
   const [currentFacilitySettings, setCurrentFacilitySettings] = useState<ClubSettings | undefined>(settings);
   const [currentFacilityBookings, setCurrentFacilityBookings] = useState<Booking[]>(bookings);
   const [systemClubs, setSystemClubs] = useState<any[]>([]);
@@ -847,7 +847,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [showGuestPriceRules, setShowGuestPriceRules] = useState<boolean>(false);
   const [sendEditNotification, setSendEditNotification] = useState<boolean>(true);
   const effectiveNotificationClubId =
-    selectedFacilityClubId || settings?.vereinsId || currentUser?.vereinsId || "sv-neuhausen";
+    selectedFacilityClubId || settings?.vereinsId || currentUser?.vereinsId || "";
   const effectiveNotificationSettings = currentFacilitySettings || settings;
 
   const [loadedNotificationClubState, setLoadedNotificationClubState] = useState<{
@@ -944,49 +944,35 @@ const Dashboard: React.FC<DashboardProps> = ({
     return () => unsub();
   }, []);
 
-  // Dynamic equipment resources from settings or default fallback
+  // Dynamic equipment resources from club settings only (no hardcoded fallback)
   const availableEquipmentResources: EquipmentResource[] = useMemo(() => {
-    if (
-      settings?.equipmentList &&
-      Array.isArray(settings.equipmentList) &&
-      settings.equipmentList.length > 0
-    ) {
-      return settings.equipmentList.map((item, idx) => {
-        const translated = getTenantTranslation(item, "equipment", settings, i18n.language);
-        return {
-          id: `eq_${idx}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`,
-          name: translated,
-          nameKey: item,
-        };
-      });
+    if (Array.isArray(settings?.equipmentList)) {
+      return settings.equipmentList
+        .map((item) => String(item || "").trim())
+        .filter(Boolean)
+        .map((item, idx) => {
+          const translated = getTenantTranslation(item, "equipment", settings, i18n.language);
+          return {
+            id: `eq_${idx}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`,
+            name: translated,
+            nameKey: item,
+          };
+        });
     }
 
-    if (
-      (reservationRules as any)?.equipmentResources &&
-      Array.isArray((reservationRules as any).equipmentResources) &&
-      (reservationRules as any).equipmentResources.length > 0
-    ) {
-      return (reservationRules as any).equipmentResources;
+    if (Array.isArray((reservationRules as any)?.equipmentResources)) {
+      return (reservationRules as any).equipmentResources.filter(
+        (res: EquipmentResource) =>
+          Boolean(res && (String(res.name || "").trim() || String(res.nameKey || "").trim()))
+      );
     }
 
-    const maxMachines = reservationRules?.availableBallMachines ?? 1;
-    const list: EquipmentResource[] = [];
-    if (maxMachines === 1) {
-      list.push({ id: "ballmachine_1", name: t("equipment.ballMachine"), nameKey: "equipment.ballMachine" });
-    } else if (maxMachines > 1) {
-      for (let i = 1; i <= maxMachines; i++) {
-        list.push({ id: `ballmachine_${i}`, name: `${t("equipment.ballMachine")} ${i}`, nameKey: `equipment.ballMachine${i}` });
-      }
-    }
-    list.push({ id: "ball_basket", name: t("equipment.ballBasket"), nameKey: "equipment.ballBasket" });
-    return list;
+    return [];
   }, [
     settings?.equipmentList,
     settings?.i18n,
     i18n.language,
-    reservationRules?.availableBallMachines,
     (reservationRules as any)?.equipmentResources,
-    t,
   ]);
 
   // Track resources currently in use during the selected slot on other courts
@@ -1047,11 +1033,6 @@ const Dashboard: React.FC<DashboardProps> = ({
     let sourceClubs: any[] = [];
     if (systemClubs && systemClubs.length > 0) {
       sourceClubs = systemClubs.filter(isClubLigaActive);
-    } else {
-      sourceClubs = [
-        { id: 'sv-neuhausen', vereinsId: 'sv-neuhausen', clubName: 'SV Neuhausen' },
-        { id: 'djk-furth', vereinsId: 'djk-furth', clubName: 'DJK Furth' },
-      ];
     }
 
     sourceClubs.forEach((c) => {
@@ -1124,14 +1105,14 @@ const Dashboard: React.FC<DashboardProps> = ({
       }
     });
 
-    const currentCanonical = getCanonicalClubId(settings?.vereinsId || 'sv-neuhausen');
+    const currentCanonical = getCanonicalClubId(settings?.vereinsId || '');
     if (map.size === 0 && currentCanonical && !['super-admin', 'system'].includes(currentCanonical)) {
       const known = KNOWN_CLUBS_STAMMDATEN[currentCanonical];
       map.set(currentCanonical, {
         id: currentCanonical,
         vereinsId: currentCanonical,
-        clubName: settings?.clubName || known?.clubName || 'SV Neuhausen',
-        name: settings?.clubName || known?.clubName || 'SV Neuhausen',
+        clubName: settings?.clubName || known?.clubName || currentCanonical,
+        name: settings?.clubName || known?.clubName || currentCanonical,
         logoUrl: settings?.logoUrl || settings?.headerLogoUrl || known?.logoUrl,
       });
     }
@@ -1148,7 +1129,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   // Sync selected club when modal opens or settings change
   useEffect(() => {
     if (isModalOpen) {
-      setSelectedFacilityClubId(settings?.vereinsId || 'sv-neuhausen');
+      setSelectedFacilityClubId(settings?.vereinsId || '');
     }
   }, [isModalOpen, settings?.vereinsId]);
 
@@ -1164,7 +1145,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   useEffect(() => {
     if (!selectedFacilityClubId) return;
 
-    const currentNorm = String(settings?.vereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
+    const currentNorm = String(settings?.vereinsId || '').toLowerCase().replace(/\s/g, '');
     const selNorm = String(selectedFacilityClubId).toLowerCase().replace(/\s/g, '');
 
     if (selNorm === currentNorm) {
@@ -2802,7 +2783,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   const confirmAction = async () => {
     if (!selectedSlot) return;
     const courtToBook = selectedCourtInModal || selectedSlot.court || "Platz 1";
-    const currentNorm = String(settings?.vereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
+    const currentNorm = String(settings?.vereinsId || '').toLowerCase().replace(/\s/g, '');
     const selNorm = String(selectedFacilityClubId).toLowerCase().replace(/\s/g, '');
     const isCurrentClub = selNorm === currentNorm;
 
@@ -2871,7 +2852,9 @@ const Dashboard: React.FC<DashboardProps> = ({
         const hasMachine = hasBallMachine === true || selectedResourceIds.length > 0;
         if (!hasCoplayer && !hasGuest && !hasMachine) {
           setError(
-            "Buchungsregel: Du musst mindestens einen Mitspieler (Partner), einen Gast oder Ausrüstung auswählen.",
+            availableEquipmentResources.length > 0
+              ? "Buchungsregel: Du musst mindestens einen Mitspieler (Partner), einen Gast oder Ausrüstung auswählen."
+              : "Buchungsregel: Du musst mindestens einen Mitspieler (Partner) oder einen Gast auswählen.",
           );
           return;
         }
@@ -3027,7 +3010,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
 
     const courtToBook = selectedCourtInModal || selectedSlot.court || "Platz 1";
-    const currentNorm = String(settings?.vereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
+    const currentNorm = String(settings?.vereinsId || '').toLowerCase().replace(/\s/g, '');
     const selNorm = String(selectedFacilityClubId).toLowerCase().replace(/\s/g, '');
     const isCurrentClub = selNorm === currentNorm;
 
@@ -3846,10 +3829,16 @@ const Dashboard: React.FC<DashboardProps> = ({
               setIsInlineLoggingIn(true);
               onDirectBookingLoginIntentChange?.(true);
               try {
+                const targetClubId = settings?.vereinsId || settings?.id || "";
+                if (!targetClubId) {
+                  onDirectBookingLoginIntentChange?.(false);
+                  setInlineLoginError("Kein Verein ausgewählt. Bitte öffne die Seite über den Link deines Vereins.");
+                  return;
+                }
                 const loggedInUser = await loginWithUsername(
                   inlineUsername,
                   inlinePassword,
-                  settings?.vereinsId || settings?.id || "djk-furth"
+                  targetClubId
                 );
                 const pending = pendingBookingSlot;
                 if (pending) {
@@ -6003,10 +5992,16 @@ const Dashboard: React.FC<DashboardProps> = ({
                         setIsInlineLoggingIn(true);
                         onDirectBookingLoginIntentChange?.(true);
                         try {
+                          const targetClubId = settings?.vereinsId || settings?.id || "";
+                          if (!targetClubId) {
+                            onDirectBookingLoginIntentChange?.(false);
+                            setInlineLoginError("Kein Verein ausgewählt. Bitte öffne die Seite über den Link deines Vereins.");
+                            return;
+                          }
                           const loggedInUser = await loginWithUsername(
                             inlineUsername,
                             inlinePassword,
-                            settings?.id || "djk-furth"
+                            targetClubId
                           );
                           if (onPublicLoginSuccess) {
                             onPublicLoginSuccess(loggedInUser);

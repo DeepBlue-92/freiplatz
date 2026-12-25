@@ -24,6 +24,7 @@ interface SuperAdminUserPurgeTabProps {
   globalBackups?: any[];
   onRefreshData?: () => void;
   onLoginAs?: (user: User, targetClubId?: string) => void;
+  onOpenDuplicateScanner?: () => void;
 }
 
 export default function SuperAdminUserPurgeTab({
@@ -35,6 +36,7 @@ export default function SuperAdminUserPurgeTab({
   globalBackups = [],
   onRefreshData,
   onLoginAs,
+  onOpenDuplicateScanner,
 }: SuperAdminUserPurgeTabProps) {
   const { t } = useTranslation();
   // --- Search & Filters ---
@@ -823,6 +825,7 @@ export default function SuperAdminUserPurgeTab({
         <SuperAdminCreateUserModal 
           onClose={() => setShowCreateUserModal(false)}
           clubs={activeClubs}
+          onOpenDuplicateScanner={onOpenDuplicateScanner}
           onUserCreated={() => {
             setShowCreateUserModal(false);
             showToast(t("superadmin.userCreatedSuccess", "Benutzer erfolgreich angelegt"), "success");

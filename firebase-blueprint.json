@@ -187,6 +187,38 @@
         "vereinsId": { "type": "string", "maxLength": 128 }
       },
       "required": ["week", "slots", "updatedAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Global unique username reservation mapping one normalized login name to a single canonical user document ID.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9._\\-@]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "reserved", "legacy"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["username", "userId", "tenantId", "status", "updatedAt"]
+    },
+    "AuthConflict": {
+      "title": "AuthConflict",
+      "description": "Login and legacy duplicate conflict log reviewed by Super-Admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "username": { "type": "string", "maxLength": 128 },
+        "conflictType": { "type": "string", "enum": ["duplicate_docs", "auth_email_mismatch", "legacy_migration_blocked", "orphaned_auth_suspect", "username_registry_mismatch"] },
+        "docIds": { "type": "array" },
+        "primaryDocId": { "type": "string", "maxLength": 128 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "firstSeenAt": { "type": "string", "maxLength": 64 },
+        "lastSeenAt": { "type": "string", "maxLength": 64 },
+        "resolvedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "username", "conflictType", "status", "lastSeenAt"]
     }
   },
   "firestore": {
@@ -255,7 +287,7 @@
       "description": "Live championship tournament instances with participants, groups, matches and audit log transactions."
     },
     "vereine/{vereinsId}/championships/{championshipId}": {
-      "schema": { "title": "ChampionshipInstance", "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } } },
+      "schema": { "title": "ChampionshipInstance", "type": "object", "properties": { "id": { "type": "string" } , "title": { "type": "string" } } },
       "description": "Championship instances and nested subcollections."
     },
     "vereine/{vereinsId}/settings/landing_page": {
@@ -265,6 +297,14 @@
     "public_weeks/{weekId}": {
       "schema": { "$ref": "#/entities/PublicWeek" },
       "description": "Anonymized weekly court schedule snapshots containing no personal player data."
+    },
+    "usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Global unique username registry preventing cross-club duplicates and race conditions without exposing PII."
+    },
+    "system_auth_conflicts/{conflictId}": {
+      "schema": { "$ref": "#/entities/AuthConflict" },
+      "description": "Server-logged login and legacy duplicate conflict records accessible strictly to Super-Admins."
     }
   }
 }

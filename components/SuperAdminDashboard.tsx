@@ -32,6 +32,7 @@ import {
 } from "../services/db";
 import { Role, User, Booking, Person, Mitgliedschaft, LeagueConfigVersion, LeagueMatch, DynamicLeague } from "../types";
 import { findSystemDuplicates, mergePersons, DuplicatePair, getIgnoredDuplicatePairs, ignoreDuplicatePair } from "../services/duplicateDetection";
+import UnifiedDuplicateCenter from "./admin/UnifiedDuplicateCenter";
 import { checkLeagueMergeConflicts, recalculateLeaguePointsFrom, LEAGUE_MATCHES_COLLECTION } from "../services/league";
 import {
   getLeagueConfigVersions,
@@ -1893,335 +1894,46 @@ export default function SuperAdminDashboard({
               /* DUBLETTENERKENNUNG UND ZUSAMMENFÜHRUNG (SUPER-ADMIN ONLY) */
               <div className="space-y-6 font-sans">
                 <div className="bg-white border-2 border-slate-200 rounded-2xl p-6 shadow-sm space-y-6">
-                  {/* Header & Filters */}
-                  <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-200 pb-5">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-[#e47726] text-lg shrink-0">
-                        <i className="fa-solid fa-users"></i>
-                      </div>
-                      <div>
-                        <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
-                          {t("superadmin.duplicatesTitle", "Dublettenerkennung")}
-                        </h2>
-                        <p className="text-xs text-slate-500 font-medium leading-relaxed mt-0.5 max-w-3xl">
-                          {t("superadmin.duplicatesSubtitle", "Systemweite Analyse zur Identifikation mehrfach angelegter Personen. Vereine verwalten nur Mitgliedschaften. Als Superadmin kannst du identische Personen manuell zusammenführen.")}
-                        </p>
-                      </div>
+                  {/* Header */}
+                  <div className="flex items-center gap-3 border-b border-slate-200 pb-4">
+                    <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-[#e47726] text-lg shrink-0">
+                      <i className="fa-solid fa-users"></i>
                     </div>
-
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0">
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                          {t("superadmin.relevance", "Relevanz:")}
-                        </label>
-                        <select
-                          value={duplicateFilterLevel}
-                          onChange={(e) => setDuplicateFilterLevel(e.target.value)}
-                          className="bg-white border-2 border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#e47726] font-sans font-medium"
-                        >
-                          <option value="all">{t("superadmin.allRelevanceLevels", "Alle Relevanzstufen")} ({allSystemDuplicates.length})</option>
-                          <option value="very_high">{t("superadmin.veryHighMatch", "Sehr hohe Übereinstimmung (≥85%)")}</option>
-                          <option value="high">{t("superadmin.highMatch", "Hohe Übereinstimmung (65-84%)")}</option>
-                          <option value="medium">{t("superadmin.mediumMatch", "Mittlere Übereinstimmung (40-64%)")}</option>
-                        </select>
-                      </div>
-                      
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                          {t("superadmin.type", "Typ:")}
-                        </label>
-                        <select
-                          value={duplicateTenantFilter}
-                          onChange={(e) => setDuplicateTenantFilter(e.target.value as "all" | "intra" | "cross")}
-                          className="bg-white border-2 border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:border-[#e47726] font-sans font-medium"
-                        >
-                          <option value="all">{t("superadmin.allTypes", "Alle Typen")}</option>
-                          <option value="intra">{t("superadmin.intraTenant", "Intra-Tenant (Selber Verein)")}</option>
-                          <option value="cross">{t("superadmin.crossTenant", "Cross-Tenant (Unterschiedl. Vereine)")}</option>
-                        </select>
-                      </div>
+                    <div>
+                      <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
+                        {t("superadmin.duplicatesTitle", "Dublettenerkennung")}
+                      </h2>
+                      <p className="text-xs text-slate-500 font-medium leading-relaxed mt-0.5 max-w-3xl">
+                        {t("superadmin.duplicatesSubtitle", "Systemweite Übersicht über doppelte Login-Namen, ähnliche Personen, offene Anmeldekonflikte und Datenbank-Altartefakte – kompakt filterbar und direkt aufklappbar.")}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Batch Selection & Pagination Info Bar */}
-                  {filteredDuplicates.length > 0 && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-700">
-                        <span className="bg-white text-slate-800 px-3 py-1 rounded-lg border border-slate-200 shadow-2xs">
-                          <i className="fa-solid fa-list-ol mr-1.5 text-slate-400"></i>
-                          {t("superadmin.filteredCount", "Gefiltert:")} <strong>{filteredDuplicates.length}</strong> {t("superadmin.of", "von")} <strong>{allSystemDuplicates.length}</strong> {t("superadmin.ofPairs", "Paarungen")}
-                        </span>
-                        <span className="bg-orange-50 text-orange-800 px-3 py-1 rounded-lg border border-orange-200">
-                          <i className="fa-solid fa-eye mr-1.5 text-[#e47726]"></i>
-                          {t("superadmin.showing", "Anzeige:")} <strong>{(currentPage - 1) * 30 + 1} - {Math.min(currentPage * 30, filteredDuplicates.length)}</strong> ({t("superadmin.pageOf", "Seite")} {currentPage} {t("superadmin.of", "von")} {totalPages})
-                        </span>
-                        {selectedPairIds.length > 0 && (
-                          <span className="bg-purple-50 text-purple-800 px-3 py-1 rounded-lg border border-purple-200 font-black">
-                            <i className="fa-solid fa-check-square mr-1.5 text-purple-600"></i>
-                            {t("superadmin.selectedCount", "{count} ausgewählt").replace("{count}", String(selectedPairIds.length))}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          onClick={toggleSelectAllPage}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold border bg-white border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shadow-2xs"
-                        >
-                          {isAllPageSelected ? t("superadmin.deselectPage", "Seite abwählen") : t("superadmin.selectPage", "Diese Seite auswählen (30)")}
-                        </button>
-                        <button
-                          onClick={toggleSelectAllFiltered}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold border bg-white border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shadow-2xs"
-                        >
-                          {isAllFilteredSelected ? t("superadmin.deselectAllFiltered", "Alle abwählen") : `${t("superadmin.selectAllFiltered", "Alle gefilterten auswählen")} (${filteredDuplicates.length})`}
-                        </button>
-
-                        {selectedPairIds.length > 0 && (
-                          <button
-                            onClick={handleBatchMergeClick}
-                            disabled={batchLoading}
-                            className="bg-[#e47726] hover:bg-[#c8631b] disabled:opacity-50 text-white px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer border border-[#e47726]"
-                          >
-                            {batchLoading ? (
-                              <i className="fa-solid fa-circle-notch fa-spin"></i>
-                            ) : (
-                              <i className="fa-solid fa-layer-group"></i>
-                            )}
-                            {t("superadmin.batchMergeBtn", "Auswahl zusammenführen")} ({selectedPairIds.length})
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Batch Progress Bar Indicator */}
-                  {batchProgress && (
-                    <div className="bg-white border-2 border-orange-200/80 rounded-2xl p-5 shadow-sm space-y-3 animate-in fade-in duration-200">
-                      <div className="flex justify-between items-center text-xs font-black uppercase tracking-wider">
-                        <span className="flex items-center gap-2 text-[#e47726]">
-                          <i className="fa-solid fa-spinner fa-spin text-sm"></i>
-                          {t("superadmin.batchProcessingRunning", "Stapelverarbeitung läuft...")}
-                        </span>
-                        <span className="font-mono text-slate-700 text-xs font-bold bg-orange-50/80 px-2.5 py-1 rounded-lg border border-orange-200/60 shadow-2xs">
-                          {batchProgress.current} / {batchProgress.total} ({Math.round((batchProgress.current / batchProgress.total) * 100)}%)
-                        </span>
-                      </div>
-                      <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden border border-slate-200/80 p-0.5">
-                        <div
-                          className="bg-[#e47726] h-full rounded-full transition-all duration-300 shadow-xs"
-                          style={{ width: `${Math.max(5, (batchProgress.current / batchProgress.total) * 100)}%` }}
-                        ></div>
-                      </div>
-                      <p className="text-xs text-slate-600 font-medium leading-relaxed flex items-center gap-2">
-                        <i className="fa-solid fa-gear fa-spin text-slate-400 text-[10px]"></i>
-                        {batchProgress.message}
-                      </p>
-                    </div>
-                  )}
-
-                  {filteredDuplicates.length === 0 ? (
-                    <div className="bg-white border-2 border-dashed border-slate-200 rounded-2xl p-10 text-center space-y-3">
-                      <div className="w-12 h-12 bg-orange-50 text-[#e47726] rounded-2xl flex items-center justify-center mx-auto text-xl">
-                        <i className="fa-solid fa-user-check"></i>
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-700">{t("superadmin.noDuplicatesFound", "Keine potentiellen Dubletten gefunden")}</h3>
-                      <p className="text-xs text-slate-500 max-w-md mx-auto">
-                        {t("superadmin.duplicatesEmptyDesc", "Alle aktuell registrierten Personen weisen eindeutige Stammdaten auf.")}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {paginatedDuplicates.map((pair) => {
-                        const isSelected = selectedPairIds.includes(pair.id);
-                        const levelColor =
-                          pair.score >= 85
-                            ? "bg-rose-100 text-rose-800 border-rose-200"
-                            : pair.score >= 65
-                            ? "bg-amber-100 text-amber-800 border-amber-200"
-                            : "bg-blue-100 text-blue-800 border-blue-200";
-
-                        const isIntraTenant = pair.membershipsA.some(ma => pair.membershipsB.some(mb => ma.vereinId === mb.vereinId)) || (pair.personA.vereinsId && pair.personB.vereinsId && pair.personA.vereinsId === pair.personB.vereinsId);
-
-                        return (
-                          <div
-                            key={pair.id}
-                            className={`bg-white border-2 rounded-2xl p-5 shadow-sm space-y-4 transition-all ${
-                              isSelected ? "border-[#e47726] ring-2 ring-orange-500/20 bg-orange-50/10" : "border-slate-200 hover:border-slate-300"
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                              <div className="flex items-center gap-3">
-                                {/* Checkbox for pair */}
-                                <label
-                                  onClick={(e) => e.stopPropagation()}
-                                  className={`flex items-center gap-2 px-3 py-1 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
-                                    isSelected
-                                      ? "bg-[#e47726] text-white border-[#e47726]"
-                                      : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => toggleSelectPair(pair.id)}
-                                    className="w-4 h-4 accent-[#e47726] rounded cursor-pointer font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                                  />
-                                  <span>{isSelected ? t("superadmin.selectedBadge", "Ausgewählt") : t("superadmin.selectPair", "Auswählen")}</span>
-                                </label>
-
-                                <span className={`px-3 py-1 rounded-full text-xs font-black uppercase border ${levelColor}`}>
-                                  {pair.level} ({pair.score}%)
-                                </span>
-                                {isIntraTenant ? (
-                                  <span className="px-3 py-1 rounded-full text-xs font-black uppercase border bg-purple-100 text-purple-800 border-purple-200" title={t("superadmin.intraTenantTitle", "Beide Profile sind mindestens in einem identischen Verein registriert.")}>
-                                    <i className="fa-solid fa-house-user mr-1"></i> {t("superadmin.intraTenantBadge", "Intra-Tenant")}
-                                  </span>
-                                ) : (
-                                  <span className="px-3 py-1 rounded-full text-xs font-black uppercase border bg-slate-100 text-slate-800 border-slate-200" title={t("superadmin.crossTenantTitle", "Profile stammen aus vollkommen unterschiedlichen Vereinen.")}>
-                                    <i className="fa-solid fa-globe mr-1"></i> {t("superadmin.crossTenantBadge", "Cross-Tenant")}
-                                  </span>
-                                )}
-                                <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-500">
-                                  <span>{t("superadmin.criteriaPrefix", "Übereinstimmende Kriterien:")}</span>
-                                  {pair.matchedFields.map((f, idx) => (
-                                    <span key={idx} className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-bold text-[10px]">
-                                      {f}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => handleIgnorePair(pair)}
-                                  disabled={ignoreLoadingId === pair.id || batchLoading}
-                                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 border border-slate-200 flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                                >
-                                  {ignoreLoadingId === pair.id ? (
-                                    <i className="fa-solid fa-spinner fa-spin"></i>
-                                  ) : (
-                                    <i className="fa-solid fa-eye-slash"></i>
-                                  )}
-                                  {t("superadmin.notADuplicate", "Kein Duplikat")}
-                                </button>
-                                <button
-                                  disabled={mergeLoadingId === pair.id || batchLoading}
-                                  onClick={() => handlePreCheckMerge(pair, pairMergeTargets[pair.id] || pair.personA.id)}
-                                  className="bg-[#e47726] hover:bg-[#c8631b] disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-95 border border-[#e47726] flex items-center gap-2 cursor-pointer"
-                                >
-                                  {mergeLoadingId === pair.id ? (
-                                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                  ) : (
-                                    <i className="fa-solid fa-code-merge"></i>
-                                  )}
-                                  {t("superadmin.mergePersons", "Personen zusammenführen")}
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                              {/* Person A */}
-                              <div 
-                                className={`rounded-xl p-4 border-2 transition-all cursor-pointer ${
-                                  (pairMergeTargets[pair.id] || pair.personA.id) === pair.personA.id
-                                    ? "bg-orange-50/40 border-[#e47726] shadow-sm"
-                                    : "bg-slate-50 border-slate-200 hover:border-slate-300"
-                                }`}
-                                onClick={() => setPairMergeTargets(prev => ({ ...prev, [pair.id]: pair.personA.id }))}
-                              >
-                                <div className="flex items-center justify-between font-bold text-slate-700 border-b border-slate-200/60 pb-2 mb-2">
-                                  <div className="flex items-center gap-2">
-                                    <input className="w-4 h-4 accent-[#e47726] font-sans font-medium"
-                                      type="radio"
-                                      checked={(pairMergeTargets[pair.id] || pair.personA.id) === pair.personA.id}
-                                      onChange={() => setPairMergeTargets(prev => ({ ...prev, [pair.id]: pair.personA.id }))}
-                                    />
-                                    <span className="text-slate-900 font-black text-sm">
-                                      {pair.personA.firstName} {pair.personA.lastName}
-                                    </span>
-                                  </div>
-                                  <span className="font-mono text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded">
-                                    ID: {pair.personA.id}
-                                  </span>
-                                </div>
-                                <div className="space-y-1 text-slate-600">
-                                  <p><strong>{t("superadmin.emailLabel", "E-Mail:")}</strong> {pair.personA.is_placeholder_email || (pair.personA.email && pair.personA.email.startsWith("no-email.") && pair.personA.email.endsWith("@internal.app")) ? t("superadmin.noEmailProvided", "[Keine E-Mail hinterlegt]") : (pair.personA.email || t("superadmin.noEmailProvided", "[Keine E-Mail hinterlegt]"))}</p>
-                                  <p><strong>{t("superadmin.phoneLabel", "Telefon:")}</strong> {pair.personA.phone || t("superadmin.noPhoneProvided", "(Keine)")}</p>
-                                  <p><strong>{t("superadmin.genderLabel", "Geschlecht:")}</strong> {pair.personA.gender === "w" ? t("superadmin.genderWomen", "Damen") : t("superadmin.genderMen", "Herren")}</p>
-                                  <p>
-                                    <strong>{t("superadmin.clubMembershipsLabel", "Mitglied in Vereinen:")}</strong>{" "}
-                                    {pair.membershipsA.length > 0
-                                      ? pair.membershipsA.map((m) => m.vereinId).join(", ")
-                                      : pair.personA.vereinsId || "-"}
-                                  </p>
-                                </div>
-                              </div>
-
-                              {/* Person B */}
-                              <div 
-                                className={`rounded-xl p-4 border-2 transition-all cursor-pointer ${
-                                  (pairMergeTargets[pair.id] || pair.personA.id) === pair.personB.id
-                                    ? "bg-orange-50/40 border-[#e47726] shadow-sm"
-                                    : "bg-slate-50 border-slate-200 hover:border-slate-300"
-                                }`}
-                                onClick={() => setPairMergeTargets(prev => ({ ...prev, [pair.id]: pair.personB.id }))}
-                              >
-                                <div className="flex items-center justify-between font-bold text-slate-700 border-b border-slate-200/60 pb-2 mb-2">
-                                  <div className="flex items-center gap-2">
-                                    <input className="w-4 h-4 accent-[#e47726] font-sans font-medium"
-                                      type="radio"
-                                      checked={(pairMergeTargets[pair.id] || pair.personA.id) === pair.personB.id}
-                                      onChange={() => setPairMergeTargets(prev => ({ ...prev, [pair.id]: pair.personB.id }))}
-                                    />
-                                    <span className="text-slate-900 font-black text-sm">
-                                      {pair.personB.firstName} {pair.personB.lastName}
-                                    </span>
-                                  </div>
-                                  <span className="font-mono text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded">
-                                    ID: {pair.personB.id}
-                                  </span>
-                                </div>
-                                <div className="space-y-1 text-slate-600">
-                                  <p><strong>{t("superadmin.emailLabel", "E-Mail:")}</strong> {pair.personB.is_placeholder_email || (pair.personB.email && pair.personB.email.startsWith("no-email.") && pair.personB.email.endsWith("@internal.app")) ? t("superadmin.noEmailProvided", "[Keine E-Mail hinterlegt]") : (pair.personB.email || t("superadmin.noEmailProvided", "[Keine E-Mail hinterlegt]"))}</p>
-                                  <p><strong>{t("superadmin.phoneLabel", "Telefon:")}</strong> {pair.personB.phone || t("superadmin.noPhoneProvided", "(Keine)")}</p>
-                                  <p><strong>{t("superadmin.genderLabel", "Geschlecht:")}</strong> {pair.personB.gender === "w" ? t("superadmin.genderWomen", "Damen") : t("superadmin.genderMen", "Herren")}</p>
-                                  <p>
-                                    <strong>{t("superadmin.clubMembershipsLabel", "Mitglied in Vereinen:")}</strong>{" "}
-                                    {pair.membershipsB.length > 0
-                                      ? pair.membershipsB.map((m) => m.vereinId).join(", ")
-                                      : pair.personB.vereinsId || "-"}
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Pagination Controls */}
-                      {totalPages > 1 && (
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-slate-200 pt-4 mt-6">
-                          <button
-                            disabled={currentPage === 1}
-                            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                            className="w-full sm:w-auto px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:hover:bg-white cursor-pointer shadow-sm flex items-center justify-center gap-2"
-                          >
-                            <i className="fa-solid fa-chevron-left"></i> {t("superadmin.previous30", "Vorherige 30")}
-                          </button>
-                          <span className="text-xs font-bold text-slate-600">
-                            {t("superadmin.pageOf", "Seite")} {currentPage} {t("superadmin.of", "von")} {totalPages} ({filteredDuplicates.length} {t("superadmin.ofPairs", "Paarungen")})
-                          </span>
-                          <button
-                            disabled={currentPage === totalPages}
-                            onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-                            className="w-full sm:w-auto px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:hover:bg-white cursor-pointer shadow-sm flex items-center justify-center gap-2"
-                          >
-                            {t("superadmin.next30", "Nächste 30")} <i className="fa-solid fa-chevron-right"></i>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <UnifiedDuplicateCenter
+                    allSystemDuplicates={allSystemDuplicates}
+                    filteredDuplicates={filteredDuplicates}
+                    duplicateFilterLevel={duplicateFilterLevel}
+                    onChangeFilterLevel={setDuplicateFilterLevel}
+                    duplicateTenantFilter={duplicateTenantFilter}
+                    onChangeTenantFilter={setDuplicateTenantFilter}
+                    selectedPairIds={selectedPairIds}
+                    onToggleSelectPair={toggleSelectPair}
+                    onToggleSelectAllFiltered={toggleSelectAllFiltered}
+                    isAllFilteredSelected={isAllFilteredSelected}
+                    pairMergeTargets={pairMergeTargets}
+                    onSelectPairTarget={(pairId, targetId) =>
+                      setPairMergeTargets((prev) => ({ ...prev, [pairId]: targetId }))
+                    }
+                    onIgnorePair={handleIgnorePair}
+                    onMergePairClick={(pair) =>
+                      handlePreCheckMerge(pair, pairMergeTargets[pair.id] || pair.personA.id)
+                    }
+                    onBatchMergeClick={handleBatchMergeClick}
+                    ignoreLoadingId={ignoreLoadingId}
+                    mergeLoadingId={mergeLoadingId}
+                    batchLoading={batchLoading}
+                    batchProgress={batchProgress}
+                  />
                 </div>
               </div>
             
@@ -3192,6 +2904,9 @@ export default function SuperAdminDashboard({
                 allLeagueMatches={allLeagueMatches}
                 globalBackups={globalBackups}
                 onLoginAs={onLoginAs}
+                onOpenDuplicateScanner={() => {
+                  setActiveTab("duplicates");
+                }}
               />
             ) : activeTab === "einstellungen" ? (
               <div className="space-y-6">

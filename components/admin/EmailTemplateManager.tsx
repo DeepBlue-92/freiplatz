@@ -79,7 +79,7 @@ interface EmailTemplateManagerProps {
 export const EmailTemplateManager: React.FC<EmailTemplateManagerProps> = ({
   currentUser,
   clubName = "Tennisclub e.V.",
-  currentClubId = "sv-neuhausen",
+  currentClubId = "",
   templates: propTemplates,
   assignments: propAssignments,
   activeEditingId: propActiveEditingId,

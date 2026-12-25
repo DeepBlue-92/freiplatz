@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { getNormalizedVereinsId } from "./db";
+import { getCanonicalClubId } from "../lib/userUtils";
 import {
   recalculateLeaguePointsFrom,
   LEAGUE_MATCHES_COLLECTION,
@@ -18,6 +19,7 @@ import {
   LEAGUE_SEARCHES_COLLECTION,
 } from "./league";
 import { LeagueMatch, Role, Person } from "../types";
+import { releaseUsernameReservation } from "./usernameRegistry";
 
 /**
  * Updates a user's role in a specific club/tenant (e.g. member/player vs. club admin).
@@ -209,27 +211,49 @@ export async function removeUserFromClub(userId: string, vereinId: string): Prom
     const userData = userSnap.data();
     const updates: any = {};
 
-    // Remove from clubs array if present
-    if (Array.isArray(userData.clubs)) {
-      updates.clubs = userData.clubs.filter((c: any) => {
-        const cId = typeof c === "string" ? c : (c.id || c.vereinsId);
-        return cId && getNormalizedVereinsId(cId) !== normId;
-      });
+    const targetCanon = getCanonicalClubId(normId) || normId;
+    const matchesRemovedClub = (raw: any): boolean => {
+      const rawId = typeof raw === "string" ? raw : (raw?.id || raw?.vereinsId || "");
+      const canon = getCanonicalClubId(rawId) || String(rawId).toLowerCase().replace(/\s/g, "");
+      return Boolean(canon) && canon === targetCanon;
+    };
+
+    // Remove from clubs array canonically
+    const remainingClubs = Array.isArray(userData.clubs)
+      ? userData.clubs.filter((c: any) => !matchesRemovedClub(c))
+      : [];
+    updates.clubs = remainingClubs;
+
+    // Remove from clubIds and adminClubIds arrays canonically so no stale access remains
+    if (Array.isArray(userData.clubIds)) {
+      updates.clubIds = userData.clubIds.filter((c: any) => !matchesRemovedClub(c));
+    } else {
+      updates.clubIds = remainingClubs
+        .map((c: any) => String(typeof c === "string" ? c : (c?.vereinsId || c?.id || "")).toLowerCase().replace(/\s/g, ""))
+        .filter(Boolean);
     }
 
-    if (getNormalizedVereinsId(userData.tenantId || userData.vereinsId) === normId) {
-      // Try to find if user has another club membership
+    if (Array.isArray(userData.adminClubIds)) {
+      updates.adminClubIds = userData.adminClubIds.filter((c: any) => !matchesRemovedClub(c));
+    }
+
+    const needsPrimaryReset =
+      matchesRemovedClub(userData.tenantId) ||
+      matchesRemovedClub(userData.vereinsId) ||
+      matchesRemovedClub(userData.clubId);
+
+    if (needsPrimaryReset) {
       let alternateClubId: string | null = null;
 
-      if (Array.isArray(updates.clubs) && updates.clubs.length > 0) {
-        const first = updates.clubs[0];
+      if (remainingClubs.length > 0) {
+        const first = remainingClubs[0];
         alternateClubId = typeof first === "string" ? first : (first.vereinsId || first.id);
       }
 
       if (!alternateClubId) {
         const vereineSnap = await getDocs(collection(db, "vereine"));
         for (const clubDoc of vereineSnap.docs) {
-          if (clubDoc.id === normId) continue;
+          if ((getCanonicalClubId(clubDoc.id) || clubDoc.id) === targetCanon) continue;
           const clubMitglieder = await getDocs(collection(db, "vereine", clubDoc.id, "mitglieder"));
           const matchesUser = clubMitglieder.docs.some(
             (d) => d.id === userId || d.data().personId === userId
@@ -241,16 +265,20 @@ export async function removeUserFromClub(userId: string, vereinId: string): Prom
         }
       }
 
-      if (alternateClubId) {
-        updates.tenantId = alternateClubId;
-        updates.vereinsId = alternateClubId;
-      } else {
-        updates.tenantId = "";
-        updates.vereinsId = "";
+      const nextPrimary = alternateClubId || "";
+      if (!userData.tenantId || matchesRemovedClub(userData.tenantId)) {
+        updates.tenantId = nextPrimary;
+      }
+      if (!userData.vereinsId || matchesRemovedClub(userData.vereinsId)) {
+        updates.vereinsId = nextPrimary;
+      }
+      if (userData.clubId && matchesRemovedClub(userData.clubId)) {
+        updates.clubId = nextPrimary || null;
       }
     }
 
     if (Object.keys(updates).length > 0) {
+      updates.updatedAt = new Date().toISOString();
       await updateDoc(userRef, updates);
     }
   }
@@ -385,6 +413,10 @@ export async function purgeUserAccount(
   // 4. Delete user doc from `users`
   if (userSnap.exists()) {
     await deleteDoc(userRef);
+    const oldUsername = userData?.username || userData?.name || "";
+    if (oldUsername) {
+      await releaseUsernameReservation(oldUsername, userId).catch(() => {});
+    }
   }
 
   // 5. Recalculate league points if necessary

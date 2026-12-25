@@ -33,6 +33,11 @@ import {
   isUsernameTakenGlobally,
 } from "../services/db";
 import { syncPublicWeekDocuments, getISOWeekString } from "../services/publicWeekSync";
+import {
+  checkUsernameAvailabilityGlobal,
+  UsernameConflictResult,
+} from "../services/usernameRegistry";
+import UsernameConflictModal from "./admin/UsernameConflictModal";
 import { getLocalizedSlugForView } from "../utils/routeHelper";
 import { getUniqueLockReasons, getTenantTranslation } from "../services/tenantTranslations";
 import { calculateAge } from "../utils/playerHelper";
@@ -296,7 +301,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   const { t, i18n } = useTranslation();
   const confirm = useConfirm();
   const translateCourt = (c: string) => getTenantTranslation(c, "courts", settings, i18n?.language);
-  const currentClubId = settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen";
+  const currentClubId = settings?.vereinsId || settings?.id || currentUser.vereinsId || "";
   const [currentTab, setCurrentTab] = useState<
     | "allgemein"
     | "navigation"
@@ -522,7 +527,9 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
 
   useEffect(() => {
     let isMounted = true;
-    loadClubEmailTemplatesData(settings.vereinsId || "sv-neuhausen")
+    const activeClubId = settings?.vereinsId || settings?.id || "";
+    if (!activeClubId) return;
+    loadClubEmailTemplatesData(activeClubId)
       .then((data) => {
         if (!isMounted) return;
         setClubEmailStatus({
@@ -551,8 +558,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
     setActiveActionMenuUserId(null);
     let tmpl: EmailTemplate | null = null;
     try {
-      const clubData = await loadClubEmailTemplatesData(settings.vereinsId || "sv-neuhausen");
-      tmpl = getActiveTemplateForEvent("USER_ACTIVATION", clubData.templates, clubData.assignments);
+      const activeClubId = settings?.vereinsId || settings?.id || "";
+      if (activeClubId) {
+        const clubData = await loadClubEmailTemplatesData(activeClubId);
+        tmpl = getActiveTemplateForEvent("USER_ACTIVATION", clubData.templates, clubData.assignments);
+      }
     } catch {}
     if (!tmpl) tmpl = DEFAULT_EMAIL_TEMPLATES.USER_ACTIVATION;
 
@@ -571,8 +581,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
     setActiveActionMenuUserId(null);
     let tmpl: EmailTemplate | null = null;
     try {
-      const clubData = await loadClubEmailTemplatesData(settings.vereinsId || "sv-neuhausen");
-      tmpl = getActiveTemplateForEvent("PASSWORD_RESET", clubData.templates, clubData.assignments);
+      const activeClubId = settings?.vereinsId || settings?.id || "";
+      if (activeClubId) {
+        const clubData = await loadClubEmailTemplatesData(activeClubId);
+        tmpl = getActiveTemplateForEvent("PASSWORD_RESET", clubData.templates, clubData.assignments);
+      }
     } catch {}
     if (!tmpl) tmpl = DEFAULT_EMAIL_TEMPLATES.PASSWORD_RESET;
 
@@ -595,8 +608,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
 
     let tmpl: EmailTemplate | null = null;
     try {
-      const clubData = await loadClubEmailTemplatesData(settings.vereinsId || "sv-neuhausen");
-      tmpl = getActiveTemplateForEvent("USER_ACTIVATION", clubData.templates, clubData.assignments);
+      const activeClubId = settings?.vereinsId || settings?.id || "";
+      if (activeClubId) {
+        const clubData = await loadClubEmailTemplatesData(activeClubId);
+        tmpl = getActiveTemplateForEvent("USER_ACTIVATION", clubData.templates, clubData.assignments);
+      }
     } catch {}
     if (!tmpl) tmpl = DEFAULT_EMAIL_TEMPLATES.USER_ACTIVATION;
 
@@ -646,9 +662,17 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         const u = authMailModal.user;
         const uid = u.id || u.name;
 
+        const activeClubId = settings?.vereinsId || settings?.id || "";
+        if (!activeClubId) {
+          setMessage({
+            type: "error",
+            text: "Kein Verein ausgewählt. E-Mail-Versand wurde abgebrochen.",
+          });
+          return;
+        }
         if (authMailModal.type === "activation") {
           const res = await sendUserActivationApi(uid, {
-            vereinsId: settings.vereinsId || "sv-neuhausen",
+            vereinsId: activeClubId,
             clubName: settings.clubName || "Tennisclub e.V.",
             user: u,
           });
@@ -679,7 +703,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         } else {
           // Password reset
           const res = await sendUserPasswordResetApi(uid, {
-            vereinsId: settings.vereinsId || "sv-neuhausen",
+            vereinsId: activeClubId,
             clubName: settings.clubName || "Tennisclub e.V.",
             user: u,
           });
@@ -709,9 +733,17 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
           });
         }
       } else if (authMailModal.mode === "bulk" && authMailModal.userIds) {
+        const activeClubId = settings?.vereinsId || settings?.id || "";
+        if (!activeClubId) {
+          setMessage({
+            type: "error",
+            text: "Kein Verein ausgewählt. Massenversand wurde abgebrochen.",
+          });
+          return;
+        }
         const uids = authMailModal.userIds;
         const res = await bulkSendUserActivationApi(uids, {
-          vereinsId: settings.vereinsId || "sv-neuhausen",
+          vereinsId: activeClubId,
           clubName: settings.clubName || "Tennisclub e.V.",
           users,
         });
@@ -1361,9 +1393,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   );
   const [newCourtName, setNewCourtName] = useState("");
   const [equipmentList, setEquipmentList] = useState<string[]>(() =>
-    settings.equipmentList && settings.equipmentList.length > 0
-      ? settings.equipmentList
-      : ["Ballmaschine", "Ballkorb"]
+    Array.isArray(settings.equipmentList) ? settings.equipmentList : []
   );
   const [newEquipmentName, setNewEquipmentName] = useState("");
   const [sollStunden, setSollStunden] = useState<number>(
@@ -1445,7 +1475,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
     maxAdvanceDays: 14,
     maxActiveBookings: 3,
     allowGuest: true,
-    availableBallMachines: 1,
+    availableBallMachines: 0,
     guestFeePerHour: 2.5,
     maxBookingsPerDay: 2,
     maxBookingsPerWeek: 0,
@@ -1821,9 +1851,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
     );
     setCourtsList(settings.courts || ["Platz 1", "Platz 2"]);
     setEquipmentList(
-      settings.equipmentList && settings.equipmentList.length > 0
-        ? settings.equipmentList
-        : ["Ballmaschine", "Ballkorb"]
+      Array.isArray(settings.equipmentList) ? settings.equipmentList : []
     );
     setSollStunden(settings.arbeitseinsaetzeSettings?.sollStunden ?? 10);
     setAeCategories((settings.arbeitseinsaetzeSettings?.categories ?? ["Platzpflege", "Clubheimreinigung", "Bewirtung", "Sonstiges"]).slice().sort((a, b) => a.localeCompare(b, "de")));
@@ -1846,7 +1874,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       maxAdvanceDays: 14,
       maxActiveBookings: 3,
       allowGuest: true,
-      availableBallMachines: 1,
+      availableBallMachines: 0,
       guestFeePerHour: 2.5,
       maxBookingsPerDay: 2,
       maxBookingsPerWeek: 0,
@@ -1954,9 +1982,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
             JSON.stringify(settings.courts || ["Platz 1", "Platz 2"]) ||
           JSON.stringify(equipmentList) !==
             JSON.stringify(
-              settings.equipmentList && settings.equipmentList.length > 0
-                ? settings.equipmentList
-                : ["Ballmaschine", "Ballkorb"]
+              Array.isArray(settings.equipmentList) ? settings.equipmentList : []
             ) ||
           JSON.stringify(feeSettings) !==
             JSON.stringify(settings.feeSettings || getDefaultFeeSettings(settings.reservationRules))
@@ -2323,7 +2349,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         maxAdvanceDays: 14,
         maxActiveBookings: 3,
         allowGuest: true,
-        availableBallMachines: 1,
+        availableBallMachines: 0,
         guestFeePerHour: 2.5,
         maxBookingsPerDay: 2,
         maxBookingsPerWeek: 0,
@@ -2339,7 +2365,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       );
       setFeeSettings(settings.feeSettings || getDefaultFeeSettings(settings.reservationRules));
       setCourtsList(settings.courts || ["Platz 1", "Platz 2"]);
-      setEquipmentList(settings.equipmentList && settings.equipmentList.length > 0 ? settings.equipmentList : ["Ballmaschine", "Ballkorb"]);
+      setEquipmentList(Array.isArray(settings.equipmentList) ? settings.equipmentList : []);
       setNewEquipmentName("");
     } else if (tab === "layout") {
       setLogoUrl(settings.logoUrl);
@@ -3084,6 +3110,11 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
   const [duplicateCandidatesModal, setDuplicateCandidatesModal] = useState<{
     candidates: PrivacySafeCandidate[];
   } | null>(null);
+  const [usernameConflictModal, setUsernameConflictModal] = useState<{
+    username: string;
+    conflict: UsernameConflictResult;
+  } | null>(null);
+  const [conflictAssignLoading, setConflictAssignLoading] = useState(false);
 
   const [liveDuplicateCandidates, setLiveDuplicateCandidates] = useState<PrivacySafeCandidate[]>([]);
   const [isCheckingLiveDuplicates, setIsCheckingLiveDuplicates] = useState(false);
@@ -3184,13 +3215,14 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       key = targetKey!;
       finalUsername = existingUser.name;
     } else {
-      let suffix = 2;
-      const baseKey = key;
-      const baseName = finalUsername;
-      while (users[key] || (await isUsernameTakenGlobally(finalUsername))) {
-        key = `${baseKey}${suffix}`;
-        finalUsername = `${baseName}${suffix}`;
-        suffix++;
+      const conflict = await checkUsernameAvailabilityGlobal(
+        finalUsername,
+        undefined,
+        currentClubId
+      );
+      if (conflict.exists || users[key]) {
+        setUsernameConflictModal({ username: finalUsername, conflict });
+        return;
       }
     }
 
@@ -3589,8 +3621,18 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
       return a.time.localeCompare(b.time);
     });
 
-    const header =
-      "Buchungs-ID;Datum;Uhrzeit;Platz;Spieler;Ist Gesperrt;Grund/Sperre;Gebucht von;Mit Ballmaschine;Kommentar\n";
+    const hasConfiguredBallMachine =
+      (Array.isArray(settings?.equipmentList) &&
+        settings.equipmentList.some((item) => {
+          const lower = String(item || "").toLowerCase();
+          return lower.includes("ballmaschine") || lower.includes("ball machine");
+        })) ||
+      (settings?.reservationRules?.availableBallMachines ?? 0) > 0 ||
+      filtered.some((b) => b.hasBallMachine === true);
+
+    const header = hasConfiguredBallMachine
+      ? "Buchungs-ID;Datum;Uhrzeit;Platz;Spieler;Ist Gesperrt;Grund/Sperre;Gebucht von;Mit Ballmaschine;Kommentar\n"
+      : "Buchungs-ID;Datum;Uhrzeit;Platz;Spieler;Ist Gesperrt;Grund/Sperre;Gebucht von;Kommentar\n";
     const rows = filtered
       .map((b) => {
         const id = b.id || "";
@@ -3604,7 +3646,9 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
         const hasBallMachine = b.hasBallMachine ? "Ja" : "Nein";
         const comment = b.comment ? b.comment.replace(/;/g, ",") : "";
 
-        return `"${id}";"${date}";"${time}";"${court}";"${players}";"${isLocked}";"${reason}";"${bookedBy}";"${hasBallMachine}";"${comment}"`;
+        return hasConfiguredBallMachine
+          ? `"${id}";"${date}";"${time}";"${court}";"${players}";"${isLocked}";"${reason}";"${bookedBy}";"${hasBallMachine}";"${comment}"`
+          : `"${id}";"${date}";"${time}";"${court}";"${players}";"${isLocked}";"${reason}";"${bookedBy}";"${comment}"`;
       })
       .join("\n");
 
@@ -8084,7 +8128,7 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                 const targetTrans = translations[targetLang] || {};
                 const uniqueLockReasons = getUniqueLockReasons(settings.recurringLocks, settings.rangeLocks);
                 const activeCourtsList = courtsList.length > 0 ? courtsList : (settings.courts || ["Platz 1", "Platz 2"]);
-                const activeEquipmentList = equipmentList.length > 0 ? equipmentList : (settings.equipmentList || ["Ballmaschine", "Ballkorb"]);
+                const activeEquipmentList = equipmentList.length > 0 ? equipmentList : (Array.isArray(settings.equipmentList) ? settings.equipmentList : []);
                 const activeLeagues = (settings.leagueSettings?.leagues && settings.leagueSettings.leagues.length > 0)
                   ? settings.leagueSettings.leagues
                   : DEFAULT_DYNAMIC_LEAGUES;
@@ -10535,8 +10579,17 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
                                 </div>
 
                                 {/* Ballmachine usage */}
-                                {(settings?.reservationRules
-                                  ?.availableBallMachines ?? 1) > 0 && (
+                                {(((settings?.reservationRules
+                                  ?.availableBallMachines ?? 0) > 0) ||
+                                  (Array.isArray(settings?.equipmentList) &&
+                                    settings.equipmentList.some((item) => {
+                                      const lower = String(item || "").toLowerCase();
+                                      return (
+                                        lower.includes("ballmaschine") ||
+                                        lower.includes("ball machine")
+                                      );
+                                    })) ||
+                                  editBkHasBallMachine) && (
                                   <div className="flex items-center gap-3 pt-6">
                                     <input
                                       type="checkbox"
@@ -12244,6 +12297,45 @@ const AdminSettings: React.FC<AdminSettingsProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {usernameConflictModal && (
+        <UsernameConflictModal
+          username={usernameConflictModal.username}
+          conflict={usernameConflictModal.conflict}
+          isSuperAdmin={false}
+          loading={conflictAssignLoading}
+          onClose={() => setUsernameConflictModal(null)}
+          onAssignExisting={async () => {
+            const targetId = usernameConflictModal.conflict.userId;
+            if (!targetId) return;
+            setConflictAssignLoading(true);
+            try {
+              const assignedRole =
+                editingUser.role === Role.ADMIN ? Role.ADMIN : Role.MITGLIED;
+              await addExistingPersonToClub(
+                targetId,
+                currentClubId,
+                assignedRole,
+                settings?.clubName || currentClubId
+              );
+              setUsernameConflictModal(null);
+              setShowUserForm(false);
+              setMessage({
+                text: `Bestehendes Konto "${usernameConflictModal.username}" wurde diesem Verein hinzugefügt.`,
+                type: "success",
+              });
+            } catch (err: any) {
+              setUsernameConflictModal(null);
+              setMessage({
+                text: err?.message || "Fehler beim Übernehmen des bestehenden Kontos.",
+                type: "error",
+              });
+            } finally {
+              setConflictAssignLoading(false);
+            }
+          }}
+        />
       )}
 
       {duplicateCandidatesModal && (

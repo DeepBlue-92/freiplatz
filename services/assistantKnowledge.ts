@@ -370,6 +370,8 @@ export interface DynamicKnowledgeVariables {
   advanceDays?: number | string;
   activeBookings?: number | string;
   sollStunden?: number | string;
+  hasBallMachine?: boolean;
+  hasEquipment?: boolean;
 }
 
 /**
@@ -411,6 +413,32 @@ export function findKnowledgeAnswer(
   }
 
   if (bestMatch) {
+    if (bestMatch.id === 'plaetze-ballmaschine' && dynamicVars.hasBallMachine === false) {
+      return {
+        title: 'Ballmaschine im Verein',
+        content: 'Für deinen Verein ist aktuell keine Ballmaschine zur Reservierung hinterlegt.'
+      };
+    }
+
+    if (bestMatch.id === 'support-alleine-buchen' && dynamicVars.hasBallMachine === false) {
+      if (dynamicVars.hasEquipment) {
+        return {
+          title: bestMatch.title,
+          content: `Nein, das System blockiert reine Alleinbuchungen:
+
+• **Regel:** Es muss mindestens 1 Mitspieler (Partner), 1 Gast oder verfügbare Vereinsausrüstung ausgewählt werden.
+• **Reines Einzeltraining ohne Partner, Gast oder Ausrüstung** ist buchungsseitig nicht zulässig.`
+        };
+      }
+      return {
+        title: bestMatch.title,
+        content: `Nein, das System blockiert reine Alleinbuchungen:
+
+• **Regel:** Es muss mindestens 1 Mitspieler (Partner) oder 1 Gast ausgewählt werden.
+• **Reines Einzeltraining ohne Partner oder Gast** ist buchungsseitig nicht zulässig.`
+      };
+    }
+
     let content = bestMatch.content;
     const guestFee = dynamicVars.guestFeeText || '10,00 € pro Platzstunde';
     const advanceDays = String(dynamicVars.advanceDays || 14);

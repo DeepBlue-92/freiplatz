@@ -2,8 +2,14 @@ import { collection, doc, query, where, onSnapshot, getDoc, getDocFromCache, get
 import { db, auth, testConnection, handleFirestoreError, OperationType, waitForAuth, ensureServerAuthenticated } from '../lib/firebase';
 import { Booking, Tournament, RankingState, User, Role, RegularLock, RangeLock, ArbeitsEinsatz, PlannedWorkShift, Gender, Person, Mitgliedschaft, Verein, UserClub, ClubFeeSettings, ClubOnboardingSettings } from '../types';
 import { UserNotificationSettings } from '../types/notifications';
-import { getUserClubs, isUserMemberOfClub } from '../lib/userUtils';
+import { getUserClubs, isUserMemberOfClub, getCanonicalClubId, isUserAuthorizedForTenant } from '../lib/userUtils';
 import { hashPasswordApi } from './authClient';
+import {
+  normalizeLoginUsername,
+  reserveUsernameAtomically,
+  releaseUsernameReservation,
+  isLegacyUserDocId,
+} from './usernameRegistry';
 
 export { getUserClubs, isUserMemberOfClub };
 
@@ -320,7 +326,7 @@ export const DEFAULT_SETTINGS: ClubSettings = {
   hideWebsiteLink: false,
   welcomeMessage: "Herzlich willkommen im modernisierten Reservierungssystem! Organisiere deine Matches jetzt noch einfacher und behalte alle Events und Ranglisten stets im Blick.",
   courts: ["Platz 1", "Platz 2"],
-  equipmentList: ["Ballmaschine", "Ballkorb"],
+  equipmentList: [],
   news: "",
   impressum: `Angaben gemäß § 5 TMG
 Tennis-Club e.V.
@@ -332,7 +338,7 @@ Vorstand
 Kontakt
 E-Mail: info@tennis-club.local`,
   helpText: `### Platzreservierung
-Wähle zwischen der schnellen Tagesansicht (ideal für mobil) oder der kompletten Wochenansicht. Klicke einfach auf ein freies Feld, um eine Buchung zu starten. Du kannst bis zu 4 Spieler eintragen und bei Bedarf die Ballmaschine auf beiden Plätzen reservieren.
+Wähle zwischen der schnellen Tagesansicht (ideal für mobil) oder der kompletten Wochenansicht. Klicke einfach auf ein freies Feld, um eine Buchung zu starten. Du kannst bis zu 4 Spieler eintragen und verfügbare Vereinsausrüstung direkt mitreservieren.
 
 ### Events & Turniere
 Unter 'Events' findest du alle anstehenden Termine des Vereins. Mit nur einem Klick kannst du dich direkt an- oder abmelden.
@@ -774,31 +780,46 @@ export function listenToRankings(vereinsId: string, callback: (r: RankingState) 
 }
 
 export function listenToUsers(vereinsId: string, callback: (u: Record<string, User>) => void) {
+  if (!vereinsId || !String(vereinsId).trim()) {
+    callback({});
+    return () => {};
+  }
   const normalizedId = getNormalizedVereinsId(vereinsId);
+  const canonicalId = getCanonicalClubId(normalizedId);
   const path = 'users';
-  const q = query(collection(db, 'users'), where('tenantId', '==', normalizedId));
-  return onSnapshot(q, (snapshot) => {
+
+  const tenantDocs = new Map<string, any>();
+  const clubDocs = new Map<string, any>();
+  const canonicalClubDocs = new Map<string, any>();
+
+  const computeDocPriority = (dId: string, docData: any): number => {
+    let score = 0;
+    if (auth.currentUser?.uid && dId === auth.currentUser.uid) score += 100;
+    if (!(docData.onboarding_pending ?? docData.onboardingPending ?? docData.onboardingRequired)) score += 20;
+    if (docData.avatarUrl) score += 10;
+    if (docData.avatarIcon && docData.avatarIcon !== 'initials') score += 5;
+    if (docData.avatarColor) score += 2;
+    return score;
+  };
+
+  const emitMerged = () => {
+    const mergedDocs = new Map<string, any>();
+    tenantDocs.forEach((docData, id) => mergedDocs.set(id, docData));
+    clubDocs.forEach((docData, id) => mergedDocs.set(id, docData));
+    canonicalClubDocs.forEach((docData, id) => mergedDocs.set(id, docData));
+
     const data: Record<string, User> = {};
     const docMeta: Record<string, { score: number; updatedAt: string; isAuthUid: boolean }> = {};
 
-    const computeDocPriority = (dId: string, docData: any): number => {
-      let score = 0;
-      if (auth.currentUser?.uid && dId === auth.currentUser.uid) score += 100;
-      if (!(docData.onboarding_pending ?? docData.onboardingPending ?? docData.onboardingRequired)) score += 20;
-      if (docData.avatarUrl) score += 10;
-      if (docData.avatarIcon && docData.avatarIcon !== 'initials') score += 5;
-      if (docData.avatarColor) score += 2;
-      return score;
-    };
+    mergedDocs.forEach((docData, dId) => {
+      if (!isUserAuthorizedForTenant(docData, normalizedId)) return;
 
-    snapshot.docs.forEach(d => {
-      const docData = d.data();
       const username = docData.username || docData.name;
       if (!username) return;
       const key = username.toLowerCase().replace(/\s/g, '');
       const updatedAt = typeof docData.updatedAt === 'string' ? docData.updatedAt : '';
-      const isAuthUid = !!(auth.currentUser?.uid && d.id === auth.currentUser.uid);
-      const score = computeDocPriority(d.id, docData);
+      const isAuthUid = !!(auth.currentUser?.uid && dId === auth.currentUser.uid);
+      const score = computeDocPriority(dId, docData);
 
       if (data[key]) {
         const existingMeta = docMeta[key];
@@ -814,23 +835,24 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
         }
       }
 
-      const rawRole = (docData.role || '').toString().toLowerCase();
+      const userClubs = getUserClubs(docData);
+      const matchingClub = userClubs.find((c) => getCanonicalClubId(c.vereinsId || c.id) === canonicalId);
+      const rawRole = (matchingClub?.role || docData.role || '').toString().toLowerCase();
       let resolvedRole: Role = Role.MITGLIED;
       if (rawRole === 'admin' || rawRole === Role.ADMIN) {
         resolvedRole = Role.ADMIN;
       } else if (
         (rawRole === 'super-admin' || rawRole === Role.SUPER_ADMIN || rawRole === 'superadmin') &&
-        (normalizedId === 'super-admin' || normalizedId === 'system' || d.id === 'superadmin' || key === 'superadmin')
+        (normalizedId === 'super-admin' || normalizedId === 'system' || dId === 'superadmin' || key === 'superadmin')
       ) {
         resolvedRole = Role.SUPER_ADMIN;
       } else {
         resolvedRole = Role.MITGLIED;
       }
 
-      const userClubs = getUserClubs(docData);
       docMeta[key] = { score, updatedAt, isAuthUid };
       data[key] = {
-        id: d.id,
+        id: dId,
         name: username,
         role: resolvedRole,
         vereinsId: docData.tenantId || docData.vereinsId || normalizedId,
@@ -860,10 +882,54 @@ export function listenToUsers(vereinsId: string, callback: (u: Record<string, Us
       };
     });
     callback(data);
-  }, (err) => {
-    handleFirestoreError(err, OperationType.LIST, path, false);
-    callback({});
-  });
+  };
+
+  const unsubs: Array<() => void> = [];
+
+  const qTenant = query(collection(db, 'users'), where('tenantId', '==', normalizedId));
+  unsubs.push(
+    onSnapshot(qTenant, (snapshot) => {
+      tenantDocs.clear();
+      snapshot.docs.forEach((d) => tenantDocs.set(d.id, d.data()));
+      emitMerged();
+    }, (err) => {
+      handleFirestoreError(err, OperationType.LIST, path, false);
+      tenantDocs.clear();
+      emitMerged();
+    })
+  );
+
+  const qClubs = query(collection(db, 'users'), where('clubIds', 'array-contains', normalizedId));
+  unsubs.push(
+    onSnapshot(qClubs, (snapshot) => {
+      clubDocs.clear();
+      snapshot.docs.forEach((d) => clubDocs.set(d.id, d.data()));
+      emitMerged();
+    }, (err) => {
+      handleFirestoreError(err, OperationType.LIST, path, false);
+      clubDocs.clear();
+      emitMerged();
+    })
+  );
+
+  if (canonicalId && canonicalId !== normalizedId) {
+    const qCanonicalClubs = query(collection(db, 'users'), where('clubIds', 'array-contains', canonicalId));
+    unsubs.push(
+      onSnapshot(qCanonicalClubs, (snapshot) => {
+        canonicalClubDocs.clear();
+        snapshot.docs.forEach((d) => canonicalClubDocs.set(d.id, d.data()));
+        emitMerged();
+      }, (err) => {
+        handleFirestoreError(err, OperationType.LIST, path, false);
+        canonicalClubDocs.clear();
+        emitMerged();
+      })
+    );
+  }
+
+  return () => {
+    unsubs.forEach((fn) => fn());
+  };
 }
 
 // --- Multi-Tenant Writers ---
@@ -1375,22 +1441,45 @@ export async function saveRankings(vereinsId: string, rankings: RankingState) {
 }
 
 export async function isUsernameTakenGlobally(username: string, excludeUserId?: string): Promise<boolean> {
-  const normalizedUsername = username.toLowerCase().replace(/\s/g, '');
+  const normalizedUsername = normalizeLoginUsername(username);
   if (!normalizedUsername) return false;
-  const q = query(collection(db, 'users'), where('username', '==', normalizedUsername));
-  const snap = await getDocs(q);
-  if (snap.empty) return false;
+
+  // 1. Check global /usernames reservation index
+  try {
+    const regSnap = await getDoc(doc(db, 'usernames', normalizedUsername));
+    if (regSnap.exists()) {
+      const regUserId = String(regSnap.data()?.userId || '');
+      if (regUserId && (!excludeUserId || regUserId !== excludeUserId)) {
+        return true;
+      }
+    }
+  } catch (err) {
+    console.warn('[isUsernameTakenGlobally] Registry check fallback:', err);
+  }
+
+  // 2. Always cross-check raw /users docs (catches unindexed legacy docs)
+  const [snapUsername, snapName] = await Promise.all([
+    getDocs(query(collection(db, 'users'), where('username', '==', normalizedUsername))),
+    getDocs(query(collection(db, 'users'), where('name', '==', normalizedUsername))),
+  ]);
+  const allDocs = new Map<string, any>();
+  snapUsername.docs.forEach(d => allDocs.set(d.id, d.data()));
+  snapName.docs.forEach(d => allDocs.set(d.id, d.data()));
+  if (allDocs.size === 0) return false;
   if (!excludeUserId) return true;
-  return snap.docs.some(d => d.id !== excludeUserId);
+  return Array.from(allDocs.keys()).some(id => id !== excludeUserId);
 }
 
 export async function saveUser(vereinsId: string, user: User) {
   const normalizedId = getNormalizedVereinsId(vereinsId);
-  const normalizedUsername = user.name.toLowerCase().replace(/\s/g, '');
+  const normalizedUsername = normalizeLoginUsername(user.name);
+  if (!normalizedUsername) {
+    throw new Error('Ein gültiger Benutzername ist erforderlich.');
+  }
 
   let docId = '';
   let existingData: any = {};
-  let snap: any = { empty: true, docs: [] };
+  let previousUsername = '';
 
   if (user.id) {
     const userDocRef = doc(db, 'users', user.id);
@@ -1406,39 +1495,26 @@ export async function saveUser(vereinsId: string, user: User) {
     if (directDoc && directDoc.exists()) {
       docId = user.id;
       existingData = directDoc.data();
+      previousUsername = normalizeLoginUsername(existingData.username || existingData.name || '');
     }
   }
 
   if (!docId) {
-    const q = query(
-      collection(db, 'users'),
-      where('username', '==', normalizedUsername)
-    );
-    snap = await getDocs(q);
-    if (!snap.empty) {
-      const matchedDoc = snap.docs.find(
-        (d: any) => d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId
-      ) || snap.docs[0];
-      docId = matchedDoc.id;
-      existingData = matchedDoc.data();
-    } else {
-      docId = `${normalizedUsername}_${normalizedId}`;
-    }
-  } else {
-    // If editing existing user by ID, verify username isn't stolen from a different account in this tenant
-    const existingUsername = (existingData.username || existingData.name || '').toLowerCase().replace(/\s/g, '');
-    const isChangingUsername = !!existingUsername && existingUsername !== normalizedUsername;
-    if (isChangingUsername) {
-      const q = query(
-        collection(db, 'users'),
-        where('username', '==', normalizedUsername)
+    // New user creation: check global uniqueness across ALL clubs and raw docs
+    const takenGlobally = await isUsernameTakenGlobally(normalizedUsername);
+    if (takenGlobally) {
+      throw new Error(
+        `Der Benutzername "${user.name}" existiert bereits (ggf. als Alt-Eintrag oder in einem anderen Verein). Bitte prüfe den Konflikt im Dubletten-Scanner oder übernimm das bestehende Konto.`
       );
-      snap = await getDocs(q);
-      const isConflict = !snap.empty &&
-        snap.docs.some((d: any) => d.id !== docId && (d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId));
-
-      if (isConflict) {
-        throw new Error(`Der Benutzername "${user.name}" ist bereits an einen anderen Account vergeben.`);
+    }
+    docId = `${normalizedUsername}_${normalizedId}`;
+  } else {
+    // Editing existing user by ID: enforce global uniqueness when renaming
+    const isChangingUsername = !!previousUsername && previousUsername !== normalizedUsername;
+    if (isChangingUsername) {
+      const takenGlobally = await isUsernameTakenGlobally(normalizedUsername, docId);
+      if (takenGlobally) {
+        throw new Error(`Der Benutzername "${user.name}" ist bereits an ein anderes Konto vergeben.`);
       }
     }
   }
@@ -1597,7 +1673,14 @@ export async function saveUser(vereinsId: string, user: User) {
     if (backendRole === 'admin' && !adminClubs.includes(normalizedId)) {
       adminClubs.push(normalizedId);
     }
-    finalDoc.adminClubIds = Array.from(new Set([...adminClubs, ...(existingData.adminClubIds || [])])).filter(Boolean);
+    const activeClubKeys = new Set(Array.from(mergedClubsMap.keys()).map((k) => getCanonicalClubId(k) || k));
+    const preservedAdminClubs = (Array.isArray(existingData.adminClubIds) ? existingData.adminClubIds : []).filter(
+      (cid: any) => {
+        const canon = getCanonicalClubId(cid) || String(cid || '').toLowerCase().replace(/\s/g, '');
+        return Boolean(canon) && activeClubKeys.has(canon);
+      }
+    );
+    finalDoc.adminClubIds = Array.from(new Set([...adminClubs, ...preservedAdminClubs])).filter(Boolean);
   }
 
   const sanitizeForFirestore = (obj: any): any => {
@@ -1628,38 +1711,24 @@ export async function saveUser(vereinsId: string, user: User) {
 
   await setDoc(doc(db, 'users', docId), safeDoc, { merge: true });
 
-  // Asynchronously keep any duplicate legacy records for the same username & tenant in sync
-  // (including avatarUrl, avatarIcon, avatarColor, onboarding_pending) without blocking UI save.
-  void (async () => {
-    try {
-      const dupSnap = !snap.empty
-        ? snap
-        : await getDocs(query(collection(db, 'users'), where('username', '==', normalizedUsername)));
-      if (dupSnap.empty) return;
-      const duplicateDocs = dupSnap.docs.filter(
-        (d: any) =>
-          d.id !== docId &&
-          (d.data().tenantId === normalizedId || d.data().vereinsId === normalizedId) &&
-          (d.data().username || d.data().name || '').toLowerCase().replace(/\s/g, '') === normalizedUsername
+  // Reserve/update global username index (non-blocking if regular user updates unrelated profile fields)
+  try {
+    const reservationTenant = safeDoc.tenantId || existingData.tenantId || normalizedId;
+    const isChangingUsername = !!previousUsername && previousUsername !== normalizedUsername;
+    if (!isSelfNonAdminUpdate || isChangingUsername || !previousUsername) {
+      await reserveUsernameAtomically(
+        normalizedUsername,
+        docId,
+        reservationTenant,
+        isLegacyUserDocId(docId) ? 'legacy' : 'active'
       );
-      for (const dup of duplicateDocs) {
-        const syncPayload = sanitizeForFirestore({
-          onboarding_pending: safeDoc.onboarding_pending,
-          onboardingPending: safeDoc.onboardingPending,
-          avatarUrl: safeDoc.avatarUrl ?? null,
-          avatarIcon: safeDoc.avatarIcon ?? null,
-          avatarColor: safeDoc.avatarColor ?? null,
-          firstName: safeDoc.firstName ?? null,
-          lastName: safeDoc.lastName ?? null,
-          klarname: safeDoc.klarname ?? null,
-          updatedAt: safeDoc.updatedAt,
-        });
-        await setDoc(doc(db, 'users', dup.id), syncPayload, { merge: true }).catch(() => {});
+      if (isChangingUsername && previousUsername) {
+        await releaseUsernameReservation(previousUsername, docId).catch(() => {});
       }
-    } catch (e) {
-      console.warn('Background duplicate user sync skipped:', e);
     }
-  })();
+  } catch (regErr) {
+    console.warn('Global username reservation warning:', regErr);
+  }
 }
 
 export async function updateUserAiAssistant(userId: string, showAiAssistant: boolean): Promise<void> {
@@ -2153,20 +2222,70 @@ export async function deleteUserDoc(vereinsId: string, usernameOrId: string, use
     throw new Error("Aktion verweigert: Mitglieder besitzen keinerlei Löschrechte.");
   }
 
-  // Multi-Club check: If user belongs to other clubs, detach from this club instead of deleting account
-  const remainingClubs = (targetUser.clubs || []).filter((c: any) => {
-    const cid = String(c.vereinsId || c.id || c).toLowerCase().replace(/\s/g, '');
-    return cid !== normalizedId;
-  });
+  // Clean up canonical membership documents in vereine/{clubId}/mitglieder
+  const targetCanon = getCanonicalClubId(normalizedId) || normalizedId;
+  const matchesRemovedClub = (raw: any) => {
+    const rawId = typeof raw === 'string' ? raw : (raw?.vereinsId || raw?.id || '');
+    const canon = getCanonicalClubId(rawId) || String(rawId).toLowerCase().replace(/\s/g, '');
+    return Boolean(canon) && canon === targetCanon;
+  };
+  for (const cId of Array.from(new Set([normalizedId, targetCanon].filter(Boolean)))) {
+    try {
+      const mRef = collection(db, 'vereine', cId, 'mitglieder');
+      const [s1, s2, direct] = await Promise.all([
+        getDocs(query(mRef, where('personId', '==', targetId))).catch(() => null),
+        getDocs(query(mRef, where('id', '==', targetId))).catch(() => null),
+        getDoc(doc(db, 'vereine', cId, 'mitglieder', targetId)).catch(() => null),
+      ]);
+      const memIds = new Set<string>();
+      s1?.forEach((d) => memIds.add(d.id));
+      s2?.forEach((d) => memIds.add(d.id));
+      if (direct && direct.exists()) memIds.add(direct.id);
+      await Promise.all(
+        Array.from(memIds).map((mId) => deleteDoc(doc(db, 'vereine', cId, 'mitglieder', mId)).catch(() => {}))
+      );
+    } catch {
+      // ignore cleanup error
+    }
+  }
+
+  // Multi-Club check: If user belongs to other clubs, detach cleanly from ALL club fields
+  const remainingClubs = (Array.isArray(targetUser.clubs) ? targetUser.clubs : []).filter(
+    (c: any) => !matchesRemovedClub(c)
+  );
 
   if (remainingClubs.length > 0) {
-    const remainingIds = remainingClubs.map((c: any) => String(c.vereinsId || c.id || c).toLowerCase().replace(/\s/g, ''));
-    const newPrimaryTenant = targetUser.tenantId === normalizedId ? remainingIds[0] : targetUser.tenantId;
-    await setDoc(doc(db, 'users', targetId), {
-      clubs: remainingClubs,
-      clubIds: remainingIds,
-      tenantId: newPrimaryTenant
-    }, { merge: true });
+    const remainingIds = Array.from(
+      new Set(
+        remainingClubs
+          .map((c: any) => String(c?.vereinsId || c?.id || c).toLowerCase().replace(/\s/g, ''))
+          .filter(Boolean)
+      )
+    );
+    const remainingAdminIds = Array.isArray(targetUser.adminClubIds)
+      ? targetUser.adminClubIds.filter((c: any) => !matchesRemovedClub(c))
+      : [];
+    const newPrimaryTenant =
+      !targetUser.tenantId || matchesRemovedClub(targetUser.tenantId)
+        ? remainingIds[0]
+        : targetUser.tenantId;
+    const newPrimaryVereinsId =
+      !targetUser.vereinsId || matchesRemovedClub(targetUser.vereinsId)
+        ? newPrimaryTenant
+        : targetUser.vereinsId;
+    await setDoc(
+      doc(db, 'users', targetId),
+      {
+        clubs: remainingClubs,
+        clubIds: remainingIds,
+        adminClubIds: remainingAdminIds,
+        tenantId: newPrimaryTenant,
+        vereinsId: newPrimaryVereinsId,
+        clubId: targetUser.clubId && matchesRemovedClub(targetUser.clubId) ? newPrimaryTenant : (targetUser.clubId || null),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   } else {
     await deleteDoc(doc(db, 'users', targetId));
   }

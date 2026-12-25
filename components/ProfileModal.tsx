@@ -252,11 +252,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         currentUser.role === "admin" &&
         currentUser.name.toLowerCase() === "system admin";
 
-      const effectiveVereinsId = (settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen")
+      const effectiveVereinsId = (settings?.vereinsId || settings?.id || currentUser.vereinsId || "")
         .toLowerCase()
         .trim();
 
-      if (usernameChanged && !isSystemAdmin && !finalEmail) {
+      if (usernameChanged && !isSystemAdmin && !finalEmail && effectiveVereinsId) {
         const emailSlug = normalizedNewUsername
           .toLowerCase()
           .replace(/\s/g, "");
@@ -682,7 +682,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               <UserNotificationAccordion
                 settings={notificationSettings}
                 onChange={setNotificationSettings}
-                clubId={(settings?.vereinsId || settings?.id || currentUser.vereinsId || "sv-neuhausen").toLowerCase().trim()}
+                clubId={(settings?.vereinsId || settings?.id || currentUser.vereinsId || "").toLowerCase().trim()}
                 primaryColor={primaryColor}
                 clubSettings={settings}
               />

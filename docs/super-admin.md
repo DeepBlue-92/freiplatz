@@ -39,4 +39,27 @@ Aus Sicherheitsgründen steht das Super-Admin-Passwort **niemals** im Quellcode 
 - **Tipp:** Wähle für den Live-Betrieb ein langes, sicheres Passwort. Nach der Anmeldung kannst du im Reiter [Zugangsdaten](#der-reiter-zugangsdaten) weitere Vereins-Administratoren verwalten.
 - **Zu viele Versuche:** Nach mehreren fehlgeschlagenen Anmeldungen pausiert Firebase das Konto automatisch für einige Minuten. In diesem Fall erscheint eine entsprechende Meldung – warte kurz und melde dich danach einmalig mit den korrekten Daten an.
 
+## Dubletten-Prävention & Rohdaten-Scanner
+Um doppelte Konten und Anmeldekonflikte dauerhaft zu verhindern, gilt ab sofort: **Jeder Benutzername ist über alle Vereine hinweg genau einmal vergeben.** Eine Person kann mit genau einem Konto Mitglied in beliebig vielen Vereinen sein.
 
+### 1. Einheitliche Übersicht statt getrennter Unterseiten
+Im Reiter **Dublettenerkennung** siehst du ab sofort **alle Prüfungen auf einen Blick** – du musst nicht mehr zwischen verschiedenen Unterreitern wechseln:
+- Oben startest du bei Bedarf die **„Datenbank scannen“**-Prüfung (liest *alle* Benutzerdokumente direkt aus der Datenbank, inklusive älterer Einträge, die in der normalen Mitgliederliste nicht mehr auftauchen).
+- Direkt darunter liegen **anklickbare Filter-Kacheln** (z. B. *Alle Befunde*, *Login-Dubletten*, *Ähnliche Personen*, *Login-Konflikte*, *Register / Mitgliedsch.*, *Zeitstempel-Aliase*). Ein Klick auf eine Kachel filtert die Liste sofort nach genau dieser Kategorie.
+- Über die **Suchzeile** findest du gezielt einzelne Namen, Benutzernamen, E-Mail-Adressen oder Vereine. Bei ähnlichen Personen stehen zusätzlich die Filter für Relevanz, Typ sowie die Stapelauswahl direkt bereit.
+
+### 2. Kompakte, aufklappbare Zeilen (weniger Scrollen)
+Jeder Befund erscheint zuerst als **eine kompakte Zeile** mit Name, Kategorie, Anzahl der betroffenen Einträge und direkter Hauptaktion.
+- Klicke auf eine Zeile (oder auf **„Alle aufklappen“**), um die zugehörigen Details in einer platzsparenden, **scrollbaren Tabelle** zu öffnen – so bleibt die Seite selbst bei 6 oder mehr doppelten Einträgen für eine Person übersichtlich.
+- **Login-Dubletten:** Gruppiert alle Dokumente mit demselben Login-Namen (inklusive alter `name_verein`-IDs und früherer Zeitstempel-Aliase) und schlägt automatisch das passende **Hauptkonto** vor.
+- **Offene Login-Konflikte:** Wenn beim Anmelden mehrere Dokumente oder ein älteres Anmeldekonto mit abweichendem Passwort gefunden wurden, legt der Server kein Zweitkonto mehr an, sondern listet den Fall hier.
+- **Register-Abweichungen & verwaiste Mitgliedschaften:** Zeigt Verweise auf bereits gelöschte Konten.
+
+### 3. Sicher zusammenführen (mit kompakter Vorschau)
+Klicke bei einer doppelten Gruppe auf **„Vorschau & Zusammenführen“**. Im Vorschau-Fenster wählst du in einer kompakten, scrollbaren Tabelle per Auswahlpunkt genau das Konto aus, das erhalten bleibt. Erst nach deiner Bestätigung werden Vereine, Rollen, Buchungen, Arbeitseinsätze und Ligaspiele übertragen, das zentrale Namensregister aktualisiert und die Alt-Einträge entfernt.
+
+### 4. Globales Namensregister aufbauen
+Über **„Namensregister prüfen“** siehst du eine Vorschau, wie viele eindeutige Benutzernamen fest reserviert werden können. Mehrdeutige Gruppen werden bewusst übersprungen, bis du sie manuell freigegeben hast.
+
+### 5. Konflikte beim Anlegen neuer Benutzer
+Wenn du oder ein Vereins-Administrator einen Benutzernamen vergibst, der schon existiert (auch versteckt als Alt-Eintrag oder in einem anderen Verein), erscheint ein klares Warnfenster statt einer stillen Neuanlage oder Nummerierung (wie `name2`). Dort kannst du das bestehende Konto direkt übernehmen oder direkt **„Im Scanner prüfen“** öffnen. Hinweise für Vereins-Administratoren findest du in der [Hilfe-Seite](./help-seite.md#eindeutige-benutzernamen--schutz-vor-doppelkonten).

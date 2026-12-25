@@ -79,10 +79,9 @@ const AdminReports: React.FC<AdminReportsProps> = ({
   }, [courts]);
 
   const activeEquipmentList = useMemo(() => {
-    const rawList =
-      equipmentList && equipmentList.length > 0
-        ? equipmentList
-        : ["Ballmaschine", "Ballkorb"];
+    const rawList = Array.isArray(equipmentList)
+      ? equipmentList.map((item) => String(item || "").trim()).filter(Boolean)
+      : [];
 
     return rawList.map((item, idx) => {
       const lower = item.toLowerCase();
@@ -365,13 +364,15 @@ const AdminReports: React.FC<AdminReportsProps> = ({
       )}\n`;
     }
 
-    // 4. AUSRÜSTUNG
-    csvContent += "\n" + t("reports.csvEquipment", "AUSRÜSTUNG") + "\n";
-    csvContent += `${t("reports.csvDevice", "Gerät")},${t("reports.csvHours", "Stunden")}\n`;
-    activeEquipmentList.forEach((eq) => {
-      const h = activityStats.equipmentStats[eq.nameKey] || 0;
-      csvContent += `${getEquipmentDisplayName(eq.name)},${h}\n`;
-    });
+    // 4. AUSRÜSTUNG (nur wenn konfiguriert)
+    if (activeEquipmentList.length > 0) {
+      csvContent += "\n" + t("reports.csvEquipment", "AUSRÜSTUNG") + "\n";
+      csvContent += `${t("reports.csvDevice", "Gerät")},${t("reports.csvHours", "Stunden")}\n`;
+      activeEquipmentList.forEach((eq) => {
+        const h = activityStats.equipmentStats[eq.nameKey] || 0;
+        csvContent += `${getEquipmentDisplayName(eq.name)},${h}\n`;
+      });
+    }
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -500,7 +501,7 @@ const AdminReports: React.FC<AdminReportsProps> = ({
           {/* ============================================================ */}
           {/* 2-SPALTEN-LAYOUT: GASTSTUNDEN (LINKS) & AUSRÜSTUNG (RECHTS)   */}
           {/* ============================================================ */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className={`grid grid-cols-1 ${activeEquipmentList.length > 0 ? "lg:grid-cols-2" : ""} gap-4`}>
             {/* ABSCHNITT 2: GASTSTUNDEN */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4 md:p-5 flex flex-col justify-between">
               <div>
@@ -616,34 +617,27 @@ const AdminReports: React.FC<AdminReportsProps> = ({
               )}
             </div>
 
-            {/* ABSCHNITT 3: AUSRÜSTUNG */}
-            <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4 md:p-5 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-3.5">
-                  <div className="w-7 h-7 rounded-lg bg-emerald-100/70 text-emerald-800 flex items-center justify-center shrink-0">
-                    <Box className="w-4 h-4" />
+            {/* ABSCHNITT 3: AUSRÜSTUNG (nur anzeigen, wenn im Verein konfiguriert) */}
+            {activeEquipmentList.length > 0 && (
+              <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4 md:p-5 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-2 mb-3.5">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-100/70 text-emerald-800 flex items-center justify-center shrink-0">
+                      <Box className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                        {t("reports.equipment", "Ausrüstung")}
+                      </h4>
+                      <p className="text-[11px] text-slate-400 font-normal">
+                        {t(
+                          "reports.equipmentSubtitle",
+                          "Nutzungsstunden aller Vereinsgeräte"
+                        )}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">
-                      {t("reports.equipment", "Ausrüstung")}
-                    </h4>
-                    <p className="text-[11px] text-slate-400 font-normal">
-                      {t(
-                        "reports.equipmentSubtitle",
-                        "Nutzungsstunden aller Vereinsgeräte"
-                      )}
-                    </p>
-                  </div>
-                </div>
 
-                {activeEquipmentList.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic py-4 text-center">
-                    {t(
-                      "reports.noEquipmentConfigured",
-                      "Keine Ausrüstungsgegenstände konfiguriert"
-                    )}
-                  </p>
-                ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {activeEquipmentList.map((eq) => {
                       const hours =
@@ -669,9 +663,9 @@ const AdminReports: React.FC<AdminReportsProps> = ({
                       );
                     })}
                   </div>
-                )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Monthly Chart Table */}

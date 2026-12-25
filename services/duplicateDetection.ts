@@ -2,6 +2,7 @@ import { Person, Mitgliedschaft, Verein, Role } from "../types";
 import { db } from "../lib/firebase";
 import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, query, where, getDoc } from "firebase/firestore";
 import { mergeLeagueProfiles } from "./league";
+import { syncUsernameReservationForMerge } from "./usernameRegistry";
 
 export interface DuplicatePair {
   id: string;
@@ -777,7 +778,21 @@ export async function mergePersons(
 
     // 5. Update target user document with merged profile & clubs
     const mergedClubsArray = Array.from(mergedClubsMap.values());
-    const updatedTarget: Partial<Person> = {
+    const mergedClubIds = Array.from(
+      new Set(mergedClubsArray.map((c) => normKey(c.vereinsId)).filter(Boolean))
+    );
+    const mergedAdminClubIds = Array.from(
+      new Set([
+        ...mergedClubsArray
+          .filter((c) => c.role === Role.ADMIN)
+          .map((c) => normKey(c.vereinsId)),
+        ...(Array.isArray(targetData.adminClubIds) ? targetData.adminClubIds.map(normKey) : []),
+        ...(Array.isArray(sourceData.adminClubIds) ? sourceData.adminClubIds.map(normKey) : []),
+      ].filter(Boolean))
+    );
+    const targetTenantId =
+      targetData.vereinsId || (targetData as any).tenantId || sourceData.vereinsId || (mergedClubsArray[0]?.vereinsId || "");
+    const updatedTarget: Partial<Person> & { clubIds?: string[]; adminClubIds?: string[] } = {
       email: chosenEmail,
       is_placeholder_email: isTargetPlaceholder && isSourcePlaceholder,
       phone: targetData.phone || sourceData.phone || "",
@@ -787,10 +802,18 @@ export async function mergePersons(
       showContactInfo: targetData.showContactInfo ?? sourceData.showContactInfo ?? true,
       hobbyLeagueOptIn: targetData.hobbyLeagueOptIn || sourceData.hobbyLeagueOptIn || false,
       clubs: mergedClubsArray as any,
-      vereinsId: targetData.vereinsId || sourceData.vereinsId || (mergedClubsArray[0]?.vereinsId || ""),
+      clubIds: mergedClubIds,
+      adminClubIds: mergedAdminClubIds,
+      vereinsId: targetTenantId,
     };
 
     await updateDoc(targetRef, updatedTarget);
+
+    const canonicalUsername =
+      (targetData as any).username || targetData.name || (sourceData as any).username || sourceData.name || "";
+    if (canonicalUsername) {
+      await syncUsernameReservationForMerge(canonicalUsername, targetPersonId, targetTenantId).catch(() => {});
+    }
 
     // 6. Update secondary user docs in 'users' collection pointing to sourcePersonId
     try {

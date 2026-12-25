@@ -5,14 +5,28 @@ import { doc, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { hashPasswordApi } from "../services/authClient";
 import { useTranslation } from "react-i18next";
+import {
+  checkUsernameAvailabilityGlobal,
+  normalizeLoginUsername,
+  reserveUsernameAtomically,
+  UsernameConflictResult,
+} from "../services/usernameRegistry";
+import { addExistingPersonToClub } from "../services/duplicateDetection";
+import UsernameConflictModal from "./admin/UsernameConflictModal";
 
 interface Props {
   onClose: () => void;
   clubs: any[];
   onUserCreated: () => void;
+  onOpenDuplicateScanner?: () => void;
 }
 
-export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreated }: Props) {
+export default function SuperAdminCreateUserModal({
+  onClose,
+  clubs,
+  onUserCreated,
+  onOpenDuplicateScanner,
+}: Props) {
   const { t } = useTranslation();
   const [form, setForm] = useState({
     username: "",
@@ -31,6 +45,10 @@ export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreate
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [conflictModal, setConflictModal] = useState<{
+    username: string;
+    conflict: UsernameConflictResult;
+  } | null>(null);
 
   const generateRandomPassword = () => {
     const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -76,21 +94,39 @@ export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreate
 
     try {
       const rawUsername = form.username.trim();
-      const normalizedUsername = rawUsername.toLowerCase().replace(/\s/g, "");
+      const normalizedUsername = normalizeLoginUsername(rawUsername);
+      if (!normalizedUsername) {
+        setError("Bitte gib einen gültigen Benutzernamen ein.");
+        setLoading(false);
+        return;
+      }
+
+      // Check global uniqueness across /usernames and raw /users docs BEFORE writing anything
+      const conflict = await checkUsernameAvailabilityGlobal(normalizedUsername);
+      if (conflict.exists) {
+        setConflictModal({ username: rawUsername, conflict });
+        setLoading(false);
+        return;
+      }
+
       const firstName = form.firstName.trim();
       const lastName = form.lastName.trim();
       const fullName = `${firstName} ${lastName}`.trim();
       const displayName = fullName || rawUsername;
       const klarname = fullName || rawUsername;
-      
+
       // Erster gewählter Verein als primärer Tenant
       const primaryTenant = selectedClubIds[0];
       const primaryRole = form.clubAssignments[primaryTenant];
       const docId = `${normalizedUsername}_${primaryTenant}`;
 
       const backendRole = primaryRole === Role.ADMIN ? "admin" : "spieler";
-
       const passwordHash = await hashPasswordApi(form.password.trim());
+
+      const clubIds = selectedClubIds.map((cId) => cId.toLowerCase().replace(/\s/g, ""));
+      const adminClubIds = selectedClubIds
+        .filter((cId) => form.clubAssignments[cId] === Role.ADMIN)
+        .map((cId) => cId.toLowerCase().replace(/\s/g, ""));
 
       const userData: any = {
         id: docId,
@@ -106,38 +142,53 @@ export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreate
         showContactInfo: form.showContactInfo,
         role: backendRole,
         tenantId: primaryTenant,
-        vereinsId: primaryTenant, // Fallback/Legacy
+        vereinsId: primaryTenant,
+        clubIds,
+        adminClubIds,
         passwordHash,
         email: form.email.trim(),
+        is_placeholder_email: false,
         phone: form.phone.trim(),
         mustChangePassword: form.mustChangePassword,
         createdAt: new Date().toISOString(),
-        clubs: selectedClubIds.map(cId => {
-          const club = clubs.find(c => c.vereinsId === cId);
+        updatedAt: new Date().toISOString(),
+        clubs: selectedClubIds.map((cId) => {
+          const club = clubs.find((c) => c.vereinsId === cId);
           return {
             id: cId,
             vereinsId: cId,
-            clubName: club ? (club.vereinsName || club.name || cId) : cId,
-            role: form.clubAssignments[cId]
+            clubName: club ? club.vereinsName || club.name || cId : cId,
+            role: form.clubAssignments[cId],
           };
         }),
       };
 
       await setDoc(doc(db, "users", docId), userData);
 
-      // Create membership records for all assigned clubs
+      // Reserve username atomically in global registry
+      await reserveUsernameAtomically(normalizedUsername, docId, primaryTenant, "legacy");
+
+      // Create canonical membership records under vereine/{cId}/mitglieder/{docId}
       for (const cId of selectedClubIds) {
         try {
           const memRole = form.clubAssignments[cId];
-          const memDocRef = doc(db, "clubs", cId, "memberships", `${docId}_${cId}`);
-          await setDoc(memDocRef, {
-            personId: docId,
-            userId: normalizedUsername,
-            vereinId: cId,
-            role: memRole,
-            email: form.email.trim(),
-            createdAt: new Date().toISOString(),
-          });
+          const club = clubs.find((c) => c.vereinsId === cId);
+          await setDoc(
+            doc(db, "vereine", cId, "mitglieder", docId),
+            {
+              id: docId,
+              personId: docId,
+              userId: normalizedUsername,
+              vereinId: cId,
+              clubName: club ? club.vereinsName || club.name || cId : cId,
+              role: memRole,
+              active: true,
+              email: form.email.trim(),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
         } catch (memErr) {
           console.warn(`Could not create membership record in club ${cId}:`, memErr);
         }
@@ -146,13 +197,53 @@ export default function SuperAdminCreateUserModal({ onClose, clubs, onUserCreate
       onUserCreated();
     } catch (err: any) {
       console.error(err);
-      setError("Fehler beim Erstellen des Benutzers.");
+      setError(err?.message || "Fehler beim Erstellen des Benutzers.");
+      setLoading(false);
+    }
+  };
+
+  const handleAssignExistingAccount = async () => {
+    if (!conflictModal?.conflict?.userId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const targetUserId = conflictModal.conflict.userId;
+      const selectedClubIds = Object.keys(form.clubAssignments);
+      for (const cId of selectedClubIds) {
+        const club = clubs.find((c) => c.vereinsId === cId);
+        const clubName = club ? club.vereinsName || club.name || cId : cId;
+        await addExistingPersonToClub(targetUserId, cId, form.clubAssignments[cId], clubName);
+      }
+      setConflictModal(null);
+      onUserCreated();
+    } catch (err: any) {
+      setConflictModal(null);
+      setError(err?.message || "Fehler beim Übernehmen des bestehenden Kontos.");
       setLoading(false);
     }
   };
 
   return createPortal(
     <div className="fixed inset-0 z-[99999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      {conflictModal && (
+        <UsernameConflictModal
+          username={conflictModal.username}
+          conflict={conflictModal.conflict}
+          isSuperAdmin={true}
+          loading={loading}
+          onClose={() => setConflictModal(null)}
+          onAssignExisting={handleAssignExistingAccount}
+          onOpenScanner={
+            onOpenDuplicateScanner
+              ? () => {
+                  setConflictModal(null);
+                  onClose();
+                  onOpenDuplicateScanner();
+                }
+              : undefined
+          }
+        />
+      )}
       <div 
         className="border-none outline-none bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto -200 p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150 my-auto"
         onClick={(e) => e.stopPropagation()}

@@ -40,7 +40,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
   onSelectPartnerForBooking,
   userClubs = [],
 }) => {
-  const currentUser = propsCurrentUser || { id: 'guest', name: 'Gast', role: Role.MITGLIED, vereinsId: clubId || 'sv-neuhausen' };
+  const currentUser = propsCurrentUser || { id: 'guest', name: 'Gast', role: Role.MITGLIED, vereinsId: clubId || '' };
   const { t } = useTranslation();
   const [searches, setSearches] = useState<LeaguePartnerSearch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -165,12 +165,12 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
       return settings.clubName;
     }
 
-    const canonicalCurrent = getCanonicalClubId(clubId || currentUser.vereinsId || 'sv-neuhausen');
+    const canonicalCurrent = getCanonicalClubId(clubId || currentUser.vereinsId || '');
     if (canonicalCurrent === 'sv-neuhausen') return 'SV Neuhausen';
     if (canonicalCurrent === 'djk-furth') return 'DJK Furth';
     if (canonicalCurrent === 'tcsportsgeist') return 'TC Sportsgeist';
 
-    return 'SV Neuhausen';
+    return canonicalCurrent || '';
   };
 
   const getSearchClubCanonicalId = (searchObj?: LeaguePartnerSearch, targetUser?: User): string => {
@@ -197,7 +197,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
       if (canonical && canonical.toLowerCase() !== 'verein') return canonical;
     }
 
-    return getCanonicalClubId(clubId || currentUser.vereinsId || 'sv-neuhausen');
+    return getCanonicalClubId(clubId || currentUser.vereinsId || '');
   };
 
   const resolveTargetDisplayName = (targetUser?: User, searchObj?: LeaguePartnerSearch): string => {
@@ -294,14 +294,15 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
           `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() ||
           currentUser.klarname ||
           currentUser.name ||
-          'Patrick Taglinger';
+          'Mitglied';
 
-        const currentCanonical = getCanonicalClubId(currentUser.vereinsId || clubId || 'sv-neuhausen');
+        const currentCanonical = getCanonicalClubId(currentUser.vereinsId || clubId || '');
         const resolvedClubId = currentUser.vereinsId || clubId || currentCanonical;
+        if (!resolvedClubId) return;
         const resolvedClubName =
           settings?.clubName ||
           resolveClubName(resolvedClubId, undefined, userClubs) ||
-          (currentCanonical === 'sv-neuhausen' ? 'SV Neuhausen' : currentCanonical);
+          currentCanonical;
 
         saveLeaguePartnerSearch(
           currentUser.id,
@@ -329,14 +330,17 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
       resolvePlayerDisplayName(currentUser) ||
       currentUser.klarname ||
       currentUser.name ||
-      'Patrick Taglinger';
+      'Mitglied';
 
-    const currentCanonical = getCanonicalClubId(currentUser.vereinsId || clubId || 'sv-neuhausen');
+    const currentCanonical = getCanonicalClubId(currentUser.vereinsId || clubId || '');
     const resolvedClubId = currentUser.vereinsId || clubId || currentCanonical;
+    if (!resolvedClubId) {
+      throw new Error('Kein Verein ausgewählt.');
+    }
     const resolvedClubName =
       settings?.clubName ||
       resolveClubName(resolvedClubId, undefined, userClubs) ||
-      (currentCanonical === 'sv-neuhausen' ? 'SV Neuhausen' : currentCanonical);
+      currentCanonical;
 
     await saveLeaguePartnerSearch(
       currentUser.id,
@@ -367,7 +371,7 @@ export const SpielpartnerView: React.FC<SpielpartnerViewProps> = ({
 
   // Filtered searches (strictly for the active club, own search always pinned at top)
   const filteredSearches = useMemo(() => {
-    const activeCanonical = getCanonicalClubId(clubId || currentUser.vereinsId || 'sv-neuhausen');
+    const activeCanonical = getCanonicalClubId(clubId || currentUser.vereinsId || '');
 
     const list = searches.filter((s) => {
       const targetUser =

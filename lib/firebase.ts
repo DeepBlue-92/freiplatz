@@ -18,7 +18,12 @@ import {
 import { getStorage } from 'firebase/storage';
 import defaultFirebaseConfig from '../firebase-applet-config.json';
 import { User, Role } from '../types';
-import { getUserClubs, getCanonicalClubId } from './userUtils';
+import {
+  getUserClubs,
+  getCanonicalClubId,
+  isUserAuthorizedForTenant,
+  TENANT_ACCESS_DENIED_MESSAGE,
+} from './userUtils';
 
 setLogLevel('error');
 
@@ -140,7 +145,17 @@ export async function testConnection() {
 
 const DOMAIN = '.system.local';
 
+const PROFILE_CACHE_TTL_MS = 5000;
+const inFlightProfileLoads = new Map<string, Promise<User | null>>();
+const recentProfileCache = new Map<string, { profile: User; ts: number }>();
+
+function clearProfileLoadCache() {
+  inFlightProfileLoads.clear();
+  recentProfileCache.clear();
+}
+
 export async function loginWithUsername(username: string, passwordRaw: string, vereinsId: string): Promise<User> {
+  clearProfileLoadCache();
   const rawInput = (username || '').trim();
   const normalizedVereinsId = (vereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
   const normalizedUsername = rawInput.toLowerCase().replace(/\s/g, '');
@@ -195,9 +210,10 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
     // 2. Resolve username -> authEmail via authenticated backend endpoint (or fallback to default system email)
     if (!signedInUid) {
       let resolvedAuthEmail: string | null = null;
+      let resolvedUsedFastPath = false;
       let serverFallbackAllowed = false;
 
-      try {
+      const callLoginResolve = async (forceAuthCheck: boolean) => {
         const resolveRes = await fetch('/api/auth/login-resolve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -205,16 +221,27 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
             username: rawInput,
             password: enteredPass,
             vereinsId: normalizedVereinsId,
+            ...(forceAuthCheck ? { forceAuthCheck: true } : {}),
           }),
         });
-
         const resolveData = await resolveRes.json().catch(() => ({}));
+        return { resolveRes, resolveData };
+      };
+
+      try {
+        const { resolveRes, resolveData } = await callLoginResolve(false);
 
         if (resolveRes.ok && resolveData?.authEmail) {
           resolvedAuthEmail = String(resolveData.authEmail);
+          resolvedUsedFastPath = Boolean(resolveData.usedFastPath);
         } else if (resolveRes.status === 503 && resolveData?.error === 'SERVER_AUTH_NOT_CONFIGURED') {
           serverFallbackAllowed = true;
-        } else if (resolveRes.status === 401 || resolveRes.status === 403 || resolveRes.status === 429) {
+        } else if (
+          resolveRes.status === 401 ||
+          resolveRes.status === 403 ||
+          resolveRes.status === 409 ||
+          resolveRes.status === 429
+        ) {
           throw new Error(resolveData?.message || 'Benutzername oder Passwort falsch.');
         } else {
           serverFallbackAllowed = true;
@@ -223,7 +250,11 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
         if (
           err?.message?.includes('Benutzername oder Passwort falsch') ||
           err?.message?.includes('gesperrt') ||
-          err?.message?.includes('Zu viele')
+          err?.message?.includes('Zu viele') ||
+          err?.message?.includes('Zweitkonto') ||
+          err?.message?.includes('Anmeldekonto') ||
+          err?.message?.includes('Für diesen Verein') ||
+          err?.message === TENANT_ACCESS_DENIED_MESSAGE
         ) {
           throw err;
         }
@@ -232,18 +263,39 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
 
       if (resolvedAuthEmail) {
         let resolvedSignedIn = false;
-        for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
-          try {
-            const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, candidatePwd);
-            signedInUid = cred.user.uid;
-            resolvedSignedIn = true;
-            break;
-          } catch (resErr: any) {
-            if (isTooManyRequestsErr(resErr)) {
-              throw new Error(TOO_MANY_MSG);
+        const tryClientSignIn = async (email: string) => {
+          for (const candidatePwd of Array.from(new Set([pwd, enteredPass]))) {
+            try {
+              const cred = await signInWithEmailAndPassword(auth, email, candidatePwd);
+              signedInUid = cred.user.uid;
+              return true;
+            } catch (resErr: any) {
+              if (isTooManyRequestsErr(resErr)) {
+                throw new Error(TOO_MANY_MSG);
+              }
             }
           }
+          return false;
+        };
+
+        resolvedSignedIn = await tryClientSignIn(resolvedAuthEmail);
+
+        // If the server used the fast local passwordHash check and Firebase Auth rejected
+        // (e.g. password drifted or Auth account still needs migration), retry once with forceAuthCheck.
+        if (!resolvedSignedIn && resolvedUsedFastPath) {
+          const { resolveRes: retryRes, resolveData: retryData } = await callLoginResolve(true);
+          if (retryRes.ok && retryData?.authEmail) {
+            resolvedSignedIn = await tryClientSignIn(String(retryData.authEmail));
+          } else if (
+            retryRes.status === 401 ||
+            retryRes.status === 403 ||
+            retryRes.status === 409 ||
+            retryRes.status === 429
+          ) {
+            throw new Error(retryData?.message || 'Benutzername oder Passwort falsch.');
+          }
         }
+
         if (!resolvedSignedIn) {
           throw new Error('Benutzername oder Passwort falsch.');
         }
@@ -274,33 +326,54 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
       throw new Error('Benutzername oder Passwort falsch.');
     }
 
-    const profile = await fetchUserProfileByUid(signedInUid, normalizedVereinsId);
+    let profile: User | null = null;
+    try {
+      profile = await fetchUserProfileByUid(signedInUid, normalizedVereinsId, {
+        enforceTenantAccess: true,
+      });
+    } catch (profileErr: any) {
+      await signOut(auth).catch(() => {});
+      if (
+        profileErr?.code === 'TENANT_ACCESS_DENIED' ||
+        profileErr?.message === TENANT_ACCESS_DENIED_MESSAGE
+      ) {
+        throw new Error(TENANT_ACCESS_DENIED_MESSAGE);
+      }
+      throw profileErr;
+    }
     if (!profile) {
       await signOut(auth).catch(() => {});
       throw new Error('Dein Konto wurde gesperrt oder konnte nicht geladen werden.');
     }
 
-    // Preserve auto-promotion behavior for club admins
+    // Preserve auto-promotion behavior for club admins without blocking login on redundant reads
     const isSuper = profile.role === Role.SUPER_ADMIN;
     if (!isSuper && profile.role === Role.ADMIN) {
-      try {
-        const snap = await getDoc(doc(db, 'users', signedInUid));
-        const userData = snap.exists() ? snap.data() : {};
-        if (userData.role !== 'admin' || !userData.adminClubIds?.includes(normalizedVereinsId)) {
-          const adminClubs = Array.from(new Set([
-            ...(userData.adminClubIds || []),
-            normalizedVereinsId,
-            ...(profile.clubs || [])
-              .filter(c => c.role === 'admin' || c.role === Role.ADMIN)
-              .map(c => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''))
-          ])).filter(Boolean);
-          await setDoc(doc(db, 'users', signedInUid), {
-            role: 'admin',
-            adminClubIds: adminClubs
-          }, { merge: true });
-        }
-      } catch (e) {
-        console.warn("Could not auto-promote user doc to admin:", e);
+      const hasAdminClub = (profile.adminClubIds || []).some(
+        (cid) => (getCanonicalClubId(cid) || cid) === (getCanonicalClubId(normalizedVereinsId) || normalizedVereinsId)
+      );
+      if (!hasAdminClub) {
+        void (async () => {
+          try {
+            const snap = await getDoc(doc(db, 'users', signedInUid!));
+            const userData = snap.exists() ? snap.data() : {};
+            if (userData.role !== 'admin' || !userData.adminClubIds?.includes(normalizedVereinsId)) {
+              const adminClubs = Array.from(new Set([
+                ...(userData.adminClubIds || []),
+                normalizedVereinsId,
+                ...(profile!.clubs || [])
+                  .filter(c => c.role === 'admin' || c.role === Role.ADMIN)
+                  .map(c => (c.vereinsId || c.id || '').toLowerCase().replace(/\s/g, ''))
+              ])).filter(Boolean);
+              await setDoc(doc(db, 'users', signedInUid!), {
+                role: 'admin',
+                adminClubIds: adminClubs
+              }, { merge: true });
+            }
+          } catch (e) {
+            console.warn("Could not auto-promote user doc to admin:", e);
+          }
+        })();
       }
     }
 
@@ -325,13 +398,33 @@ export async function loginWithUsername(username: string, passwordRaw: string, v
 }
 
 export async function logout() {
+  clearProfileLoadCache();
   await signOut(auth);
 }
 
-export async function fetchUserProfileByUid(uid: string, targetVereinsId?: string): Promise<User | null> {
+export async function fetchUserProfileByUid(
+  uid: string,
+  targetVereinsId?: string,
+  options?: { enforceTenantAccess?: boolean }
+): Promise<User | null> {
   if (!uid) return null;
+  const normVereinsId = (targetVereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
+  const canonTarget = getCanonicalClubId(normVereinsId) || normVereinsId;
+  const cacheKey = `${uid}::${canonTarget}`;
+
+  if (!options?.enforceTenantAccess) {
+    const cached = recentProfileCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < PROFILE_CACHE_TTL_MS) {
+      return cached.profile;
+    }
+    const existing = inFlightProfileLoads.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+  }
+
+  const loadPromise = (async (): Promise<User | null> => {
   try {
-    const normVereinsId = (targetVereinsId || 'sv-neuhausen').toLowerCase().replace(/\s/g, '');
     const snap = await getDoc(doc(db, 'users', uid));
     let userData: any = null;
     let docId = uid;
@@ -391,9 +484,41 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
       return null;
     }
 
-    const resolvedClubs = getUserClubs(userData);
     const canonTarget = getCanonicalClubId(normVereinsId) || normVereinsId;
     const isSuper = (userData.role === 'super-admin' || userData.role === 'superadmin' || userData.role === 'SUPER_ADMIN');
+
+    if (options?.enforceTenantAccess && !isSuper) {
+      let authorized = isUserAuthorizedForTenant(userData, normVereinsId);
+      if (!authorized && !Array.isArray(userData.clubs)) {
+        const clubIdsToCheck = Array.from(new Set([normVereinsId, canonTarget].filter(Boolean)));
+        const idsToCheck = Array.from(new Set([uid, docId].filter(Boolean)));
+        for (const cId of clubIdsToCheck) {
+          for (const memberId of idsToCheck) {
+            try {
+              const memSnap = await getDoc(doc(db, 'vereine', cId, 'mitglieder', memberId));
+              if (
+                memSnap.exists() &&
+                memSnap.data()?.geloescht !== true &&
+                memSnap.data()?.deleted !== true
+              ) {
+                authorized = true;
+                break;
+              }
+            } catch {
+              // ignore lookup error
+            }
+          }
+          if (authorized) break;
+        }
+      }
+      if (!authorized) {
+        const tenantErr: any = new Error(TENANT_ACCESS_DENIED_MESSAGE);
+        tenantErr.code = 'TENANT_ACCESS_DENIED';
+        throw tenantErr;
+      }
+    }
+
+    const resolvedClubs = getUserClubs(userData);
     const normalizedAdminClubIds = Array.isArray(userData.adminClubIds)
       ? userData.adminClubIds.filter(Boolean).map((id: any) => String(id).trim().toLowerCase().replace(/\s/g, ''))
       : [];
@@ -421,7 +546,7 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
       return c;
     });
 
-    return {
+    const profileObj = {
       id: docId,
       name: userData.username || userData.name || '',
       role: isSuper ? Role.SUPER_ADMIN : (isAdminOfCurrentClub ? Role.ADMIN : Role.MITGLIED),
@@ -450,10 +575,25 @@ export async function fetchUserProfileByUid(uid: string, targetVereinsId?: strin
       language: userData.language || 'de',
       notification_settings: userData.notification_settings || userData.notificationSettings || userData.notificationPreferences || null
     } as User;
-  } catch (err) {
+
+    recentProfileCache.set(cacheKey, { profile: profileObj, ts: Date.now() });
+    return profileObj;
+  } catch (err: any) {
+    if (err?.code === 'TENANT_ACCESS_DENIED' || err?.message === TENANT_ACCESS_DENIED_MESSAGE) {
+      throw err;
+    }
     console.warn("fetchUserProfileByUid error:", err);
     return null;
   }
+  })();
+
+  inFlightProfileLoads.set(cacheKey, loadPromise);
+  loadPromise.finally(() => {
+    if (inFlightProfileLoads.get(cacheKey) === loadPromise) {
+      inFlightProfileLoads.delete(cacheKey);
+    }
+  });
+  return loadPromise;
 }
 
 export enum OperationType {
