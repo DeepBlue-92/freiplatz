@@ -33,6 +33,18 @@ import {
 import { Role, User, Booking, Person, Mitgliedschaft, LeagueConfigVersion, LeagueMatch, DynamicLeague } from "../types";
 import { findSystemDuplicates, mergePersons, DuplicatePair, getIgnoredDuplicatePairs, ignoreDuplicatePair } from "../services/duplicateDetection";
 import UnifiedDuplicateCenter from "./admin/UnifiedDuplicateCenter";
+import SuperAdminEmailServiceCard from "./admin/SuperAdminEmailServiceCard";
+import SuperAdminHostingUrlCard from "./admin/SuperAdminHostingUrlCard";
+import SuperAdminDrawer, {
+  SA_DRAWER_BTN_DANGER_CLASS,
+  SA_DRAWER_BTN_PRIMARY_CLASS,
+  SA_DRAWER_BTN_SECONDARY_CLASS,
+  SA_DRAWER_BTN_WARNING_CLASS,
+  SA_DRAWER_INPUT_CLASS,
+  SA_DRAWER_LABEL_CLASS,
+  SA_DRAWER_TEXTAREA_CLASS,
+} from "./admin/SuperAdminDrawer";
+import { buildClubLiveUrl, DEFAULT_NETLIFY_BASE_URL } from "../lib/userUtils";
 import { checkLeagueMergeConflicts, recalculateLeaguePointsFrom, LEAGUE_MATCHES_COLLECTION } from "../services/league";
 import {
   getLeagueConfigVersions,
@@ -143,13 +155,36 @@ export default function SuperAdminDashboard({
   const [globalSettings, setGlobalSettings] = useState<GlobalSystemSettings>(() => {
     try {
       const cached = localStorage.getItem("system_chatbot_enabled");
-      return { chatbotEnabled: cached !== "false" };
+      const cachedEmail = localStorage.getItem("system_email_service_enabled");
+      const cachedBaseUrl = localStorage.getItem("system_netlify_base_url");
+      return {
+        chatbotEnabled: cached !== "false",
+        emailServiceEnabled: cachedEmail !== "false",
+        netlifyBaseUrl: cachedBaseUrl || DEFAULT_NETLIFY_BASE_URL,
+      };
     } catch {
-      return { chatbotEnabled: true };
+      return {
+        chatbotEnabled: true,
+        emailServiceEnabled: true,
+        netlifyBaseUrl: DEFAULT_NETLIFY_BASE_URL,
+      };
     }
   });
+  const [copiedClubUrlId, setCopiedClubUrlId] = useState<string | null>(null);
   const [savingGlobalSettings, setSavingGlobalSettings] = useState(false);
   const [globalSettingsSuccess, setGlobalSettingsSuccess] = useState<string | null>(null);
+
+  const handleCopyClubLiveUrl = async (vereinsId: string, fullUrl: string) => {
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedClubUrlId(vereinsId);
+      setTimeout(() => {
+        setCopiedClubUrlId((prev) => (prev === vereinsId ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  };
 
   useEffect(() => {
     const unsub = listenToGlobalSystemSettings((s) => {
@@ -1609,8 +1644,40 @@ export default function SuperAdminDashboard({
                               key={club.vereinsId}
                               className="hover:bg-slate-50/50 transition-colors"
                             >
-                              <td className="px-6 py-4 font-mono text-slate-600 font-bold">
-                                {club.vereinsId}
+                              <td className="px-6 py-4">
+                                <div className="font-mono text-slate-600 font-bold leading-tight">
+                                  {club.vereinsId}
+                                </div>
+                                {(() => {
+                                  const { fullUrl, displayUrl } = buildClubLiveUrl(
+                                    club.vereinsId,
+                                    globalSettings.netlifyBaseUrl
+                                  );
+                                  const isCopied = copiedClubUrlId === club.vereinsId;
+                                  return (
+                                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-mono text-slate-400">
+                                      <span
+                                        className="truncate max-w-[230px]"
+                                        title={`Erwartete Live-URL (Netlify ohne Umleitung): ${fullUrl}`}
+                                      >
+                                        {displayUrl}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyClubLiveUrl(club.vereinsId, fullUrl)}
+                                        className="text-slate-400 hover:text-[#e47726] transition-colors cursor-pointer shrink-0"
+                                        title={isCopied ? "Kopiert!" : `Live-URL kopieren: ${fullUrl}`}
+                                        aria-label={`Live-URL für ${club.vereinsId} kopieren`}
+                                      >
+                                        <i
+                                          className={`fa-solid ${
+                                            isCopied ? "fa-check text-emerald-600" : "fa-copy"
+                                          } text-[10px]`}
+                                        ></i>
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td className="px-6 py-4 font-medium text-slate-800">
                                 <span>{club.clubName}</span>
@@ -1628,7 +1695,10 @@ export default function SuperAdminDashboard({
                               <td className="px-6 py-4 text-right space-x-2">
                                 <button
                                   onClick={() =>
-                                    window.open(`/${club.vereinsId}#login`, "_blank")
+                                    window.open(
+                                      `/${encodeURIComponent(club.vereinsId)}?tenant=${encodeURIComponent(club.vereinsId)}#login`,
+                                      "_blank"
+                                    )
                                   }
                                   className="text-slate-400 hover:text-[var(--color-accent)] transition-colors p-1.5 cursor-pointer"
                                   title={t("superadmin.loginPageTooltip", "Anmeldeseite aufrufen")}
@@ -1901,10 +1971,10 @@ export default function SuperAdminDashboard({
                     </div>
                     <div>
                       <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
-                        {t("superadmin.duplicatesTitle", "Dublettenerkennung")}
+                        {t("superadmin.duplicatesTitle", "Doppelte Konten & Aufräumen")}
                       </h2>
                       <p className="text-xs text-slate-500 font-medium leading-relaxed mt-0.5 max-w-3xl">
-                        {t("superadmin.duplicatesSubtitle", "Systemweite Übersicht über doppelte Login-Namen, ähnliche Personen, offene Anmeldekonflikte und Datenbank-Altartefakte – kompakt filterbar und direkt aufklappbar.")}
+                        {t("superadmin.duplicatesSubtitle", "Finde mehrfach angelegte Personen, doppelte Login-Namen und versteckte Altkonten in allen Vereinen.")}
                       </p>
                     </div>
                   </div>
@@ -3012,6 +3082,20 @@ export default function SuperAdminDashboard({
                       )}
                     </div>
                   </div>
+
+                  {/* Section: Global Email Service Switch */}
+                  <SuperAdminEmailServiceCard
+                    enabled={globalSettings.emailServiceEnabled !== false}
+                    updatedByName={currentUser.name || currentUser.username || "SuperAdmin"}
+                    onFeedback={setGlobalSettingsSuccess}
+                  />
+
+                  {/* Section: Hosting Base URL (Netlify) */}
+                  <SuperAdminHostingUrlCard
+                    baseUrl={globalSettings.netlifyBaseUrl}
+                    updatedByName={currentUser.name || currentUser.username || "SuperAdmin"}
+                    onFeedback={setGlobalSettingsSuccess}
+                  />
                 </div>
               </div>
             ) : null}
@@ -3020,168 +3104,161 @@ export default function SuperAdminDashboard({
       </div>
 
       {showNewClubModal && (
-        <div className="fixed inset-0 bg-[#1b4332]/30 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-sm p-8 -200/80">
-            <h2 className="text-xl font-bold text-[#1b4332] uppercase tracking-tighter flex items-center justify-between mb-6">
-              Neuen Verein anlegen
-              <button
-                onClick={() => {
-                  setShowNewClubModal(false);
-                  setCreateClubError(null);
-                  setShowOverwriteConflict(null);
-                }}
-                className="text-slate-400 hover:text-rose-600 transition-colors text-base"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            </h2>
-
-            {showOverwriteConflict ? (
-              <div className="space-y-5">
-                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-800 space-y-3">
-                  <p className="font-extrabold flex items-center gap-2 text-base text-amber-900">
-                    <i className="fa-solid fa-circle-exclamation text-lg"></i>
-                    Vereins-ID im Papierkorb gefunden!
-                  </p>
-                  <p className="text-xs leading-relaxed font-semibold">
-                    Der Verein{" "}
-                    <span className="font-mono bg-amber-100 px-1.5 py-0.5 rounded text-amber-950">
-                      "{showOverwriteConflict.vereinsId}"
-                    </span>{" "}
-                    (
-                    <span className="italic">
-                      "
-                      {showOverwriteConflict.clubName ||
-                        showOverwriteConflict.vereinsName}
-                      "
-                    </span>
-                    ) wurde im Papierkorb gefunden und ist noch nicht endgültig
-                    gelöscht.
-                  </p>
-                  <p className="text-xs font-medium">
-                    Mit welchen Optionen fortfahren?
-                  </p>
-                </div>
-
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    disabled={isCreatingProgress}
-                    onClick={() =>
-                      handleResolveConflictRestore(
-                        showOverwriteConflict.vereinsId,
-                      )
-                    }
-                    className="w-full py-3 bg-[#e47726] hover:bg-[#c8631b] text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                  >
-                    {isCreatingProgress
-                      ? "Wiederherstellen..."
-                      : "Wiederherstellen & Aktivieren"}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isCreatingProgress}
-                    onClick={async () => {
-                      const confirmed = await confirm({
-                        title: "Verein überschreiben",
-                        message: `Möchtest du "${showOverwriteConflict.vereinsId}" und alle zugehörigen Daten wirklich unwiderruflich löschen, um den Verein komplett frisch neu anzulegen?`,
-                        confirmLabel: "Komplett überschreiben",
-                        variant: "danger",
-                      });
-                      if (confirmed) {
-                        handleResolveConflictOverwrite(
-                          showOverwriteConflict.vereinsId,
-                        );
-                      }
-                    }}
-                    className="w-full py-3 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                  >
-                    {isCreatingProgress
-                      ? "Überschreiben..."
-                      : "Komplett überschreiben & Neu anlegen"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowOverwriteConflict(null)}
-                    className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs uppercase tracking-wider rounded-xl transition-all border border-slate-200 cursor-pointer"
-                  >
-                    Abbrechen / Andere ID wählen
-                  </button>
-                </div>
+        <SuperAdminDrawer
+          title="Neuen Verein anlegen"
+          subtitle="Neuen Mandanten im System erstellen"
+          subtitleIcon="fa-building-circle-arrow-right"
+          onClose={() => {
+            setShowNewClubModal(false);
+            setCreateClubError(null);
+            setShowOverwriteConflict(null);
+          }}
+        >
+          {showOverwriteConflict ? (
+            <div className="space-y-4">
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-800 space-y-2">
+                <p className="font-bold flex items-center gap-2 text-sm text-amber-900">
+                  <i className="fa-solid fa-circle-exclamation text-base"></i>
+                  Vereins-ID im Papierkorb gefunden!
+                </p>
+                <p className="text-xs leading-relaxed font-medium">
+                  Der Verein{" "}
+                  <span className="font-mono bg-amber-100 px-1.5 py-0.5 rounded text-amber-950">
+                    "{showOverwriteConflict.vereinsId}"
+                  </span>{" "}
+                  (
+                  <span className="italic">
+                    "
+                    {showOverwriteConflict.clubName ||
+                      showOverwriteConflict.vereinsName}
+                    "
+                  </span>
+                  ) wurde im Papierkorb gefunden und ist noch nicht endgültig
+                  gelöscht.
+                </p>
+                <p className="text-xs font-medium">
+                  Mit welchen Optionen fortfahren?
+                </p>
               </div>
-            ) : (
-              <form onSubmit={handleCreateClub} className="space-y-5">
-                <div>
-                  <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                    Mandanten-ID (slug)
-                  </label>
-                  <input 
-                    autoFocus
-                    required
-                    pattern="[a-zA-Z0-9\-]+"
-                    value={newClubForm.vereinsId}
-                    onChange={(e) =>
-                      setNewClubForm({
-                        ...newClubForm,
-                        vereinsId: e.target.value.toLowerCase(),
-                      })
-                    }
-                    placeholder="z.b. tennis-club"
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 text-sm text-slate-700 focus:outline-none focus:border-[#e47726] transition-colors py-2 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-1 ml-1 font-medium">
-                    Nur Buchstaben, Zahlen und Bindestriche.
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                    Vereinsname
-                  </label>
-                  <input 
-                    required
-                    value={newClubForm.vereinsName}
-                    onChange={(e) =>
-                      setNewClubForm({
-                        ...newClubForm,
-                        vereinsName: e.target.value,
-                      })
-                    }
-                    placeholder="z.B. Tennisclub"
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 text-sm text-slate-700 focus:outline-none focus:border-[#e47726] transition-colors py-2 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  />
-                </div>
 
-                {createClubError && (
-                  <p className="text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-xl h-8 px-3 py-1 font-sans font-medium">
-                    {createClubError}
-                  </p>
-                )}
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={isCreatingProgress}
+                  onClick={() =>
+                    handleResolveConflictRestore(
+                      showOverwriteConflict.vereinsId,
+                    )
+                  }
+                  className={`w-full ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+                >
+                  {isCreatingProgress
+                    ? "Wiederherstellen..."
+                    : "Wiederherstellen & Aktivieren"}
+                </button>
 
-                <div className="pt-4 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowNewClubModal(false);
-                      setCreateClubError(null);
-                    }}
-                    className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-widest transition-colors border border-slate-200 cursor-pointer"
-                  >
-                    Abbrechen
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isCreatingProgress}
-                    className="flex-1 bg-[#e47726] hover:bg-[#c8631b] text-white rounded-xl uppercase tracking-widest shadow-md transition-all active:scale-95 border border-[#e47726] disabled:opacity-50 items-center py-2.5 text-sm font-bold cursor-pointer"
-                  >
-                    {isCreatingProgress ? "Wird erstellt..." : "Erstellen"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
+                <button
+                  type="button"
+                  disabled={isCreatingProgress}
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: "Verein überschreiben",
+                      message: `Möchtest du "${showOverwriteConflict.vereinsId}" und alle zugehörigen Daten wirklich unwiderruflich löschen, um den Verein komplett frisch neu anzulegen?`,
+                      confirmLabel: "Komplett überschreiben",
+                      variant: "danger",
+                    });
+                    if (confirmed) {
+                      handleResolveConflictOverwrite(
+                        showOverwriteConflict.vereinsId,
+                      );
+                    }
+                  }}
+                  className={`w-full ${SA_DRAWER_BTN_DANGER_CLASS}`}
+                >
+                  {isCreatingProgress
+                    ? "Überschreiben..."
+                    : "Komplett überschreiben & Neu anlegen"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowOverwriteConflict(null)}
+                  className={`w-full ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+                >
+                  Abbrechen / Andere ID wählen
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleCreateClub} className="space-y-4">
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Mandanten-ID (slug)
+                </label>
+                <input
+                  autoFocus
+                  required
+                  pattern="[a-zA-Z0-9\-]+"
+                  value={newClubForm.vereinsId}
+                  onChange={(e) =>
+                    setNewClubForm({
+                      ...newClubForm,
+                      vereinsId: e.target.value.toLowerCase(),
+                    })
+                  }
+                  placeholder="z.b. tennis-club"
+                  className={SA_DRAWER_INPUT_CLASS}
+                />
+                <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                  Nur Buchstaben, Zahlen und Bindestriche.
+                </p>
+              </div>
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Vereinsname
+                </label>
+                <input
+                  required
+                  value={newClubForm.vereinsName}
+                  onChange={(e) =>
+                    setNewClubForm({
+                      ...newClubForm,
+                      vereinsName: e.target.value,
+                    })
+                  }
+                  placeholder="z.B. Tennisclub"
+                  className={SA_DRAWER_INPUT_CLASS}
+                />
+              </div>
+
+              {createClubError && (
+                <p className="text-[11px] text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 font-sans font-medium">
+                  {createClubError}
+                </p>
+              )}
+
+              <div className="pt-3 flex gap-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewClubModal(false);
+                    setCreateClubError(null);
+                  }}
+                  className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingProgress}
+                  className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+                >
+                  {isCreatingProgress ? "Wird erstellt..." : "Erstellen"}
+                </button>
+              </div>
+            </form>
+          )}
+        </SuperAdminDrawer>
       )}
 
       {deleteModalClub &&
@@ -3193,310 +3270,352 @@ export default function SuperAdminDashboard({
           const isBlocked = hasPlayers;
 
           return (
-            <div className="fixed inset-0 bg-[#1b4332]/30 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-              <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-sm p-8 -200/80">
-                <h2 className="text-xl font-bold text-rose-600 uppercase tracking-tighter flex items-center justify-between mb-2">
-                  Verein löschen
-                  <button
-                    onClick={() => setDeleteModalClub(null)}
-                    className="text-slate-400 hover:text-slate-700 transition-colors text-base"
-                  >
-                    <i className="fa-solid fa-xmark"></i>
-                  </button>
-                </h2>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-6">
-                  Mandant:{" "}
-                  <span className="font-mono text-slate-600">
-                    {deleteModalClub.vereinsId}
-                  </span>
-                </p>
-
-                {isBlocked ? (
-                  <div className="space-y-4">
-                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs font-semibold text-rose-700 space-y-2">
-                      <p className="font-extrabold text-[13px] text-rose-800 flex items-center gap-1.5">
-                        <i className="fa-solid fa-triangle-exclamation"></i>
-                        Löschen blockiert
-                      </p>
-                      <p>
-                        Dieser Verein kann zur Sicherheit nicht gelöscht werden,
-                        da noch sensible Daten vorhanden sind:
-                      </p>
-                      <ul className="list-disc list-inside space-y-1 pl-1 mt-2">
-                        {hasPlayers && (
-                          <li>
-                            <strong>{clubPlayers.length}</strong>{" "}
-                            Spieler/Mitglied(er) vorhanden
-                          </li>
-                        )}
-                      </ul>
-                    </div>
-
-                    <p className="text-xs text-slate-500 leading-relaxed">
-                      Bitte melde dich in der Vereinsverwaltung von{" "}
-                      <span className="font-bold">
-                        "{deleteModalClub.clubName}"
-                      </span>{" "}
-                      an, und lösche dort zuerst alle Buchungen und
-                      Spieler/Mitglieder.
+            <SuperAdminDrawer
+              title="Verein löschen"
+              subtitle={`Mandant: ${deleteModalClub.vereinsId}`}
+              subtitleIcon="fa-trash-can"
+              headerBgClass="bg-rose-600"
+              onClose={() => setDeleteModalClub(null)}
+            >
+              {isBlocked ? (
+                <div className="space-y-4">
+                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs font-medium text-rose-700 space-y-2">
+                    <p className="font-bold text-sm text-rose-800 flex items-center gap-1.5">
+                      <i className="fa-solid fa-triangle-exclamation"></i>
+                      Löschen blockiert
                     </p>
-
-                    <div className="pt-4">
-                      <button
-                        type="button"
-                        onClick={() => setDeleteModalClub(null)}
-                        className="w-full py-3 bg-[#1b4332] hover:bg-black text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-colors border border-[#1b4332]"
-                      >
-                        Abbrechen
-                      </button>
-                    </div>
+                    <p>
+                      Dieser Verein kann zur Sicherheit nicht gelöscht werden,
+                      da noch sensible Daten vorhanden sind:
+                    </p>
+                    <ul className="list-disc list-inside space-y-1 pl-1 mt-2">
+                      {hasPlayers && (
+                        <li>
+                          <strong>{clubPlayers.length}</strong>{" "}
+                          Spieler/Mitglied(er) vorhanden
+                        </li>
+                      )}
+                    </ul>
                   </div>
-                ) : (
-                  <div className="space-y-5">
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-[#1b4332] font-semibold flex items-start gap-2">
-                      <i className="fa-solid fa-circle-check text-base mt-0.5"></i>
-                      <div>
-                        <p className="font-extrabold text-[13px]">
-                          Bedingungen erfüllt
-                        </p>
-                        <p className="mt-1">
-                          Keine aktiven Spieler gefunden. Der Verein kann sicher
-                          gelöscht werden.
-                        </p>
-                      </div>
-                    </div>
 
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      Möchtest du den Verein{" "}
-                      <strong className="text-slate-800">
-                        "{deleteModalClub.clubName}"
-                      </strong>{" "}
-                      wirklich unwiderruflich löschen? Alle verbleibenden
-                      Einstellungen und der Systemzugang für Administratoren
-                      gehen verloren.
-                    </p>
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                    Bitte melde dich in der Vereinsverwaltung von{" "}
+                    <span className="font-bold">
+                      "{deleteModalClub.clubName}"
+                    </span>{" "}
+                    an, und lösche dort zuerst alle Buchungen und
+                    Spieler/Mitglieder.
+                  </p>
 
+                  <div className="pt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModalClub(null)}
+                      className={`w-full ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+                    >
+                      Abbrechen
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-emerald-900 font-medium flex items-start gap-2">
+                    <i className="fa-solid fa-circle-check text-base mt-0.5 text-emerald-600"></i>
                     <div>
-                      <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                        Bestätigung eintippen
-                      </label>
-                      <input 
-                        type="text"
-                        required
-                        value={deleteConfirmText}
-                        onChange={(e) => setDeleteConfirmText(e.target.value)}
-                        placeholder="löschen"
-                        className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 text-sm text-slate-700 focus:outline-none focus:border-rose-500 transition-colors placeholder:text-slate-300 placeholder: font-mono py-2 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                      />
-                      <p className="text-[10px] text-slate-400 mt-1.5 ml-1 font-medium">
-                        Bitte tippe exakt{" "}
-                        <strong className="text-rose-600 font-mono">
-                          löschen
-                        </strong>{" "}
-                        ein, um fortzufahren.
+                      <p className="font-bold text-sm">
+                        Bedingungen erfüllt
                       </p>
-                    </div>
-
-                    {deleteError && (
-                      <p className="text-xs text-rose-600 font-bold bg-rose-50 border border-rose-100 rounded px-3 py-2">
-                        {deleteError}
+                      <p className="mt-1">
+                        Keine aktiven Spieler gefunden. Der Verein kann sicher
+                        gelöscht werden.
                       </p>
-                    )}
-
-                    <div className="pt-2 flex gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setDeleteModalClub(null)}
-                        className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-widest transition-colors border border-slate-200"
-                      >
-                        Abbrechen
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          deleteConfirmText.toLowerCase().trim() !== "löschen"
-                        }
-                        onClick={() =>
-                          handleConfirmDelete(deleteModalClub.vereinsId)
-                        }
-                        className={`flex-1 py-3 text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all border shadow-md active:scale-95 ${
-                          deleteConfirmText.toLowerCase().trim() === "löschen"
-                            ? "bg-rose-600 hover:bg-rose-700 border-rose-600 shadow-rose-600/20"
-                            : "bg-slate-300 border-slate-300 cursor-not-allowed shadow-none"
-                        }`}
-                      >
-                        Verein löschen
-                      </button>
                     </div>
                   </div>
-                )}
-              </div>
-            </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                    Möchtest du den Verein{" "}
+                    <strong className="text-slate-800">
+                      "{deleteModalClub.clubName}"
+                    </strong>{" "}
+                    wirklich unwiderruflich löschen? Alle verbleibenden
+                    Einstellungen und der Systemzugang für Administratoren
+                    gehen verloren.
+                  </p>
+
+                  <div>
+                    <label className={SA_DRAWER_LABEL_CLASS}>
+                      Bestätigung eintippen
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={deleteConfirmText}
+                      onChange={(e) => setDeleteConfirmText(e.target.value)}
+                      placeholder="löschen"
+                      className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-xl text-sm outline-none focus:border-rose-500 bg-slate-50 focus:bg-white transition-colors placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-800"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                      Bitte tippe exakt{" "}
+                      <strong className="text-rose-600 font-mono">
+                        löschen
+                      </strong>{" "}
+                      ein, um fortzufahren.
+                    </p>
+                  </div>
+
+                  {deleteError && (
+                    <p className="text-[11px] text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                      {deleteError}
+                    </p>
+                  )}
+
+                  <div className="pt-3 flex gap-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModalClub(null)}
+                      className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+                    >
+                      Abbrechen
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        deleteConfirmText.toLowerCase().trim() !== "löschen"
+                      }
+                      onClick={() =>
+                        handleConfirmDelete(deleteModalClub.vereinsId)
+                      }
+                      className={`flex-1 ${
+                        deleteConfirmText.toLowerCase().trim() === "löschen"
+                          ? SA_DRAWER_BTN_DANGER_CLASS
+                          : "h-10 px-4 bg-slate-300 text-white rounded-xl font-black text-sm uppercase tracking-widest cursor-not-allowed flex items-center justify-center gap-2"
+                      }`}
+                    >
+                      Verein löschen
+                    </button>
+                  </div>
+                </div>
+              )}
+            </SuperAdminDrawer>
           );
         })()}
 
       {editClubModalClub && (
-        <div className="fixed inset-0 bg-[#1b4332]/30 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-sm p-8 -200/80 overflow-y-auto max-h-[92vh]">
-            <h2 className="text-xl font-bold text-[#1b4332] uppercase tracking-tighter flex items-center justify-between mb-6">
-              Vereinsdaten bearbeiten
-              <button
-                onClick={() => setEditClubModalClub(null)}
-                className="text-slate-400 hover:text-rose-600 transition-colors text-base"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            </h2>
-            <form onSubmit={handleEditClub} className="space-y-5">
-              <div>
-                <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                  Mandanten-ID (Nicht direkt editierbar)
+        <SuperAdminDrawer
+          title="Vereinsdaten bearbeiten"
+          subtitle={editClubForm.vereinsId || editClubModalClub.vereinsId}
+          subtitleIcon="fa-pen-to-square"
+          onClose={() => setEditClubModalClub(null)}
+        >
+          <form onSubmit={handleEditClub} className="space-y-4">
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Mandanten-ID (Nicht direkt editierbar)
+              </label>
+              <input
+                className="w-full h-8 px-3 py-1 bg-slate-100 border-2 border-slate-200 rounded-xl text-slate-400 cursor-not-allowed text-sm font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
+              />
+              <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                Die ID ist Standard-ID zur Anmeldung dieses Vereins.
+              </p>
+            </div>
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Vereinsname
+              </label>
+              <input
+                required
+                value={editClubForm.vereinsName}
+                onChange={(e) =>
+                  setEditClubForm({
+                    ...editClubForm,
+                    vereinsName: e.target.value,
+                  })
+                }
+                placeholder="z.B. Tennisclub"
+                className={SA_DRAWER_INPUT_CLASS}
+              />
+            </div>
+            <div className="flex items-start gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <input
+                type="checkbox"
+                id="editEnableLeague"
+                checked={editClubForm.enableLeague}
+                onChange={(e) =>
+                  setEditClubForm({
+                    ...editClubForm,
+                    enableLeague: e.target.checked,
+                  })
+                }
+                className="w-4 h-4 accent-[#e47726] shrink-0 mt-0.5 cursor-pointer"
+              />
+              <div className="flex-1 min-w-0">
+                <label htmlFor="editEnableLeague" className="block text-sm font-bold text-slate-800 cursor-pointer">
+                  Hobbyliga &amp; Regelwerk aktivieren
                 </label>
-                <input className="w-full bg-slate-100 border-2 border-slate-200 rounded-xl px-4 text-slate-400 cursor-not-allowed p-2 text-sm placeholder: placeholder: placeholder: font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                />
-                <p className="text-[10px] text-slate-400 mt-1 ml-1 font-medium">
-                  Die ID ist Standard-ID zur Anmeldung dieses Vereins.
+                <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                  Schaltet das Modul für die vereinsübergreifende Hobbyliga und die Regelvalidierung frei.
                 </p>
+                <div className="mt-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-start gap-2 leading-relaxed font-sans font-medium">
+                  <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-xs"></i>
+                  <span>
+                    <strong>Achtung:</strong> Das Deaktivieren schaltet die automatische Validierung von Forderungs- und Ligaregeln für diesen Verein global aus.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {editClubError && (
+              <p className="text-[11px] text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {editClubError}
+              </p>
+            )}
+
+            <div className="pt-2 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setEditClubModalClub(null)}
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+              >
+                Speichern
+              </button>
+            </div>
+
+            {/* Advanced Section: Change ID / Migrate */}
+            <div className="border-t border-slate-200 pt-4 mt-4 space-y-3">
+              <h3 className="text-[10px] font-black uppercase text-amber-700 tracking-wider flex items-center gap-1.5">
+                <i className="fa-solid fa-triangle-exclamation"></i>
+                Erweiterte Funktion: Vereins-ID ändern
+              </h3>
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-800 leading-relaxed font-medium">
+                Dies migriert alle Mitglieder, Spielerdokumente, Buchungen,
+                Turniere und Einstellungen sicher auf eine neue ID und löscht
+                die alte ID anschließend.
               </div>
               <div>
-                <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                  Vereinsname
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Neue Vereins-ID (bspw. djk-furth)
                 </label>
-                <input 
-                  required
-                  value={editClubForm.vereinsName}
-                  onChange={(e) =>
-                    setEditClubForm({
-                      ...editClubForm,
-                      vereinsName: e.target.value,
-                    })
-                  }
-                  placeholder="z.B. Tennisclub"
-                  className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 text-sm text-slate-700 focus:outline-none focus:border-[#1b4332] transition-colors py-2 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                />
-              </div>
-              <div className="flex items-start gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                <input
-                  type="checkbox"
-                  id="editEnableLeague"
-                  checked={editClubForm.enableLeague}
-                  onChange={(e) =>
-                    setEditClubForm({
-                      ...editClubForm,
-                      enableLeague: e.target.checked,
-                    })
-                  }
-                  className="w-5 h-5 accent-[#1b4332] shrink-0 mt-0.5 cursor-pointer font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                />
-                <div className="flex-1 min-w-0">
-                  <label htmlFor="editEnableLeague" className="block text-sm font-bold text-slate-700 cursor-pointer">
-                    Hobbyliga &amp; Regelwerk aktivieren
-                  </label>
-                  <p className="text-[10px] text-slate-500 mt-0.5">
-                    Schaltet das Modul für die vereinsübergreifende Hobbyliga und die Regelvalidierung frei.
-                  </p>
-                  <div className="mt-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg h-8 px-3 py-1 flex items-start gap-2 leading-relaxed font-sans font-medium">
-                    <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-xs"></i>
-                    <span>
-                      <strong>Achtung:</strong> Das Deaktivieren schaltet die automatische Validierung von Forderungs- und Ligaregeln für diesen Verein global aus.
-                    </span>
-                  </div>
+                <div className="flex gap-2">
+                  <input
+                    pattern="[a-zA-Z0-9\-]+"
+                    value={newClubIdInput}
+                    onChange={(e) =>
+                      setNewClubIdInput(
+                        e.target.value.toLowerCase().replace(/\s/g, ""),
+                      )
+                    }
+                    placeholder="z.B. djk-furth"
+                    className={`flex-1 ${SA_DRAWER_INPUT_CLASS}`}
+                  />
+                  <button
+                    type="button"
+                    disabled={migrationLoading}
+                    onClick={async () => {
+                      const confirmed = await confirm({
+                        title: "Vereins-ID wirklich ändern?",
+                        message: `Von: "${editClubForm.vereinsId}"\nNach: "${newClubIdInput}"\n\nDies verschiebt dauerhaft alle zugehörigen Daten wie Buchungen, Turnierdaten, Platzbelegungen und Spieler.`,
+                        confirmLabel: "ID ändern",
+                        variant: "danger",
+                      });
+                      if (confirmed) {
+                        handleMigrateId();
+                      }
+                    }}
+                    className="h-8 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                  >
+                    {migrationLoading ? "Wandelt..." : "ID ändern"}
+                  </button>
                 </div>
               </div>
 
-              {editClubError && (
-                <p className="text-xs text-rose-600 font-bold bg-rose-50 border border-rose-100 rounded px-3 py-2">
-                  {editClubError}
+              {migrationError && (
+                <p className="text-[11px] text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                  {migrationError}
                 </p>
               )}
 
-              <div className="pt-2 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setEditClubModalClub(null)}
-                  className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-sm uppercase tracking-wider transition-colors border border-slate-200"
-                >
-                  Abbrechen
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 bg-[#117154] hover:bg-[#0c4a37] text-white rounded-xl uppercase tracking-wider shadow-lg transition-all active:scale-95 border border-[#117154] items-center py-2.5 text-sm font-medium"
-                >
-                  Speichern
-                </button>
-              </div>
-
-              {/* Advanced Section: Change ID / Migrate */}
-              <div className="border-t border-slate-200 pt-5 mt-5 space-y-4">
-                <h3 className="text-xs font-black uppercase text-amber-700 tracking-wider flex items-center gap-1.5 ml-1">
-                  <i className="fa-solid fa-triangle-exclamation"></i>
-                  Erweiterte Funktion: Vereins-ID ändern
-                </h3>
-                <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 text-[11px] text-amber-800 leading-relaxed font-semibold">
-                  Dies migriert alle Mitglieder, Spielerdokumente, Buchungen,
-                  Turniere und Einstellungen sicher auf eine neue ID und löscht
-                  die alte ID anschließend.
-                </div>
-                <div>
-                  <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                    Neue Vereins-ID (bspw. djk-furth)
-                  </label>
-                  <div className="flex gap-2">
-                    <input 
-                      pattern="[a-zA-Z0-9\-]+"
-                      value={newClubIdInput}
-                      onChange={(e) =>
-                        setNewClubIdInput(
-                          e.target.value.toLowerCase().replace(/\s/g, ""),
-                        )
-                      }
-                      placeholder="z.B. djk-furth"
-                      className="flex-1 bg-slate-50 border-2 border-slate-200 rounded-xl px-4 text-xs text-slate-700 focus:outline-none focus:border-amber-500 transition-colors py-2 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={migrationLoading}
-                      onClick={async () => {
-                        const confirmed = await confirm({
-                          title: "Vereins-ID wirklich ändern?",
-                          message: `Von: "${editClubForm.vereinsId}"\nNach: "${newClubIdInput}"\n\nDies verschiebt dauerhaft alle zugehörigen Daten wie Buchungen, Turnierdaten, Platzbelegungen und Spieler.`,
-                          confirmLabel: "ID ändern",
-                          variant: "danger",
-                        });
-                        if (confirmed) {
-                          handleMigrateId();
-                        }
-                      }}
-                      className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95 border border-amber-600 cursor-pointer whitespace-nowrap"
-                    >
-                      {migrationLoading ? "Wandelt..." : "ID ändern"}
-                    </button>
-                  </div>
-                </div>
-
-                {migrationError && (
-                  <p className="text-xs text-rose-600 font-bold bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
-                    {migrationError}
-                  </p>
-                )}
-
-                {migrationSuccess && (
-                  <p className="text-xs text-emerald-600 font-bold bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2 flex items-center gap-1.5">
-                    <i className="fa-solid fa-circle-check"></i>
-                    {migrationSuccess}
-                  </p>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
+              {migrationSuccess && (
+                <p className="text-[11px] text-emerald-700 font-medium bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                  <i className="fa-solid fa-circle-check"></i>
+                  {migrationSuccess}
+                </p>
+              )}
+            </div>
+          </form>
+        </SuperAdminDrawer>
       )}
       {resetPasswordModalUser && (
-        <div className="fixed inset-0 bg-[#1b4332]/30 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-sm shadow-sm p-8 -200/80">
-            <h2 className="text-xl font-bold text-[#1b4332] uppercase tracking-tighter flex items-center justify-between mb-2">
-              Passwort setzen
+        <SuperAdminDrawer
+          title="Passwort setzen"
+          subtitle={resetPasswordModalUser.klarname || resetPasswordModalUser.name}
+          subtitleIcon="fa-key"
+          onClose={() => {
+            setResetPasswordModalUser(null);
+            setResetPasswordNewPassword("");
+            setResetPasswordError(null);
+            setClubForReset(null);
+            setShowResetPasswordInput(false);
+          }}
+        >
+          <p className="text-xs text-slate-600 leading-relaxed font-medium">
+            Neues Passwort für Admin{" "}
+            <strong className="text-slate-800">
+              {resetPasswordModalUser.klarname || resetPasswordModalUser.name}
+            </strong>{" "}
+            festlegen.
+          </p>
+          <form onSubmit={handleResetPassword} className="space-y-4">
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Neues Passwort
+              </label>
+              <div className="relative">
+                <input
+                  type={showResetPasswordInput ? "text" : "password"}
+                  required
+                  minLength={4}
+                  value={resetPasswordNewPassword}
+                  onChange={(e) =>
+                    setResetPasswordNewPassword(e.target.value)
+                  }
+                  placeholder="********"
+                  className={`${SA_DRAWER_INPUT_CLASS} pr-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowResetPasswordInput(!showResetPasswordInput)
+                  }
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 cursor-pointer select-none transition-colors"
+                  title={
+                    showResetPasswordInput
+                      ? "Passwort verbergen"
+                      : "Passwort anzeigen"
+                  }
+                >
+                  <i
+                    className={`fa-solid ${showResetPasswordInput ? "fa-eye-slash" : "fa-eye"} text-sm`}
+                  ></i>
+                </button>
+              </div>
+            </div>
+
+            {resetPasswordError && (
+              <p className="text-[11px] text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {resetPasswordError}
+              </p>
+            )}
+
+            <div className="pt-3 flex gap-3 border-t border-slate-100">
               <button
+                type="button"
                 onClick={() => {
                   setResetPasswordModalUser(null);
                   setResetPasswordNewPassword("");
@@ -3504,799 +3623,657 @@ export default function SuperAdminDashboard({
                   setClubForReset(null);
                   setShowResetPasswordInput(false);
                 }}
-                className="text-slate-400 hover:text-rose-600 transition-colors text-base"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+                disabled={resetPasswordLoading}
               >
-                <i className="fa-solid fa-xmark"></i>
+                Abbrechen
               </button>
-            </h2>
-            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
-              Neues Passwort für Admin{" "}
-              <strong className="text-slate-700">
-                {resetPasswordModalUser.klarname || resetPasswordModalUser.name}
-              </strong>{" "}
-              festlegen.
-            </p>
-            <form onSubmit={handleResetPassword} className="space-y-5">
-              <div>
-                <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-1 tracking-wider">
-                  Neues Passwort
-                </label>
-                <div className="relative">
-                  <input 
-                    type={showResetPasswordInput ? "text" : "password"}
-                    required
-                    minLength={4}
-                    value={resetPasswordNewPassword}
-                    onChange={(e) =>
-                      setResetPasswordNewPassword(e.target.value)
-                    }
-                    placeholder="********"
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl pl-4 pr-12 text-sm text-slate-700 focus:outline-none focus:border-blue-500 transition-colors py-2 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  />
+              <button
+                type="submit"
+                disabled={resetPasswordLoading}
+                className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+              >
+                {resetPasswordLoading ? (
+                  <i className="fa-solid fa-circle-notch fa-spin"></i>
+                ) : (
+                  "Zurücksetzen"
+                )}
+              </button>
+            </div>
+          </form>
+        </SuperAdminDrawer>
+      )}
+
+      {/* Single Duplicate Pair Merge Confirmation Modal */}
+      {mergeConfirmData && (
+        <SuperAdminDrawer
+          title="Personenzusammenführung"
+          subtitle="Duplikate vereinen & Vereinsmitgliedschaften bündeln"
+          subtitleIcon="fa-code-merge"
+          onClose={() => setMergeConfirmData(null)}
+        >
+          {(() => {
+            const { pair, targetId, conflictCount } = mergeConfirmData;
+            const targetPerson = pair.personA.id === targetId ? pair.personA : pair.personB;
+            const sourcePerson = pair.personA.id === targetId ? pair.personB : pair.personA;
+            const mergedClubRoles = getMergedClubsAndRolesForPair(pair);
+
+            return (
+              <>
+                <div className="grid grid-cols-1 gap-3 text-xs">
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 space-y-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">
+                      Zielaccount (Wird behalten)
+                    </span>
+                    <p className="font-bold text-slate-900 text-sm">
+                      {targetPerson.firstName || targetPerson.lastName
+                        ? `${targetPerson.firstName || ""} ${targetPerson.lastName || ""}`.trim()
+                        : targetPerson.name}
+                    </p>
+                    <p className="text-slate-500 text-[11px] font-mono">ID: {targetPerson.id}</p>
+                  </div>
+
+                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 space-y-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 block">
+                      Quelle (Wird zusammengeführt)
+                    </span>
+                    <p className="font-bold text-slate-900 text-sm">
+                      {sourcePerson.firstName || sourcePerson.lastName
+                        ? `${sourcePerson.firstName || ""} ${sourcePerson.lastName || ""}`.trim()
+                        : sourcePerson.name}
+                    </p>
+                    <p className="text-slate-500 text-[11px] font-mono">ID: {sourcePerson.id}</p>
+                  </div>
+                </div>
+
+                {/* Requirement 4: Clear representation of bundled clubs and roles after merge */}
+                <div className="bg-blue-50/80 border-2 border-blue-200 rounded-xl p-4 text-xs space-y-2.5">
+                  <div className="flex items-center gap-2 text-blue-900 font-black text-[10px] uppercase tracking-wider">
+                    <i className="fa-solid fa-building-columns text-blue-600 text-xs"></i>
+                    Nach dem Merge verknüpft in:
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {mergedClubRoles.map((item, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-200 rounded-lg font-bold text-slate-800 text-xs">
+                        <span className="font-bold text-blue-950">{item.clubName}:</span>
+                        <span className={`text-[10px] uppercase font-black px-1.5 py-0.5 rounded ${
+                          item.role === "Admin"
+                            ? "bg-amber-100 text-amber-800 border border-amber-300"
+                            : "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                        }`}>
+                          {item.role}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium pt-0.5">
+                    Alle vereinsspezifischen Spielerprofile, Matchhistorien, Berechtigungen und Buchungen beider Accounts werden vollständig zusammengeführt.
+                  </p>
+                </div>
+
+                {/* Conflict Warning if direct match conflict */}
+                {conflictCount > 0 && (
+                  <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-950 flex items-start gap-3">
+                    <i className="fa-solid fa-triangle-exclamation text-amber-600 text-base shrink-0 mt-0.5"></i>
+                    <div className="space-y-1">
+                      <p className="font-bold text-amber-900">
+                        Achtung: {conflictCount} direkte Hobbyligamatchkonflikte
+                      </p>
+                      <p className="text-[11px] text-amber-800 font-medium leading-relaxed">
+                        Diese beiden Personen haben in der Vergangenheit gegeneinander gespielt. Diese direkten Duelle werden storniert, damit das Konto nicht gegen sich selbst gewertet wird.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Action Buttons */}
+                <div className="flex flex-col-reverse gap-2.5 pt-3 border-t border-slate-100">
                   <button
                     type="button"
-                    onClick={() =>
-                      setShowResetPasswordInput(!showResetPasswordInput)
-                    }
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1.5 cursor-pointer select-none transition-colors"
-                    title={
-                      showResetPasswordInput
-                        ? "Passwort verbergen"
-                        : "Passwort anzeigen"
-                    }
+                    onClick={() => setMergeConfirmData(null)}
+                    className={`w-full ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
                   >
-                    <i
-                      className={`fa-solid ${showResetPasswordInput ? "fa-eye-slash" : "fa-eye"} text-sm`}
-                    ></i>
+                    Abbrechen
+                  </button>
+                  <button
+                    type="button"
+                    disabled={mergeLoadingId === pair.id}
+                    onClick={async () => {
+                      const p = mergeConfirmData.pair;
+                      const tId = mergeConfirmData.targetId;
+                      setMergeConfirmData(null);
+                      await handleExecuteMerge(p, tId);
+                    }}
+                    className={`w-full ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+                  >
+                    {mergeLoadingId === pair.id ? (
+                      <span className="inline-flex items-center justify-center gap-2">
+                        <i className="fa-solid fa-circle-notch fa-spin"></i>
+                        <span>Führe zusammen...</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center justify-center gap-2">
+                        <i className="fa-solid fa-check text-sm shrink-0"></i>
+                        <span>Zusammenführung bestätigen</span>
+                      </span>
+                    )}
                   </button>
                 </div>
-              </div>
+              </>
+            );
+          })()}
+        </SuperAdminDrawer>
+      )}
 
-              {resetPasswordError && (
-                <p className="text-xs text-rose-600 font-bold bg-rose-50 border border-rose-100 rounded px-3 py-2">
-                  {resetPasswordError}
+      {/* Batch Duplicate Pairs Merge Confirmation Modal */}
+      {batchConfirmData && (
+        <SuperAdminDrawer
+          title="Stapelzusammenführung"
+          subtitle={`${batchConfirmData.pairs.length} Personenpaare verarbeiten`}
+          subtitleIcon="fa-layer-group"
+          onClose={() => setBatchConfirmData(null)}
+        >
+          <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-4 text-xs space-y-2">
+            <div className="flex items-center gap-2 text-blue-900 font-black text-[10px] uppercase tracking-wider">
+              <i className="fa-solid fa-building-columns text-blue-600 text-xs"></i>
+              Tenant & Mitgliedschaften
+            </div>
+            <p className="text-slate-800 font-medium leading-relaxed">
+              Für alle {batchConfirmData.pairs.length} ausgewählten Paarungen werden die Vereinsmitgliedschaften (Setunion aller Tenants) und lokalen Daten (Matchhistorie, Buchungen, Arbeitseinsätze) vollständig im jeweiligen Zielaccount gebündelt.
+            </p>
+          </div>
+
+          {batchConfirmData.totalConflicts > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-950 flex items-start gap-3">
+              <i className="fa-solid fa-triangle-exclamation text-amber-600 text-base shrink-0 mt-0.5"></i>
+              <div className="space-y-1">
+                <p className="font-bold text-amber-900">
+                  Insgesamt {batchConfirmData.totalConflicts} direkte Matchkonflikte
                 </p>
-              )}
+                <p className="text-[11px] text-amber-800 font-medium leading-relaxed">
+                  Direkte Duelle zwischen zusammengeführten Konten werden storniert, um Selbstduelle zu verhindern.
+                </p>
+              </div>
+            </div>
+          )}
 
-              <div className="pt-2 flex gap-3">
+          <div className="flex flex-col-reverse gap-2.5 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setBatchConfirmData(null)}
+              className={`w-full ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const pairs = batchConfirmData.pairs;
+                setBatchConfirmData(null);
+                await executeBatchMerge(pairs);
+              }}
+              className={`w-full ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+            >
+              <i className="fa-solid fa-check text-sm shrink-0"></i>
+              <span>Alle {batchConfirmData.pairs.length} Paarungen zusammenführen</span>
+            </button>
+          </div>
+        </SuperAdminDrawer>
+      )}
+
+      {/* Dynamic League Create / Edit Modal */}
+      {isLeagueModalOpen && (
+        <SuperAdminDrawer
+          title={editingLeague ? "Liga bearbeiten" : "Neue Liga anlegen"}
+          subtitle={
+            editingLeague
+              ? "Passe den Namen und die Beschreibung an."
+              : "Erstelle eine neue Wettbewerbskategorie."
+          }
+          subtitleIcon="fa-trophy"
+          onClose={() => setIsLeagueModalOpen(false)}
+        >
+          <form onSubmit={handleSaveLeague} className="space-y-4">
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Ligenname <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="z.B. Herren, Damen, Herren Einzel"
+                value={leagueFormData.name}
+                onChange={(e) => setLeagueFormData({ ...leagueFormData, name: e.target.value })}
+                className={SA_DRAWER_INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Beschreibung <span className="text-slate-400 font-normal normal-case">(optional)</span>
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Optionale Details zur Kategorie..."
+                value={leagueFormData.description}
+                onChange={(e) => setLeagueFormData({ ...leagueFormData, description: e.target.value })}
+                className={SA_DRAWER_TEXTAREA_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Status
+              </label>
+              <label className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={leagueFormData.active}
+                  onChange={(e) => setLeagueFormData({ ...leagueFormData, active: e.target.checked })}
+                  className="w-4 h-4 accent-[#e47726] rounded border-slate-300"
+                />
+                <div>
+                  <span className="text-sm font-bold text-slate-900 block">
+                    {leagueFormData.active ? "Status: Aktiv" : "Status: Inaktiv"}
+                  </span>
+                  <span className="text-[11px] text-slate-500 block font-medium">
+                    {leagueFormData.active
+                      ? "Spieler können an dieser Liga teilnehmen und Matches eintragen."
+                      : "Liga ist für neue Spiele deaktiviert, historische Matches bleiben erhalten."}
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Berechtigte Geschlechter / Zielgruppe
+              </label>
+              <p className="text-[11px] text-slate-500 mb-2 font-medium">
+                Bestimmt, welche Spieler beim automatischen Regelabgleich (Waterfall) in diese Liga fallen.
+              </p>
+
+              {/* Quick Presets */}
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setResetPasswordModalUser(null);
-                    setResetPasswordNewPassword("");
-                    setResetPasswordError(null);
-                    setClubForReset(null);
-                    setShowResetPasswordInput(false);
-                  }}
-                  className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-widest transition-colors border border-slate-200"
-                  disabled={resetPasswordLoading}
+                  onClick={() => setLeagueFormData({ ...leagueFormData, allowedGenders: ["m"] })}
+                  className={`h-9 px-2 text-[11px] font-bold rounded-xl border text-center transition-all cursor-pointer ${
+                    leagueFormData.allowedGenders?.length === 1 && leagueFormData.allowedGenders?.includes("m")
+                      ? "bg-blue-50 border-blue-400 text-blue-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <i className="fa-solid fa-mars mr-1 text-blue-600"></i>
+                  Nur Herren
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeagueFormData({ ...leagueFormData, allowedGenders: ["w"] })}
+                  className={`h-9 px-2 text-[11px] font-bold rounded-xl border text-center transition-all cursor-pointer ${
+                    leagueFormData.allowedGenders?.length === 1 && leagueFormData.allowedGenders?.includes("w")
+                      ? "bg-pink-50 border-pink-400 text-pink-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <i className="fa-solid fa-venus mr-1 text-pink-600"></i>
+                  Nur Damen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeagueFormData({ ...leagueFormData, allowedGenders: ["m", "w", "u"] })}
+                  className={`h-9 px-2 text-[11px] font-bold rounded-xl border text-center transition-all cursor-pointer ${
+                    (leagueFormData.allowedGenders?.includes("u") || (leagueFormData.allowedGenders?.includes("m") && leagueFormData.allowedGenders?.includes("w")))
+                      ? "bg-emerald-50 border-emerald-400 text-emerald-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <i className="fa-solid fa-venus-mars mr-1 text-emerald-600"></i>
+                  Offen (Alle)
+                </button>
+              </div>
+            </div>
+
+            {/* Altersbegrenzung / Alterskriterien */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                  Altersbegrenzung &amp; Kriterien
+                </label>
+                <span className="text-[10px] text-slate-400 font-semibold">
+                  Optional
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                <div>
+                  <label className={SA_DRAWER_LABEL_CLASS}>
+                    Mindestalter (Jahre)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    value={leagueFormData.minAge !== undefined && leagueFormData.minAge !== null ? leagueFormData.minAge : ""}
+                    onChange={(e) => {
+                      const val = e.target.value === "" ? null : parseInt(e.target.value, 10);
+                      setLeagueFormData({ ...leagueFormData, minAge: isNaN(val as number) ? null : val });
+                    }}
+                    placeholder="z.B. 18 (leer = egal)"
+                    className={SA_DRAWER_INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className={SA_DRAWER_LABEL_CLASS}>
+                    Höchstalter (Jahre)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    value={leagueFormData.maxAge !== undefined && leagueFormData.maxAge !== null ? leagueFormData.maxAge : ""}
+                    onChange={(e) => {
+                      const val = e.target.value === "" ? null : parseInt(e.target.value, 10);
+                      setLeagueFormData({ ...leagueFormData, maxAge: isNaN(val as number) ? null : val });
+                    }}
+                    placeholder="z.B. 18 (leer = egal)"
+                    className={SA_DRAWER_INPUT_CLASS}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 pt-3 border-t border-slate-100">
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  disabled={savingLeague}
+                  onClick={() => setIsLeagueModalOpen(false)}
+                  className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
                 >
                   Abbrechen
                 </button>
                 <button
                   type="submit"
-                  disabled={resetPasswordLoading}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white rounded-xl uppercase tracking-widest shadow-lg transition-all active:scale-95 disabled:opacity-50 disabled:active:scale-100 disabled:cursor-not-allowed items-center py-2.5 text-sm font-medium"
+                  disabled={savingLeague || !leagueFormData.name.trim()}
+                  className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
                 >
-                  {resetPasswordLoading ? (
-                    <i className="fa-solid fa-circle-notch fa-spin"></i>
+                  {savingLeague ? (
+                    <>
+                      <i className="fa-solid fa-circle-notch fa-spin"></i>
+                      <span>Speichern...</span>
+                    </>
                   ) : (
-                    "Zurücksetzen"
+                    <>
+                      <i className="fa-solid fa-floppy-disk"></i>
+                      <span>{editingLeague ? "Speichern" : "Anlegen"}</span>
+                    </>
                   )}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Single Duplicate Pair Merge Confirmation Modal */}
-      {mergeConfirmData && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans animate-in fade-in duration-200">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-lg sm:max-w-xl shadow-2xl overflow-hidden -200 space-y-0">
-            {/* Modal Header */}
-            <div className="bg-[#1b4332] text-white p-5 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-emerald-300 text-lg shrink-0">
-                  <i className="fa-solid fa-code-merge"></i>
-                </div>
-                <div>
-                  <h3 className="text-base font-black uppercase tracking-tight text-white">
-                    Personenzusammenführung
-                  </h3>
-                  <p className="text-xs text-emerald-200 font-medium">
-                    Duplikate vereinen & Vereinsmitgliedschaften bündeln
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMergeConfirmData(null)}
-                className="text-emerald-200 hover:text-white transition-colors text-lg p-1 cursor-pointer"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 space-y-5">
-              {(() => {
-                const { pair, targetId, conflictCount } = mergeConfirmData;
-                const targetPerson = pair.personA.id === targetId ? pair.personA : pair.personB;
-                const sourcePerson = pair.personA.id === targetId ? pair.personB : pair.personA;
-                const mergedClubRoles = getMergedClubsAndRolesForPair(pair);
-
-                return (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 space-y-1">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">
-                          Zielaccount (Wird behalten)
-                        </span>
-                        <p className="font-extrabold text-slate-900 text-sm">
-                          {targetPerson.firstName || targetPerson.lastName
-                            ? `${targetPerson.firstName || ""} ${targetPerson.lastName || ""}`.trim()
-                            : targetPerson.name}
-                        </p>
-                        <p className="text-slate-500 text-[11px] font-mono">ID: {targetPerson.id}</p>
-                      </div>
-
-                      <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 space-y-1">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 block">
-                          Quelle (Wird zusammengeführt)
-                        </span>
-                        <p className="font-extrabold text-slate-900 text-sm">
-                          {sourcePerson.firstName || sourcePerson.lastName
-                            ? `${sourcePerson.firstName || ""} ${sourcePerson.lastName || ""}`.trim()
-                            : sourcePerson.name}
-                        </p>
-                        <p className="text-slate-500 text-[11px] font-mono">ID: {sourcePerson.id}</p>
-                      </div>
-                    </div>
-
-                    {/* Requirement 4: Clear representation of bundled clubs and roles after merge */}
-                    <div className="bg-blue-50/80 border-2 border-blue-200 rounded-xl p-4 text-xs space-y-2.5">
-                      <div className="flex items-center gap-2 text-blue-900 font-extrabold text-xs uppercase tracking-wide">
-                        <i className="fa-solid fa-building-columns text-blue-600 text-sm"></i>
-                        Nach dem Merge verknüpft in:
-                      </div>
-                      <div className="flex flex-wrap gap-2 pt-0.5">
-                        {mergedClubRoles.map((item, idx) => (
-                          <span key={idx} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-200 rounded-lg shadow-2xs font-bold text-slate-800 text-xs">
-                            <span className="font-extrabold text-blue-950">{item.clubName}:</span>
-                            <span className={`text-[10px] uppercase font-black px-1.5 py-0.5 rounded ${
-                              item.role === "Admin" 
-                                ? "bg-amber-100 text-amber-800 border border-amber-300" 
-                                : "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                            }`}>
-                              {item.role}
-                            </span>
-                          </span>
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-slate-500 font-medium pt-0.5">
-                        Alle vereinsspezifischen Spielerprofile, Matchhistorien, Berechtigungen und Buchungen beider Accounts werden vollständig zusammengeführt.
-                      </p>
-                    </div>
-
-                    {/* Conflict Warning if direct match conflict */}
-                    {conflictCount > 0 && (
-                      <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-950 flex items-start gap-3">
-                        <i className="fa-solid fa-triangle-exclamation text-amber-600 text-base shrink-0 mt-0.5"></i>
-                        <div className="space-y-1">
-                          <p className="font-extrabold text-amber-900">
-                            Achtung: {conflictCount} direkte Hobbyligamatchkonflikte
-                          </p>
-                          <p className="text-[11px] text-amber-800 font-medium leading-relaxed">
-                            Diese beiden Personen haben in der Vergangenheit gegeneinander gespielt. Diese direkten Duelle werden storniert, damit das Konto nicht gegen sich selbst gewertet wird.
-                          </p>
-                        </div>
-                      </div>
+              {editingLeague && (
+                <div className="pt-3 border-t border-slate-200/80 flex items-center justify-between">
+                  <button
+                    type="button"
+                    disabled={exportingLeagueId === editingLeague.id}
+                    onClick={() => handleExportLeague(editingLeague)}
+                    className="h-8 px-3 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 rounded-xl text-xs font-bold transition-all border border-emerald-200 cursor-pointer inline-flex items-center gap-1.5 group"
+                    title="Alle Daten dieser Liga als Excel (.xlsx) exportieren"
+                  >
+                    {exportingLeagueId === editingLeague.id ? (
+                      <i className="fa-solid fa-circle-notch fa-spin text-emerald-700"></i>
+                    ) : (
+                      <i className="fa-solid fa-file-excel text-emerald-600 group-hover:text-white"></i>
                     )}
-
-                    {/* Action Buttons */}
-                    <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setMergeConfirmData(null)}
-                        className="py-3 px-6 sm:px-8 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors border border-slate-200 cursor-pointer text-center shrink-0"
-                      >
-                        Abbrechen
-                      </button>
-                      <button
-                        type="button"
-                        disabled={mergeLoadingId === pair.id}
-                        onClick={async () => {
-                          const p = mergeConfirmData.pair;
-                          const tId = mergeConfirmData.targetId;
-                          setMergeConfirmData(null);
-                          await handleExecuteMerge(p, tId);
-                        }}
-                        className="flex-1 min-w-0 bg-[#1b4332] hover:bg-[#153326] disabled:opacity-50 text-white rounded-xl uppercase tracking-wider shadow-lg transition-all active:scale-95 border border-[#1b4332] py-3 px-4 text-xs font-black flex items-center justify-center cursor-pointer text-center"
-                      >
-                        {mergeLoadingId === pair.id ? (
-                          <span className="inline-flex items-center justify-center gap-2">
-                            <i className="fa-solid fa-circle-notch fa-spin"></i>
-                            <span>Führe zusammen...</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap">
-                            <i className="fa-solid fa-check text-sm shrink-0"></i>
-                            <span>Zusammenführung bestätigen</span>
-                          </span>
-                        )}
-                      </button>
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Batch Duplicate Pairs Merge Confirmation Modal */}
-      {batchConfirmData && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans animate-in fade-in duration-200">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-lg sm:max-w-xl shadow-2xl overflow-hidden -200 space-y-0">
-            <div className="bg-[#1b4332] text-white p-5 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-emerald-300 text-lg shrink-0">
-                  <i className="fa-solid fa-layer-group"></i>
-                </div>
-                <div>
-                  <h3 className="text-base font-black uppercase tracking-tight text-white">
-                    Stapelzusammenführung Bestätigen
-                  </h3>
-                  <p className="text-xs text-emerald-200 font-medium">
-                    {batchConfirmData.pairs.length} Personenpaare verarbeiten
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBatchConfirmData(null)}
-                className="text-emerald-200 hover:text-white transition-colors text-lg p-1 cursor-pointer"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-4 text-xs space-y-2">
-                <div className="flex items-center gap-2 text-blue-900 font-extrabold text-xs uppercase tracking-wide">
-                  <i className="fa-solid fa-building-columns text-blue-600 text-sm"></i>
-                  Tenant & Mitgliedschaften
-                </div>
-                <p className="text-slate-800 font-bold leading-relaxed">
-                  Für alle {batchConfirmData.pairs.length} ausgewählten Paarungen werden die Vereinsmitgliedschaften (Setunion aller Tenants) und lokalen Daten (Matchhistorie, Buchungen, Arbeitseinsätze) vollständig im jeweiligen Zielaccount gebündelt.
-                </p>
-              </div>
-
-              {batchConfirmData.totalConflicts > 0 && (
-                <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-950 flex items-start gap-3">
-                  <i className="fa-solid fa-triangle-exclamation text-amber-600 text-base shrink-0 mt-0.5"></i>
-                  <div className="space-y-1">
-                    <p className="font-extrabold text-amber-900">
-                      Insgesamt {batchConfirmData.totalConflicts} direkte Matchkonflikte
-                    </p>
-                    <p className="text-[11px] text-amber-800 font-medium leading-relaxed">
-                      Direkte Duelle zwischen zusammengeführten Konten werden storniert, um Selbstduelle zu verhindern.
-                    </p>
-                  </div>
+                    <span>Excel-Export</span>
+                  </button>
                 </div>
               )}
-
-              <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setBatchConfirmData(null)}
-                  className="py-3 px-6 sm:px-8 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors border border-slate-200 cursor-pointer text-center shrink-0"
-                >
-                  Abbrechen
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const pairs = batchConfirmData.pairs;
-                    setBatchConfirmData(null);
-                    await executeBatchMerge(pairs);
-                  }}
-                  className="flex-1 min-w-0 bg-[#1b4332] hover:bg-[#153326] text-white rounded-xl uppercase tracking-wider shadow-lg transition-all active:scale-95 border border-[#1b4332] py-3 px-4 text-xs font-black flex items-center justify-center cursor-pointer text-center"
-                >
-                  <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap">
-                    <i className="fa-solid fa-check text-sm shrink-0"></i>
-                    <span>Alle {batchConfirmData.pairs.length} Paarungen zusammenführen</span>
-                  </span>
-                </button>
-              </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Dynamic League Create / Edit Modal */}
-      {isLeagueModalOpen && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-2xl p-6 -200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3 text-slate-800">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-bold">
-                  <i className="fa-solid fa-trophy"></i>
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">
-                    {editingLeague ? "Liga bearbeiten" : "Neue Liga anlegen"}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    {editingLeague ? "Passe den Namen und die Beschreibung an." : "Erstelle eine neue Wettbewerbskategorie."}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsLeagueModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <i className="fa-solid fa-xmark text-base"></i>
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveLeague} className="space-y-4">
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
-                  Ligenname <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="z.B. Herren, Damen, Herren Einzel"
-                  value={leagueFormData.name}
-                  onChange={(e) => setLeagueFormData({ ...leagueFormData, name: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl h-8 px-3 py-1 text-sm text-slate-900 focus:outline-none focus:border-[#1b4332] focus:bg-white transition-all placeholder:font-normal placeholder:text-slate-400 font-sans font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
-                  Beschreibung <span className="text-slate-400 font-normal text-[11px]">(optional)</span>
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Optionale Details zur Kategorie..."
-                  value={leagueFormData.description}
-                  onChange={(e) => setLeagueFormData({ ...leagueFormData, description: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#1b4332] focus:bg-white transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-2">
-                  Status
-                </label>
-                <label className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100 transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={leagueFormData.active}
-                    onChange={(e) => setLeagueFormData({ ...leagueFormData, active: e.target.checked })}
-                    className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-slate-900 block">
-                      {leagueFormData.active ? "Status: Aktiv" : "Status: Inaktiv"}
-                    </span>
-                    <span className="text-[11px] text-slate-500 block">
-                      {leagueFormData.active
-                        ? "Spieler können an dieser Liga teilnehmen und Matches eintragen."
-                        : "Liga ist für neue Spiele deaktiviert, historische Matches bleiben erhalten."}
-                    </span>
-                  </div>
-                </label>
-              </div>
-
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-1.5 mt-2">
-                  Berechtigte Geschlechter / Zielgruppe
-                </label>
-                <p className="text-[11px] text-slate-500 mb-2">
-                  Bestimmt, welche Spieler beim automatischen Regelabgleich (Waterfall) in diese Liga fallen.
-                </p>
-
-                {/* Quick Presets */}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLeagueFormData({ ...leagueFormData, allowedGenders: ["m"] })}
-                    className={`py-2 px-2 text-[11px] font-bold rounded-lg border text-center transition-all cursor-pointer ${
-                      leagueFormData.allowedGenders?.length === 1 && leagueFormData.allowedGenders?.includes("m")
-                        ? "bg-blue-50 border-blue-400 text-blue-800 shadow-2xs"
-                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    <i className="fa-solid fa-mars mr-1 text-blue-600"></i>
-                    Nur Herren
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLeagueFormData({ ...leagueFormData, allowedGenders: ["w"] })}
-                    className={`py-2 px-2 text-[11px] font-bold rounded-lg border text-center transition-all cursor-pointer ${
-                      leagueFormData.allowedGenders?.length === 1 && leagueFormData.allowedGenders?.includes("w")
-                        ? "bg-pink-50 border-pink-400 text-pink-800 shadow-2xs"
-                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    <i className="fa-solid fa-venus mr-1 text-pink-600"></i>
-                    Nur Damen
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLeagueFormData({ ...leagueFormData, allowedGenders: ["m", "w", "u"] })}
-                    className={`py-2 px-2 text-[11px] font-bold rounded-lg border text-center transition-all cursor-pointer ${
-                      (leagueFormData.allowedGenders?.includes("u") || (leagueFormData.allowedGenders?.includes("m") && leagueFormData.allowedGenders?.includes("w")))
-                        ? "bg-emerald-50 border-emerald-400 text-emerald-800 shadow-2xs"
-                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    <i className="fa-solid fa-venus-mars mr-1 text-emerald-600"></i>
-                    Offen (Alle)
-                  </button>
-                </div>
-              </div>
-
-              {/* Altersbegrenzung / Alterskriterien */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Altersbegrenzung & Kriterien
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-semibold">
-                    Optional (Berechnung via Geburtsdatum)
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                      Mindestalter (Jahre)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="120"
-                      value={leagueFormData.minAge !== undefined && leagueFormData.minAge !== null ? leagueFormData.minAge : ""}
-                      onChange={(e) => {
-                        const val = e.target.value === "" ? null : parseInt(e.target.value, 10);
-                        setLeagueFormData({ ...leagueFormData, minAge: isNaN(val as number) ? null : val });
-                      }}
-                      placeholder="z.B. 18 (leer = egal)"
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-[#1b4332] font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                      Höchstalter (Jahre)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="120"
-                      value={leagueFormData.maxAge !== undefined && leagueFormData.maxAge !== null ? leagueFormData.maxAge : ""}
-                      onChange={(e) => {
-                        const val = e.target.value === "" ? null : parseInt(e.target.value, 10);
-                        setLeagueFormData({ ...leagueFormData, maxAge: isNaN(val as number) ? null : val });
-                      }}
-                      placeholder="z.B. 18 (leer = egal)"
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-[#1b4332] font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3 pt-2">
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    disabled={savingLeague}
-                    onClick={() => setIsLeagueModalOpen(false)}
-                    className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors border border-slate-200 cursor-pointer"
-                  >
-                    Abbrechen
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingLeague || !leagueFormData.name.trim()}
-                    className="flex-1 py-2.5 bg-[#1b4332] hover:bg-black disabled:opacity-50 text-white rounded-xl font-bold text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    {savingLeague ? (
-                      <>
-                        <i className="fa-solid fa-circle-notch fa-spin"></i>
-                        <span>Speichern...</span>
-                      </>
-                    ) : (
-                      <>
-                        <i className="fa-solid fa-floppy-disk"></i>
-                        <span>{editingLeague ? "Änderungen speichern" : "Liga anlegen"}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                {editingLeague && (
-                  <div className="pt-3 mt-1 border-t border-slate-200/80 flex items-center justify-between">
-                    <button
-                      type="button"
-                      disabled={exportingLeagueId === editingLeague.id}
-                      onClick={() => handleExportLeague(editingLeague)}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 rounded-lg text-xs font-bold transition-all border border-emerald-200 cursor-pointer inline-flex items-center gap-1.5 shadow-2xs group"
-                      title="Alle Daten dieser Liga als Excel (.xlsx) exportieren"
-                    >
-                      {exportingLeagueId === editingLeague.id ? (
-                        <i className="fa-solid fa-circle-notch fa-spin text-emerald-700"></i>
-                      ) : (
-                        <i className="fa-solid fa-file-excel text-emerald-600 group-hover:text-white"></i>
-                      )}
-                      <span>Excel-Export</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </SuperAdminDrawer>
       )}
 
       {/* League Reset Test Data Modal */}
       {leagueToResetTestData && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans animate-in fade-in duration-200">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-2xl p-6 -200 space-y-4">
-            <div className="flex items-center gap-3 text-purple-600">
-              <div className="w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center text-purple-700 font-bold text-lg shrink-0">
-                <i className="fa-solid fa-eraser"></i>
+        <SuperAdminDrawer
+          title="Testdaten zurücksetzen?"
+          subtitle={
+            leagueToResetTestData.active
+              ? "Löschsperre aktiv (Aktive Liga)"
+              : "Dynamische Spieldaten werden gelöscht"
+          }
+          subtitleIcon="fa-eraser"
+          headerBgClass="bg-purple-700"
+          onClose={() => {
+            setLeagueToResetTestData(null);
+            setResetConfirmText("");
+          }}
+        >
+          {leagueToResetTestData.active ? (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs font-medium text-amber-950 space-y-3 leading-relaxed">
+              <div className="flex items-center gap-2 font-bold text-amber-900 text-sm">
+                <i className="fa-solid fa-shield-halved text-amber-600 text-base"></i>
+                <span>Löschsperre: Aktive Liveliga</span>
               </div>
-              <div>
-                <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">
-                  Testdaten zurücksetzen?
-                </h3>
-                <p className="text-xs text-purple-600 font-medium">
-                  {leagueToResetTestData.active ? "Löschsperre aktiv (Aktive Liga)" : "Dynamische Spieldaten werden gelöscht"}
-                </p>
-              </div>
-            </div>
-
-            {leagueToResetTestData.active ? (
-              <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs font-medium text-amber-950 space-y-3 leading-relaxed">
-                <div className="flex items-center gap-2 font-black text-amber-900 text-sm">
-                  <i className="fa-solid fa-shield-halved text-amber-600 text-base"></i>
-                  <span>Löschsperre: Aktive Liveliga</span>
-                </div>
-                <p className="text-slate-700">
-                  Die Liga &ldquo;<span className="font-bold text-slate-900">{leagueToResetTestData.name}</span>&rdquo; ist aktuell <span className="font-bold text-emerald-700">AKTIV</span> geschaltet. Um das versehentliche Löschen von Livedaten zu verhindern, ist das Zurücksetzen von Testdaten für aktive Ligen strikt gesperrt.
-                </p>
-                <p className="text-slate-600 text-[11px]">
-                  <strong>Schritt 1:</strong> Setze die Liga auf <strong>INAKTIV</strong>. Anschließend kannst du die Testdaten mit manueller Textbestätigung und automatischem Sicherheitssnapshot bereinigen.
-                </p>
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleDeactivateAndKeepModal(leagueToResetTestData)}
-                    className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <i className="fa-solid fa-power-off"></i>
-                    <span>Liga jetzt auf Inaktiv setzen</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="bg-purple-50 border border-purple-200 rounded-xl p-4 text-xs font-medium text-purple-950 space-y-2 leading-relaxed">
-                  <p className="font-bold text-slate-900 text-sm">
-                    Möchtest du alle Testdaten der inaktiven Liga &ldquo;<span className="text-purple-700">{leagueToResetTestData.name}</span>&rdquo; zurücksetzen?
-                  </p>
-                  <ul className="text-slate-700 list-disc list-inside space-y-1">
-                    <li>Alle eingetragenen <span className="font-bold text-slate-900">Matches &amp; Platzbuchungen</span> dieser Liga werden gelöscht.</li>
-                    <li><span className="font-bold text-slate-900">Punktelogs und Korrekturen</span> werden bereinigt.</li>
-                    <li>Die Punktestände der zugeordneten Spieler werden auf den <span className="font-bold text-slate-900">Startwert</span> zurückgesetzt.</li>
-                  </ul>
-                  <div className="mt-2 pt-2 border-t border-purple-200/80 text-[11px] text-purple-900 flex items-start gap-1.5">
-                    <i className="fa-solid fa-shield text-purple-600 mt-0.5 shrink-0"></i>
-                    <span><strong>Automatischer Snapshot:</strong> Direkt vor der Bereinigung wird ein Sicherheitssnapshot angelegt, der im Notfall über den Backupbereich wiederhergestellt werden kann.</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-black uppercase text-slate-700">
-                    Tippe zur Freigabe das Wort <span className="text-purple-700 underline decoration-2">löschen</span> ein:
-                  </label>
-                  <input
-                    type="text"
-                    value={resetConfirmText}
-                    onChange={(e) => setResetConfirmText(e.target.value)}
-                    placeholder="löschen"
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-600 focus:bg-white transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                disabled={resetTestDataLoading}
-                onClick={() => {
-                  setLeagueToResetTestData(null);
-                  setResetConfirmText("");
-                }}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors border border-slate-200 cursor-pointer"
-              >
-                Abbrechen
-              </button>
-              {!leagueToResetTestData.active && (
+              <p className="text-slate-700">
+                Die Liga &ldquo;<span className="font-bold text-slate-900">{leagueToResetTestData.name}</span>&rdquo; ist aktuell <span className="font-bold text-emerald-700">AKTIV</span> geschaltet. Um das versehentliche Löschen von Livedaten zu verhindern, ist das Zurücksetzen von Testdaten für aktive Ligen strikt gesperrt.
+              </p>
+              <p className="text-slate-600 text-[11px]">
+                <strong>Schritt 1:</strong> Setze die Liga auf <strong>INAKTIV</strong>. Anschließend kannst du die Testdaten mit manueller Textbestätigung und automatischem Sicherheitssnapshot bereinigen.
+              </p>
+              <div className="pt-1">
                 <button
                   type="button"
-                  disabled={resetTestDataLoading || resetConfirmText.trim().toLowerCase() !== "löschen"}
-                  onClick={handleConfirmResetTestData}
-                  className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold text-xs uppercase tracking-wider shadow-md transition-all active:scale-95 border border-purple-600 cursor-pointer flex items-center justify-center gap-2"
+                  onClick={() => handleDeactivateAndKeepModal(leagueToResetTestData)}
+                  className={`w-full ${SA_DRAWER_BTN_WARNING_CLASS}`}
                 >
-                  {resetTestDataLoading ? (
-                    <>
-                      <i className="fa-solid fa-circle-notch fa-spin"></i>
-                      <span>Sichere &amp; Lösche...</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="fa-solid fa-eraser"></i>
-                      <span>Testdaten löschen</span>
-                    </>
-                  )}
+                  <i className="fa-solid fa-power-off"></i>
+                  <span>Liga jetzt auf Inaktiv setzen</span>
                 </button>
-              )}
+              </div>
             </div>
+          ) : (
+            <>
+              <div className="bg-purple-50 border border-purple-200 rounded-xl p-4 text-xs font-medium text-purple-950 space-y-2 leading-relaxed">
+                <p className="font-bold text-slate-900 text-sm">
+                  Möchtest du alle Testdaten der inaktiven Liga &ldquo;<span className="text-purple-700">{leagueToResetTestData.name}</span>&rdquo; zurücksetzen?
+                </p>
+                <ul className="text-slate-700 list-disc list-inside space-y-1">
+                  <li>Alle eingetragenen <span className="font-bold text-slate-900">Matches &amp; Platzbuchungen</span> dieser Liga werden gelöscht.</li>
+                  <li><span className="font-bold text-slate-900">Punktelogs und Korrekturen</span> werden bereinigt.</li>
+                  <li>Die Punktestände der zugeordneten Spieler werden auf den <span className="font-bold text-slate-900">Startwert</span> zurückgesetzt.</li>
+                </ul>
+                <div className="mt-2 pt-2 border-t border-purple-200/80 text-[11px] text-purple-900 flex items-start gap-1.5">
+                  <i className="fa-solid fa-shield text-purple-600 mt-0.5 shrink-0"></i>
+                  <span><strong>Automatischer Snapshot:</strong> Direkt vor der Bereinigung wird ein Sicherheitssnapshot angelegt, der im Notfall über den Backupbereich wiederhergestellt werden kann.</span>
+                </div>
+              </div>
+
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Tippe zur Freigabe das Wort <span className="text-purple-700 underline decoration-2">löschen</span> ein:
+                </label>
+                <input
+                  type="text"
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder="löschen"
+                  className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-xl text-sm outline-none focus:border-purple-600 bg-slate-50 focus:bg-white transition-colors placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-800"
+                />
+              </div>
+            </>
+          )}
+
+          <div className="flex gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={resetTestDataLoading}
+              onClick={() => {
+                setLeagueToResetTestData(null);
+                setResetConfirmText("");
+              }}
+              className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+            >
+              Abbrechen
+            </button>
+            {!leagueToResetTestData.active && (
+              <button
+                type="button"
+                disabled={resetTestDataLoading || resetConfirmText.trim().toLowerCase() !== "löschen"}
+                onClick={handleConfirmResetTestData}
+                className="flex-1 h-10 px-4 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-black text-sm uppercase tracking-widest shadow-md transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-2"
+              >
+                {resetTestDataLoading ? (
+                  <>
+                    <i className="fa-solid fa-circle-notch fa-spin"></i>
+                    <span>Lösche...</span>
+                  </>
+                ) : (
+                  <>
+                    <i className="fa-solid fa-eraser"></i>
+                    <span>Testdaten löschen</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
-        </div>
+        </SuperAdminDrawer>
       )}
 
       {/* League Archive Confirmation Modal */}
       {leagueToArchive && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans animate-in fade-in duration-200">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-2xl p-6 -200 space-y-4">
-            <div className="flex items-center gap-3 text-amber-600">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-lg shrink-0">
-                <i className="fa-solid fa-box-archive"></i>
-              </div>
-              <div>
-                <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">
-                  Liga archivieren
-                </h3>
-                <p className="text-xs text-amber-700 font-medium">
-                  {leagueToArchive.name}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-950 space-y-2.5 leading-relaxed">
-              <p className="font-bold text-slate-900 text-sm">
-                Möchtest du die Liga &ldquo;<span className="text-amber-800">{leagueToArchive.name}</span>&rdquo; wirklich archivieren?
-              </p>
-              <ul className="list-disc pl-4 space-y-1 text-slate-700 font-medium">
-                <li>Die Liga wird als <strong>Inaktiv / Archiviert</strong> markiert.</li>
-                <li>Zugeordnete Spielerprofile werden freigegeben (ihre Ligazuordnung wird zurückgesetzt), sodass sie über die Waterfallregeln neu zugeordnet werden können.</li>
-                <li>Alle historischen Spiele, Ranglistenpunkte und Ergebnisse bleiben <strong>vollständig erhalten</strong>.</li>
-                <li>Du kannst die Liga jederzeit mit einem Klick auf <strong>Wiederherstellen</strong> reaktivieren.</li>
-              </ul>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2 pt-2">
-              <button
-                type="button"
-                disabled={archiveLeagueLoading}
-                onClick={() => setLeagueToArchive(null)}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors border border-slate-200 cursor-pointer text-center"
-              >
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                disabled={archiveLeagueLoading}
-                onClick={handleConfirmArchiveLeague}
-                className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl font-bold text-xs uppercase tracking-wider shadow-sm transition-all active:scale-95 border border-amber-600 cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                {archiveLeagueLoading ? (
-                  <>
-                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                    <span>Archiviere...</span>
-                  </>
-                ) : (
-                  <>
-                    <i className="fa-solid fa-box-archive"></i>
-                    <span>Jetzt archivieren</span>
-                  </>
-                )}
-              </button>
-            </div>
+        <SuperAdminDrawer
+          title="Liga archivieren"
+          subtitle={leagueToArchive.name}
+          subtitleIcon="fa-box-archive"
+          headerBgClass="bg-amber-600"
+          onClose={() => setLeagueToArchive(null)}
+        >
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-950 space-y-2.5 leading-relaxed font-medium">
+            <p className="font-bold text-slate-900 text-sm">
+              Möchtest du die Liga &ldquo;<span className="text-amber-800">{leagueToArchive.name}</span>&rdquo; wirklich archivieren?
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-slate-700">
+              <li>Die Liga wird als <strong>Inaktiv / Archiviert</strong> markiert.</li>
+              <li>Zugeordnete Spielerprofile werden freigegeben (ihre Ligazuordnung wird zurückgesetzt), sodass sie über die Waterfallregeln neu zugeordnet werden können.</li>
+              <li>Alle historischen Spiele, Ranglistenpunkte und Ergebnisse bleiben <strong>vollständig erhalten</strong>.</li>
+              <li>Du kannst die Liga jederzeit mit einem Klick auf <strong>Wiederherstellen</strong> reaktivieren.</li>
+            </ul>
           </div>
-        </div>
+
+          <div className="flex gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={archiveLeagueLoading}
+              onClick={() => setLeagueToArchive(null)}
+              className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              disabled={archiveLeagueLoading}
+              onClick={handleConfirmArchiveLeague}
+              className={`flex-1 ${SA_DRAWER_BTN_WARNING_CLASS}`}
+            >
+              {archiveLeagueLoading ? (
+                <>
+                  <i className="fa-solid fa-circle-notch fa-spin"></i>
+                  <span>Archiviere...</span>
+                </>
+              ) : (
+                <>
+                  <i className="fa-solid fa-box-archive"></i>
+                  <span>Archivieren</span>
+                </>
+              )}
+            </button>
+          </div>
+        </SuperAdminDrawer>
       )}
 
       {/* Confirmation Dialog Modal */}
       {showConfigConfirmModal && (
-        <div className="fixed inset-0 bg-[#1b4332]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-sans">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md shadow-2xl p-6 -200 space-y-4">
-            <div className="flex items-center gap-3 text-amber-600">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-lg shrink-0">
-                <i className="fa-solid fa-triangle-exclamation"></i>
-              </div>
-              <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">
-                Neuberechnung Bestätigen
-              </h3>
-            </div>
-
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs font-semibold text-amber-950 space-y-2 leading-relaxed">
-              <p className="font-extrabold text-amber-900 text-sm">
-                Achtung: Dies löst eine automatische Neuberechnung aller Spiele ab dem{" "}
-                <span className="underline decoration-2">
-                  {(() => {
-                    const rawDate = showConfigConfirmModal === "save"
-                      ? configFormData.effective_date
-                      : configVersions.find((v) => v.id === deleteTargetConfigId)?.effective_date;
-                    if (!rawDate) return "Stichtag";
-                    const parts = rawDate.split("-");
-                    return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : rawDate;
-                  })()}
-                </span>{" "}
-                aus.
-              </p>
-              <p className="text-slate-600 font-normal">
-                {showConfigConfirmModal === "save"
-                  ? "Alle ab einschließlich diesem Stichtag ausgetragenen Matches werden in der Datenbank chronologisch mit den neuen Parametern neu ausgewertet. Die Punktestände der Spieler verändern sich entsprechend in Echtzeit."
-                  : "Die ausgewählte Konfiguration wird entfernt. Alle betroffenen Matches werden mit dem davor gültigen Regelwerk neu berechnet."}
-              </p>
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                disabled={recalculatingConfig}
-                onClick={() => setShowConfigConfirmModal(null)}
-                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors border border-slate-200 cursor-pointer text-center flex items-center justify-center"
-              >
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                disabled={recalculatingConfig}
-                onClick={showConfigConfirmModal === "save" ? handleConfirmSaveConfig : handleConfirmDeleteConfig}
-                className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl uppercase tracking-wider shadow-lg transition-all active:scale-95 border border-amber-600 py-3 px-4 text-xs font-black cursor-pointer"
-                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", width: "auto", minWidth: "max-content" }}
-              >
-                {recalculatingConfig ? (
-                  <>
-                    <i className="fa-solid fa-circle-notch fa-spin"></i>
-                    <span>Berechne neu...</span>
-                  </>
-                ) : (
-                  <>
-                    <i className="fa-solid fa-check text-sm"></i>
-                    <span>Bestätigen & Neuberechnen</span>
-                  </>
-                )}
-              </button>
-            </div>
+        <SuperAdminDrawer
+          title="Neuberechnung bestätigen"
+          subtitle="Regelwerk-Änderung anwenden"
+          subtitleIcon="fa-triangle-exclamation"
+          headerBgClass="bg-amber-600"
+          onClose={() => setShowConfigConfirmModal(null)}
+        >
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs font-medium text-amber-950 space-y-2 leading-relaxed">
+            <p className="font-bold text-amber-900 text-sm">
+              Achtung: Dies löst eine automatische Neuberechnung aller Spiele ab dem{" "}
+              <span className="underline decoration-2">
+                {(() => {
+                  const rawDate = showConfigConfirmModal === "save"
+                    ? configFormData.effective_date
+                    : configVersions.find((v) => v.id === deleteTargetConfigId)?.effective_date;
+                  if (!rawDate) return "Stichtag";
+                  const parts = rawDate.split("-");
+                  return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : rawDate;
+                })()}
+              </span>{" "}
+              aus.
+            </p>
+            <p className="text-slate-600 font-normal">
+              {showConfigConfirmModal === "save"
+                ? "Alle ab einschließlich diesem Stichtag ausgetragenen Matches werden in der Datenbank chronologisch mit den neuen Parametern neu ausgewertet. Die Punktestände der Spieler verändern sich entsprechend in Echtzeit."
+                : "Die ausgewählte Konfiguration wird entfernt. Alle betroffenen Matches werden mit dem davor gültigen Regelwerk neu berechnet."}
+            </p>
           </div>
-        </div>
+
+          <div className="flex flex-col-reverse gap-2.5 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={recalculatingConfig}
+              onClick={() => setShowConfigConfirmModal(null)}
+              className={`w-full ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              disabled={recalculatingConfig}
+              onClick={showConfigConfirmModal === "save" ? handleConfirmSaveConfig : handleConfirmDeleteConfig}
+              className={`w-full ${SA_DRAWER_BTN_WARNING_CLASS}`}
+            >
+              {recalculatingConfig ? (
+                <>
+                  <i className="fa-solid fa-circle-notch fa-spin"></i>
+                  <span>Berechne neu...</span>
+                </>
+              ) : (
+                <>
+                  <i className="fa-solid fa-check text-sm"></i>
+                  <span>Bestätigen &amp; Neuberechnen</span>
+                </>
+              )}
+            </button>
+          </div>
+        </SuperAdminDrawer>
       )}
       {/* League Rule Editor Modal */}
       {managingRulesLeague && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[100] flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl shadow-2xl">
-            <LeagueRuleEditor
-              leagueId={managingRulesLeague.id}
-              leagueName={managingRulesLeague.name}
-              onClose={() => setManagingRulesLeague(null)}
-              onSaved={() => {
-                loadConfigVersions();
-              }}
-            />
-          </div>
-        </div>
+        <SuperAdminDrawer
+          title={`Liga: ${managingRulesLeague.name}`}
+          subtitle={`Stichtagsregelwerk · ID: ${managingRulesLeague.id}`}
+          subtitleIcon="fa-sliders"
+          widthClass="w-[760px]"
+          noBodyScroll={true}
+          onClose={() => setManagingRulesLeague(null)}
+        >
+          <LeagueRuleEditor
+            leagueId={managingRulesLeague.id}
+            leagueName={managingRulesLeague.name}
+            embedded={true}
+            onClose={() => setManagingRulesLeague(null)}
+            onSaved={() => {
+              loadConfigVersions();
+            }}
+          />
+        </SuperAdminDrawer>
       )}
     </div>
   );

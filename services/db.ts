@@ -2334,6 +2334,8 @@ export async function saveSystemUpdates(text: string, updatedBy: string) {
 
 export interface GlobalSystemSettings {
   chatbotEnabled?: boolean;
+  emailServiceEnabled?: boolean;
+  netlifyBaseUrl?: string;
   leagueTitle?: string;
   leagueSubtitle?: string;
   leagueBannerUrl?: string;
@@ -2351,6 +2353,8 @@ export function listenToGlobalSystemSettings(callback: (settings: GlobalSystemSe
         const data = docSnap.data();
         const settings: GlobalSystemSettings = {
           chatbotEnabled: data.chatbotEnabled !== false,
+          emailServiceEnabled: data.emailServiceEnabled !== false,
+          netlifyBaseUrl: typeof data.netlifyBaseUrl === 'string' && data.netlifyBaseUrl.trim() ? data.netlifyBaseUrl.trim() : 'https://freiplatz.netlify.app',
           leagueTitle: data.leagueTitle || 'Hobbyliga',
           leagueSubtitle: data.leagueSubtitle || '',
           leagueBannerUrl: data.leagueBannerUrl || '',
@@ -2360,38 +2364,57 @@ export function listenToGlobalSystemSettings(callback: (settings: GlobalSystemSe
         };
         try {
           localStorage.setItem('system_chatbot_enabled', String(settings.chatbotEnabled));
+          localStorage.setItem('system_email_service_enabled', String(settings.emailServiceEnabled));
+          localStorage.setItem('system_netlify_base_url', settings.netlifyBaseUrl || 'https://freiplatz.netlify.app');
         } catch {}
         callback(settings);
       } else {
         try {
           const cached = localStorage.getItem('system_chatbot_enabled');
-          if (cached !== null) {
-            callback({ chatbotEnabled: cached !== 'false', leagueTitle: 'Hobbyliga' });
+          const cachedEmail = localStorage.getItem('system_email_service_enabled');
+          const cachedBaseUrl = localStorage.getItem('system_netlify_base_url');
+          if (cached !== null || cachedEmail !== null || cachedBaseUrl !== null) {
+            callback({
+              chatbotEnabled: cached !== null ? cached !== 'false' : true,
+              emailServiceEnabled: cachedEmail !== null ? cachedEmail !== 'false' : true,
+              netlifyBaseUrl: cachedBaseUrl || 'https://freiplatz.netlify.app',
+              leagueTitle: 'Hobbyliga',
+            });
             return;
           }
         } catch {}
-        callback({ chatbotEnabled: true, leagueTitle: 'Hobbyliga' });
+        callback({ chatbotEnabled: true, emailServiceEnabled: true, netlifyBaseUrl: 'https://freiplatz.netlify.app', leagueTitle: 'Hobbyliga' });
       }
     },
     (error) => {
       console.warn('Could not listen to system/settings:', error);
       try {
         const cached = localStorage.getItem('system_chatbot_enabled');
-        if (cached !== null) {
-          callback({ chatbotEnabled: cached !== 'false' });
+        const cachedEmail = localStorage.getItem('system_email_service_enabled');
+        const cachedBaseUrl = localStorage.getItem('system_netlify_base_url');
+        if (cached !== null || cachedEmail !== null || cachedBaseUrl !== null) {
+          callback({
+            chatbotEnabled: cached !== null ? cached !== 'false' : true,
+            emailServiceEnabled: cachedEmail !== null ? cachedEmail !== 'false' : true,
+            netlifyBaseUrl: cachedBaseUrl || 'https://freiplatz.netlify.app',
+          });
           return;
         }
       } catch {}
-      callback({ chatbotEnabled: true });
+      callback({ chatbotEnabled: true, emailServiceEnabled: true, netlifyBaseUrl: 'https://freiplatz.netlify.app' });
     }
   );
 }
 
 export async function saveGlobalSystemSettings(settings: Partial<GlobalSystemSettings>, updatedBy?: string): Promise<void> {
-  const dataToSave: any = {
-    ...settings,
+  const dataToSave: Record<string, any> = {
     lastUpdated: new Date().toISOString(),
   };
+  Object.entries(settings).forEach(([key, value]) => {
+    if (value !== undefined) {
+      dataToSave[key] = value;
+    }
+  });
   if (updatedBy) {
     dataToSave.updatedBy = updatedBy;
   }
@@ -2399,6 +2422,16 @@ export async function saveGlobalSystemSettings(settings: Partial<GlobalSystemSet
   if (settings.chatbotEnabled !== undefined) {
     try {
       localStorage.setItem('system_chatbot_enabled', String(settings.chatbotEnabled));
+    } catch {}
+  }
+  if (settings.emailServiceEnabled !== undefined) {
+    try {
+      localStorage.setItem('system_email_service_enabled', String(settings.emailServiceEnabled));
+    } catch {}
+  }
+  if (settings.netlifyBaseUrl !== undefined) {
+    try {
+      localStorage.setItem('system_netlify_base_url', settings.netlifyBaseUrl || 'https://freiplatz.netlify.app');
     } catch {}
   }
 }

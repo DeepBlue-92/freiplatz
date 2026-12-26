@@ -123,6 +123,9 @@ export async function syncPublicWeekDocuments(
   vereinsId?: string,
   targetWeekId?: string
 ): Promise<string[]> {
+  if (typeof window !== 'undefined' && !auth.currentUser) {
+    return [];
+  }
   try {
     const todayStr = new Date().toISOString().slice(0, 10);
     const currentWeekId = getISOWeekString(todayStr);
@@ -196,7 +199,14 @@ export async function syncPublicWeekDocuments(
       }
     }
 
+    if (typeof window !== 'undefined' && !auth.currentUser) {
+      return [];
+    }
+
     for (const weekDoc of weekDocs) {
+      if (typeof window !== 'undefined' && !auth.currentUser) {
+        return updatedWeekIds;
+      }
       const weekId = weekDoc.week;
 
       // Always write to the primary public_weeks/{weekId} document
@@ -204,17 +214,26 @@ export async function syncPublicWeekDocuments(
       try {
         await setDoc(docRef, weekDoc);
       } catch (err) {
+        if (typeof window !== 'undefined' && !auth.currentUser) {
+          return updatedWeekIds;
+        }
         handleFirestoreError(err, OperationType.WRITE, `public_weeks/${weekId}`);
       }
       updatedWeekIds.push(weekId);
 
       // In multi-tenant environments, additionally write public_weeks/{clubId}_{weekId}
       if (normalizedClub && normalizedClub !== 'default' && normalizedClub !== 'sv-neuhausen') {
+        if (typeof window !== 'undefined' && !auth.currentUser) {
+          return updatedWeekIds;
+        }
         const clubWeekDocId = `${normalizedClub}_${weekId}`;
         const clubDocRef = doc(db, 'public_weeks', clubWeekDocId);
         try {
           await setDoc(clubDocRef, weekDoc);
         } catch (err) {
+          if (typeof window !== 'undefined' && !auth.currentUser) {
+            return updatedWeekIds;
+          }
           handleFirestoreError(err, OperationType.WRITE, `public_weeks/${clubWeekDocId}`);
         }
       }

@@ -377,6 +377,11 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
+    // System metrics such as persisted Firestore storage quota snapshots (Super-Admin only)
+    match /_system_metrics/{metricId} {
+      allow read, write: if isSuperAdmin();
+    }
+
     // Anonymous public week schedules (no personal data)
     match /public_weeks/{weekId} {
       allow read: if true;

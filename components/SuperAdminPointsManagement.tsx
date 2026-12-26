@@ -4,6 +4,12 @@ import { collection, onSnapshot, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Person, DynamicLeague, User, LeaguePlayer, LeagueMatch } from '../types';
 import { applyAdminPointsCorrection } from '../services/league';
+import SuperAdminDrawer, {
+  SA_DRAWER_BTN_PRIMARY_CLASS,
+  SA_DRAWER_BTN_SECONDARY_CLASS,
+  SA_DRAWER_INPUT_CLASS,
+  SA_DRAWER_LABEL_CLASS,
+} from './admin/SuperAdminDrawer';
 
 interface Props {
   allPersons: Person[];
@@ -506,240 +512,222 @@ export default function SuperAdminPointsManagement({
 
       {/* Modal for Points Adjustment */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[100] flex items-center justify-center p-4">
-          <div className="border-none outline-none bg-white rounded-2xl w-full max-w-lg shadow-2xl -200 overflow-hidden animate-in fade-in zoom-in-95">
-            {/* Modal Header */}
-            <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-[#e47726] text-white flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center text-white">
-                  <i className="fa-solid fa-sliders text-sm"></i>
-                </div>
-                <div>
-                  <h3 className="font-black text-sm uppercase tracking-wider">
-                    {targetPlayers.length === 1
-                      ? t("superadmin.pointsSingleModalTitle", "Punktekorrektur (Einzelspieler)")
-                      : t("superadmin.pointsBatchModalTitle", { count: targetPlayers.length, defaultValue: `Batch-Korrektur (${targetPlayers.length} Spieler)` })}
-                  </h3>
-                  <p className="text-[11px] text-orange-100 font-medium">
-                    {targetPlayers.length === 1
-                      ? targetPlayers[0].name
-                      : `${targetPlayers.slice(0, 3).map((p) => p.name).join(', ')}${targetPlayers.length > 3 ? ` ${t("superadmin.andMorePlayers", { count: targetPlayers.length - 3, defaultValue: `und ${targetPlayers.length - 3} weitere` })}` : ''}`}
-                  </p>
-                </div>
-              </div>
+        <SuperAdminDrawer
+          title={
+            targetPlayers.length === 1
+              ? t("superadmin.pointsSingleModalTitle", "Punktekorrektur (Einzelspieler)")
+              : t("superadmin.pointsBatchModalTitle", { count: targetPlayers.length, defaultValue: `Batch-Korrektur (${targetPlayers.length} Spieler)` })
+          }
+          subtitle={
+            targetPlayers.length === 1
+              ? targetPlayers[0].name
+              : `${targetPlayers.slice(0, 3).map((p) => p.name).join(', ')}${targetPlayers.length > 3 ? ` ${t("superadmin.andMorePlayers", { count: targetPlayers.length - 3, defaultValue: `und ${targetPlayers.length - 3} weitere` })}` : ''}`
+          }
+          subtitleIcon="fa-sliders"
+          onClose={() => setIsModalOpen(false)}
+          footer={
+            <>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-white/70 hover:text-white transition p-1 text-base cursor-pointer"
+                disabled={isSubmitting}
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
-                <i className="fa-solid fa-xmark"></i>
+                {t("superadmin.cancel", "Abbrechen")}
               </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleApplyAdjustment} className="p-6 space-y-5">
-              {actionError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-800 flex items-center gap-2">
-                  <i className="fa-solid fa-circle-exclamation text-rose-600"></i>
-                  <span>{actionError}</span>
-                </div>
-              )}
-
-              {/* Mode Selection */}
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-2">
-                  {t("superadmin.chooseCorrectionMode", "Korrektur-Modus auswählen")}
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdjustmentMode('relative');
-                      setAdjustmentValue('10.0');
-                    }}
-                    className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition cursor-pointer ${
-                      adjustmentMode === 'relative'
-                        ? 'border-[#e47726] bg-orange-50/70 text-slate-900 font-bold ring-2 ring-[#e47726]/20'
-                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black uppercase">{t("superadmin.relativeModeTitle", "Relativer Wert")}</span>
-                      <i className="fa-solid fa-plus-minus text-[#e47726]"></i>
-                    </div>
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      {t("superadmin.relativeModeDesc", "Punkte aufaddieren oder abziehen (z. B. +10 oder -5)")}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdjustmentMode('absolute');
-                      setAdjustmentValue(targetPlayers.length === 1 ? targetPlayers[0].currentPoints.toFixed(1) : '100.0');
-                    }}
-                    className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition cursor-pointer ${
-                      adjustmentMode === 'absolute'
-                        ? 'border-[#e47726] bg-orange-50/70 text-slate-900 font-bold ring-2 ring-[#e47726]/20'
-                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black uppercase">{t("superadmin.absoluteModeTitle", "Absoluter Wert")}</span>
-                      <i className="fa-solid fa-equals text-[#e47726]"></i>
-                    </div>
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      {t("superadmin.absoluteModeDesc", "Fester Punktestand setzen (z. B. 100.0)")}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Value Input and Presets */}
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-1.5 flex items-center justify-between">
-                  <span>{adjustmentMode === 'relative' ? t("superadmin.pointDeltaLabel", "Punktveränderung (+ / -)") : t("superadmin.pointAbsoluteLabel", "Neuer absoluter Punktestand")}</span>
-                  <span className="text-[10px] text-slate-400 font-bold">{t("superadmin.initialValueLabel", "Startwert: 0.0")}</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="0.1"
-                    required
-                    min={adjustmentMode === 'absolute' ? 0 : -9999}
-                    value={adjustmentValue}
-                    onChange={(e) => setAdjustmentValue(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl h-8 px-3 py-1 text-base text-slate-900 focus:outline-none focus:border-[#e47726] focus:bg-white transition placeholder:font-normal placeholder:text-slate-400 font-sans font-medium"
-                  />
-                </div>
-
-                {/* Quick Presets */}
-                <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                  <span className="text-[10px] font-black uppercase text-slate-400 mr-1">{t("superadmin.quickSelect", "Schnellwahl:")}</span>
-                  {adjustmentMode === 'relative' ? (
-                    <>
-                      {['+5.0', '+10.0', '+25.0', '+50.0', '-5.0', '-10.0'].map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setAdjustmentValue(p.replace('+', ''))}
-                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-orange-50 hover:text-[#e47726] border border-slate-200 text-[11px] font-bold text-slate-700 transition cursor-pointer"
-                        >
-                          {p}
-                        </button>
-                      ))}
-                    </>
-                  ) : (
-                    <>
-                      {['0.0', '50.0', '100.0', '150.0', '200.0'].map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setAdjustmentValue(p)}
-                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-orange-50 hover:text-[#e47726] border border-slate-200 text-[11px] font-bold text-slate-700 transition cursor-pointer"
-                        >
-                          {p}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Live Preview Box */}
-              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
-                <div className="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
-                  <i className="fa-solid fa-calculator text-slate-400"></i>
-                  {t("superadmin.previewPointsCalc", "Vorschau der Punkteberechnung")}
-                </div>
-                {targetPlayers.length === 1 ? (
-                  (() => {
-                    const p = targetPlayers[0];
-                    const val = parseFloat(adjustmentValue.replace(',', '.')) || 0;
-                    const newTot = adjustmentMode === 'absolute' ? val : Math.max(0, p.currentPoints + val);
-                    const delta = newTot - p.currentPoints;
-                    return (
-                      <div className="flex items-center justify-between text-xs bg-white h-8 px-3 py-1 rounded-lg border border-slate-200 font-sans font-medium">
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">{t("superadmin.currentPointsBefore", "Bisher")}</span>
-                          <strong className="font-mono text-slate-700">{p.currentPoints.toFixed(1)} {t("superadmin.pointsAbbr", "Pkt.")}</strong>
-                        </div>
-                        <i className="fa-solid fa-arrow-right text-slate-300"></i>
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">{t("superadmin.pointsDelta", "Delta")}</span>
-                          <strong
-                            className={`font-mono ${
-                              delta > 0 ? 'text-emerald-700' : delta < 0 ? 'text-rose-700' : 'text-slate-700'
-                            }`}
-                          >
-                            {delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)} {t("superadmin.pointsAbbr", "Pkt.")}
-                          </strong>
-                        </div>
-                        <i className="fa-solid fa-arrow-right text-slate-300"></i>
-                        <div>
-                          <span className="text-[#e47726] font-bold block text-[10px]">{t("superadmin.newTotalPoints", "Neuer Gesamtstand")}</span>
-                          <strong className="font-mono text-slate-900 font-black text-sm bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">
-                            {newTot.toFixed(1)} {t("superadmin.pointsAbbr", "Pkt.")}
-                          </strong>
-                        </div>
-                      </div>
-                    );
-                  })()
+              <button
+                type="submit"
+                form="superadmin-points-form"
+                disabled={isSubmitting}
+                className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
+              >
+                {isSubmitting ? (
+                  <>
+                    <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
+                    <span>{t("superadmin.saving", "Speichern...")}</span>
+                  </>
                 ) : (
-                  <div className="text-xs text-slate-600">
-                    {t("superadmin.batchPreviewNotice", { count: targetPlayers.length, defaultValue: `Wird für alle ${targetPlayers.length} ausgewählten Spieler angewendet.` })}{' '}
-                    {adjustmentMode === 'absolute' ? `${parseFloat(adjustmentValue || '0').toFixed(1)} ${t("superadmin.pointsAbbr", "Pkt.")}` : `${parseFloat(adjustmentValue || '0') >= 0 ? '+' : ''}${parseFloat(adjustmentValue || '0').toFixed(1)} ${t("superadmin.pointsAbbr", "Pkt.")}`}
-                  </div>
+                  <>
+                    <i className="fa-solid fa-check text-xs"></i>
+                    <span>{t("superadmin.executeCorrection", "Ausführen")}</span>
+                  </>
                 )}
+              </button>
+            </>
+          }
+        >
+          <form id="superadmin-points-form" onSubmit={handleApplyAdjustment} className="space-y-4">
+            {actionError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-[11px] font-medium text-rose-800 flex items-center gap-2">
+                <i className="fa-solid fa-circle-exclamation text-rose-600"></i>
+                <span>{actionError}</span>
               </div>
+            )}
 
-              {/* Reason Input (MANDATORY) */}
-              <div>
-                <label className="block text-xs font-black uppercase text-slate-700 mb-1.5 flex items-center justify-between">
-                  <span>{t("superadmin.reasonMandatoryLabel", "Korrekturgrund (Pflichtfeld für Audit Trail)")} <span className="text-rose-500">*</span></span>
-                  <span className="text-[10px] text-[#e47726] font-bold">{t("superadmin.reasonVisibleNotice", "Wird für Spieler transparent sichtbar")}</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={t("superadmin.reasonPlaceholder", "z. B. Manuelle Admin-Korrektur, Saison-Ausgleich, Test...")}
-                  value={correctionReason}
-                  onChange={(e) => setCorrectionReason(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#e47726] focus:bg-white transition font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                />
-              </div>
-
-              {/* Actions */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+            {/* Mode Selection */}
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                {t("superadmin.chooseCorrectionMode", "Korrektur-Modus auswählen")}
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  disabled={isSubmitting}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                  onClick={() => {
+                    setAdjustmentMode('relative');
+                    setAdjustmentValue('10.0');
+                  }}
+                  className={`p-3 rounded-xl border-2 text-left flex flex-col gap-1 transition cursor-pointer ${
+                    adjustmentMode === 'relative'
+                      ? 'border-[#e47726] bg-[#e47726]/5 text-slate-900 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                  }`}
                 >
-                  {t("superadmin.cancel", "Abbrechen")}
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black uppercase tracking-wider">{t("superadmin.relativeModeTitle", "Relativer Wert")}</span>
+                    <i className="fa-solid fa-plus-minus text-[#e47726]"></i>
+                  </div>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {t("superadmin.relativeModeDesc", "Punkte aufaddieren oder abziehen (z. B. +10 oder -5)")}
+                  </span>
                 </button>
+
                 <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 bg-[#e47726] hover:bg-slate-900 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  type="button"
+                  onClick={() => {
+                    setAdjustmentMode('absolute');
+                    setAdjustmentValue(targetPlayers.length === 1 ? targetPlayers[0].currentPoints.toFixed(1) : '100.0');
+                  }}
+                  className={`p-3 rounded-xl border-2 text-left flex flex-col gap-1 transition cursor-pointer ${
+                    adjustmentMode === 'absolute'
+                      ? 'border-[#e47726] bg-[#e47726]/5 text-slate-900 font-bold'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                  }`}
                 >
-                  {isSubmitting ? (
-                    <>
-                      <i className="fa-solid fa-circle-notch fa-spin text-xs"></i>
-                      <span>{t("superadmin.saving", "Speichern...")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="fa-solid fa-check text-xs"></i>
-                      <span>{t("superadmin.executeCorrection", "Korrektur ausführen")}</span>
-                    </>
-                  )}
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black uppercase tracking-wider">{t("superadmin.absoluteModeTitle", "Absoluter Wert")}</span>
+                    <i className="fa-solid fa-equals text-[#e47726]"></i>
+                  </div>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {t("superadmin.absoluteModeDesc", "Fester Punktestand setzen (z. B. 100.0)")}
+                  </span>
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
+            </div>
+
+            {/* Value Input and Presets */}
+            <div>
+              <label className="flex items-center justify-between text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1">
+                <span>{adjustmentMode === 'relative' ? t("superadmin.pointDeltaLabel", "Punktveränderung (+ / -)") : t("superadmin.pointAbsoluteLabel", "Neuer absoluter Punktestand")}</span>
+                <span className="text-[10px] text-slate-400 font-semibold normal-case">{t("superadmin.initialValueLabel", "Startwert: 0.0")}</span>
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                required
+                min={adjustmentMode === 'absolute' ? 0 : -9999}
+                value={adjustmentValue}
+                onChange={(e) => setAdjustmentValue(e.target.value)}
+                className={SA_DRAWER_INPUT_CLASS}
+              />
+
+              {/* Quick Presets */}
+              <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase text-slate-400 mr-1">{t("superadmin.quickSelect", "Schnellwahl:")}</span>
+                {adjustmentMode === 'relative' ? (
+                  <>
+                    {['+5.0', '+10.0', '+25.0', '+50.0', '-5.0', '-10.0'].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setAdjustmentValue(p.replace('+', ''))}
+                        className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-orange-50 hover:text-[#e47726] border border-slate-200 text-[11px] font-bold text-slate-700 transition cursor-pointer"
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    {['0.0', '50.0', '100.0', '150.0', '200.0'].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setAdjustmentValue(p)}
+                        className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-orange-50 hover:text-[#e47726] border border-slate-200 text-[11px] font-bold text-slate-700 transition cursor-pointer"
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Live Preview Box */}
+            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+              <div className="text-[10px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
+                <i className="fa-solid fa-calculator text-slate-400"></i>
+                {t("superadmin.previewPointsCalc", "Vorschau der Punkteberechnung")}
+              </div>
+              {targetPlayers.length === 1 ? (
+                (() => {
+                  const p = targetPlayers[0];
+                  const val = parseFloat(adjustmentValue.replace(',', '.')) || 0;
+                  const newTot = adjustmentMode === 'absolute' ? val : Math.max(0, p.currentPoints + val);
+                  const delta = newTot - p.currentPoints;
+                  return (
+                    <div className="flex items-center justify-between text-xs bg-white px-3 py-2 rounded-lg border border-slate-200 font-sans font-medium">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">{t("superadmin.currentPointsBefore", "Bisher")}</span>
+                        <strong className="font-mono text-slate-700">{p.currentPoints.toFixed(1)} {t("superadmin.pointsAbbr", "Pkt.")}</strong>
+                      </div>
+                      <i className="fa-solid fa-arrow-right text-slate-300"></i>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">{t("superadmin.pointsDelta", "Delta")}</span>
+                        <strong
+                          className={`font-mono ${
+                            delta > 0 ? 'text-emerald-700' : delta < 0 ? 'text-rose-700' : 'text-slate-700'
+                          }`}
+                        >
+                          {delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)} {t("superadmin.pointsAbbr", "Pkt.")}
+                        </strong>
+                      </div>
+                      <i className="fa-solid fa-arrow-right text-slate-300"></i>
+                      <div>
+                        <span className="text-[#e47726] font-bold block text-[10px]">{t("superadmin.newTotalPoints", "Neuer Gesamtstand")}</span>
+                        <strong className="font-mono text-slate-900 font-black text-sm bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">
+                          {newTot.toFixed(1)} {t("superadmin.pointsAbbr", "Pkt.")}
+                        </strong>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="text-xs text-slate-600 font-medium">
+                  {t("superadmin.batchPreviewNotice", { count: targetPlayers.length, defaultValue: `Wird für alle ${targetPlayers.length} ausgewählten Spieler angewendet.` })}{' '}
+                  {adjustmentMode === 'absolute' ? `${parseFloat(adjustmentValue || '0').toFixed(1)} ${t("superadmin.pointsAbbr", "Pkt.")}` : `${parseFloat(adjustmentValue || '0') >= 0 ? '+' : ''}${parseFloat(adjustmentValue || '0').toFixed(1)} ${t("superadmin.pointsAbbr", "Pkt.")}`}
+                </div>
+              )}
+            </div>
+
+            {/* Reason Input (MANDATORY) */}
+            <div>
+              <label className="flex items-center justify-between gap-2 text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1">
+                <span>{t("superadmin.reasonMandatoryLabel", "Korrekturgrund (Pflichtfeld)")} <span className="text-rose-500">*</span></span>
+                <span className="text-[10px] text-[#e47726] font-semibold normal-case">{t("superadmin.reasonVisibleNotice", "Für Spieler sichtbar")}</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={t("superadmin.reasonPlaceholder", "z. B. Manuelle Admin-Korrektur, Saison-Ausgleich, Test...")}
+                value={correctionReason}
+                onChange={(e) => setCorrectionReason(e.target.value)}
+                className={SA_DRAWER_INPUT_CLASS}
+              />
+            </div>
+
+          </form>
+        </SuperAdminDrawer>
       )}
     </div>
   );

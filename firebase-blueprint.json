@@ -219,6 +219,21 @@
         "resolvedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "username", "conflictType", "status", "lastSeenAt"]
+    },
+    "QuotaSnapshot": {
+      "title": "QuotaSnapshot",
+      "description": "Persisted Firestore storage footprint snapshot displayed in the Super-Admin Firebase-Kontingent panel.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "lastHourlyCheck": { "type": "string", "maxLength": 16 },
+        "plan": { "type": "string", "enum": ["SPARK", "BLAZE"] },
+        "storage": { "type": "object" },
+        "reads": { "type": "object" },
+        "writes": { "type": "object" },
+        "deletes": { "type": "object" }
+      },
+      "required": ["timestamp", "plan", "storage"]
     }
   },
   "firestore": {
@@ -263,8 +278,8 @@
       "description": "Global master dataset for system-wide updates and changelogs."
     },
     "system/settings": {
-      "schema": { "title": "GlobalSystemSettings", "type": "object", "properties": { "chatbotEnabled": { "type": "boolean" }, "lastUpdated": { "type": "string" }, "updatedBy": { "type": "string" } } },
-      "description": "Global system configurations including master feature flags like chatbotEnabled for all tenants."
+      "schema": { "title": "GlobalSystemSettings", "type": "object", "properties": { "chatbotEnabled": { "type": "boolean" }, "emailServiceEnabled": { "type": "boolean" }, "netlifyBaseUrl": { "type": "string" }, "lastUpdated": { "type": "string" }, "updatedBy": { "type": "string" } } },
+      "description": "Global system configurations including master feature flags like chatbotEnabled, emailServiceEnabled, and netlifyBaseUrl for all tenants."
     },
     "system_settings/{settingId}": {
       "schema": { "title": "SystemSettings", "type": "object", "properties": { "ignoredPairs": { "type": "array" } } },
@@ -305,6 +320,10 @@
     "system_auth_conflicts/{conflictId}": {
       "schema": { "$ref": "#/entities/AuthConflict" },
       "description": "Server-logged login and legacy duplicate conflict records accessible strictly to Super-Admins."
+    },
+    "_system_metrics/{metricId}": {
+      "schema": { "$ref": "#/entities/QuotaSnapshot" },
+      "description": "System metrics and persisted Firestore storage snapshots accessible strictly to Super-Admins."
     }
   }
 }

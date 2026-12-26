@@ -417,6 +417,47 @@ export async function saveClubEmailTemplatesData(
   }
 }
 
+let cachedSystemEmailService: { enabled: boolean; expiresAt: number } | null = null;
+const SYSTEM_EMAIL_CACHE_TTL_MS = 10_000;
+
+export function invalidateSystemEmailServiceCache(): void {
+  cachedSystemEmailService = null;
+}
+
+/**
+ * Checks synchronously (from localStorage cache) whether the system-wide email service is enabled.
+ */
+export function isSystemEmailServiceEnabledSync(): boolean {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem("system_email_service_enabled");
+      if (raw !== null) {
+        return raw !== "false";
+      }
+    }
+  } catch {}
+  return true;
+}
+
+/**
+ * Checks whether the Super-Admin has globally enabled the email service (system/settings.emailServiceEnabled).
+ * Uses a short in-memory cache (10s) to minimize Firestore reads on server and client.
+ */
+export async function isSystemEmailServiceEnabled(): Promise<boolean> {
+  const now = Date.now();
+  if (cachedSystemEmailService && now < cachedSystemEmailService.expiresAt) {
+    return cachedSystemEmailService.enabled;
+  }
+  try {
+    const snap = await getDoc(doc(db, "system", "settings"));
+    const enabled = snap.exists() ? snap.data()?.emailServiceEnabled !== false : true;
+    cachedSystemEmailService = { enabled, expiresAt: now + SYSTEM_EMAIL_CACHE_TTL_MS };
+    return enabled;
+  } catch {
+    return isSystemEmailServiceEnabledSync();
+  }
+}
+
 /**
  * Checks synchronously whether all emails are globally paused in the club.
  */

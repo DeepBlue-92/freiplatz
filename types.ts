@@ -485,6 +485,8 @@ export interface BookingFeeCalculationResult {
 
 export interface GlobalSystemSettings {
   chatbotEnabled?: boolean;
+  emailServiceEnabled?: boolean;
+  netlifyBaseUrl?: string;
   leagueTitle?: string;
   leagueSubtitle?: string;
   leagueBannerUrl?: string;

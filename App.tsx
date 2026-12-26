@@ -62,7 +62,7 @@ import {
   isOnboardingDismissedForSession,
 } from "./services/onboardingService";
 import { listenToDynamicLeagues } from "./services/league";
-import { getUserClubs, isClubAdmin, isSuperAdmin, getCanonicalClubId } from "./lib/userUtils";
+import { getUserClubs, isClubAdmin, isSuperAdmin, getCanonicalClubId, getTenantFromHostname, getTenantFromPathname } from "./lib/userUtils";
 import { calculateBookingFee, buildBookingFeeContext } from "./utils/guestFeeCalculator";
 import { TIME_SLOTS } from "./constants";
 import { getTenantTranslation } from "./services/tenantTranslations";
@@ -212,7 +212,13 @@ const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [bookingSyncError]);
 
+  const skipLocalUserPersistRef = useRef(false);
+
   useEffect(() => {
+    if (skipLocalUserPersistRef.current) {
+      skipLocalUserPersistRef.current = false;
+      return;
+    }
     const safeUser = sanitizeUserForStorage(currentUser);
     if (safeUser) {
       localStorage.setItem("v2_current_user", JSON.stringify(safeUser));
@@ -221,9 +227,17 @@ const App: React.FC = () => {
     }
   }, [currentUser]);
 
+  const hostnameTenantId = useMemo(() => getTenantFromHostname(), []);
+
   const [selectedTenantId, setSelectedTenantId] = useState<string | null>(() => {
+    if (hostnameTenantId) return hostnameTenantId;
     const params = new URLSearchParams(window.location.search);
-    return params.get("tenant") ? params.get("tenant")!.toLowerCase().replace(/\s/g, "") : null;
+    const paramTenant = params.get("tenant");
+    if (paramTenant) {
+      const clean = paramTenant.toLowerCase().replace(/\s/g, "");
+      return clean === "tcsportsgeist" ? "tc-sportsgeist" : clean;
+    }
+    return getTenantFromPathname();
   });
 
   const [superAdminContext, setSuperAdminContext] = useState<User | null>(() => {
@@ -263,30 +277,25 @@ const App: React.FC = () => {
   }, [proxyUser]);
 
   const currentVereinsId = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    const tenantParam = selectedTenantId || params.get("tenant");
+    const normalizeTenant = (val?: string | null): string | null => {
+      if (!val) return null;
+      const clean = String(val).toLowerCase().replace(/\s/g, "");
+      if (!clean) return null;
+      return clean === "tcsportsgeist" ? "tc-sportsgeist" : clean;
+    };
 
-    // If a regular user is logged in (not in SuperAdmin proxy session), ensure tenant matches user's clubs
-    if (currentUser && currentUser.vereinsId && currentUser.vereinsId !== "super-admin" && !superAdminContext) {
-      const toCanon = (v: any) => getCanonicalClubId(v) || String(v || "").toLowerCase().replace(/\s/g, "");
-      const userClubIds = (currentUser.clubs || []).map((c: any) => toCanon(c.vereinsId || c.id));
-      if (currentUser.vereinsId) {
-        userClubIds.push(toCanon(currentUser.vereinsId));
-      }
-      if (tenantParam) {
-        const cleanParam = tenantParam.toLowerCase().replace(/\s/g, "");
-        const canonParam = toCanon(cleanParam);
-        if (userClubIds.includes(canonParam)) {
-          return cleanParam === "tcsportsgeist" ? "tc-sportsgeist" : cleanParam;
-        }
-      }
-      const homeNorm = currentUser.vereinsId.toLowerCase().replace(/\s/g, "");
-      return homeNorm === "tcsportsgeist" ? "tc-sportsgeist" : homeNorm;
+    if (hostnameTenantId && !superAdminContext) {
+      return hostnameTenantId;
     }
+    const params = new URLSearchParams(window.location.search);
+    const queryTenant = normalizeTenant(params.get("tenant"));
+    const pathTenant = normalizeTenant(getTenantFromPathname());
+    const explicitUrlTenant = normalizeTenant(selectedTenantId) || queryTenant || pathTenant;
 
-    if (tenantParam) {
-      const cleanParam = tenantParam.toLowerCase().replace(/\s/g, "");
-      return cleanParam === "tcsportsgeist" ? "tc-sportsgeist" : cleanParam;
+    // An explicit tenant in the URL (path segment or ?tenant=...) ALWAYS takes precedence
+    // over a logged-in user's primary club — even for multi-club accounts and Super-Admins.
+    if (explicitUrlTenant) {
+      return explicitUrlTenant;
     }
 
     if (publicWochenplanToken && publicTokenVereinsId) {
@@ -299,38 +308,10 @@ const App: React.FC = () => {
     if (
       currentUser &&
       currentUser.vereinsId &&
-      currentUser.vereinsId !== "super-admin"
+      currentUser.vereinsId !== "super-admin" &&
+      !isSuperAdmin(currentUser)
     ) {
-      const homeNorm = currentUser.vereinsId.toLowerCase().replace(/\s/g, "");
-      return homeNorm === "tcsportsgeist" ? "tc-sportsgeist" : homeNorm;
-    }
-    const segments = window.location.pathname.split("/").filter(Boolean);
-    const rawPath = segments[0] || "";
-    const path = decodeURIComponent(rawPath).toLowerCase().trim();
-    if (
-      path &&
-      ![
-        "api",
-        "admin",
-        "superadmin",
-        "reservation",
-        "reports",
-        "tournaments",
-        "ranking",
-        "help",
-        "guests",
-        "adminsettings",
-        "undefined",
-        "null",
-        "public",
-        "assets",
-        "static",
-        "vite",
-        "system",
-        "super-admin",
-      ].includes(path)
-    ) {
-      return path.replace(/\s/g, "");
+      return normalizeTenant(currentUser.vereinsId) || "sv-neuhausen";
     }
     const hostname = typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
     if (hostname.includes("neuhausen")) {
@@ -343,7 +324,7 @@ const App: React.FC = () => {
       return "tc-sportsgeist";
     }
     return "sv-neuhausen";
-  }, [currentUser, superAdminContext, publicWochenplanToken, publicTokenVereinsId, selectedTenantId]);
+  }, [hostnameTenantId, currentUser, superAdminContext, publicWochenplanToken, publicTokenVereinsId, selectedTenantId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -359,8 +340,18 @@ const App: React.FC = () => {
         localStorage.removeItem("v2_current_user");
         setIsAuthReady(true);
       } else {
+        const params = new URLSearchParams(window.location.search);
+        const hasExplicitTenant = Boolean(
+          hostnameTenantId || params.get("tenant") || getTenantFromPathname()
+        );
         try {
-          const profile = await fetchUserProfileByUid(fbUser.uid, currentVereinsId);
+          const profile = await fetchUserProfileByUid(
+            fbUser.uid,
+            currentVereinsId,
+            hasExplicitTenant && !superAdminContext
+              ? { enforceTenantAccess: true }
+              : undefined
+          );
           if (isMounted) {
             if (profile) {
               const safeProfile = sanitizeUserForStorage(profile);
@@ -371,14 +362,26 @@ const App: React.FC = () => {
                 setView((prev) => (prev === "landing_page" ? "reservation" : prev));
               }
             } else {
+              skipLocalUserPersistRef.current = hasExplicitTenant;
               setCurrentUser(null);
-              localStorage.removeItem("v2_current_user");
+              if (!hasExplicitTenant) {
+                localStorage.removeItem("v2_current_user");
+              }
             }
             setIsAuthReady(true);
           }
-        } catch (e) {
-          console.warn("Auth profile sync error:", e);
-          if (isMounted) setIsAuthReady(true);
+        } catch (e: any) {
+          if (e?.code === "TENANT_ACCESS_DENIED") {
+            // Keep other tabs' sessions intact; show only the requested tenant's login screen here.
+            if (isMounted) {
+              skipLocalUserPersistRef.current = true;
+              setCurrentUser(null);
+              setIsAuthReady(true);
+            }
+          } else {
+            console.warn("Auth profile sync error:", e);
+            if (isMounted) setIsAuthReady(true);
+          }
         }
       }
     });
@@ -396,6 +399,8 @@ const App: React.FC = () => {
   const [settings, setSettings] = useState<ClubSettings>(() => {
     try {
       const getInitVereinsId = (): string => {
+        const hostTenant = getTenantFromHostname();
+        if (hostTenant) return hostTenant;
         const params = new URLSearchParams(window.location.search);
         const tenantParam = params.get("tenant");
         if (tenantParam) return tenantParam.toLowerCase().replace(/\s/g, "");
@@ -655,7 +660,7 @@ const App: React.FC = () => {
     try {
       const params = new URLSearchParams(window.location.search);
       const tenantParam = params.get("tenant");
-      const targetId = tenantParam ? tenantParam.toLowerCase().replace(/\s/g, "") : "sv-neuhausen";
+      const targetId = getTenantFromHostname() || (tenantParam ? tenantParam.toLowerCase().replace(/\s/g, "") : null) || getTenantFromPathname() || "sv-neuhausen";
       const cachedLandingStr = sessionStorage.getItem(`v2_landing_page_${targetId}`);
       if (cachedLandingStr) {
         const parsed = JSON.parse(cachedLandingStr);
@@ -703,7 +708,7 @@ const App: React.FC = () => {
     try {
       const params = new URLSearchParams(window.location.search);
       const tenantParam = params.get("tenant");
-      const targetId = tenantParam ? tenantParam.toLowerCase().replace(/\s/g, "") : "sv-neuhausen";
+      const targetId = getTenantFromHostname() || (tenantParam ? tenantParam.toLowerCase().replace(/\s/g, "") : null) || getTenantFromPathname() || "sv-neuhausen";
       const cached = sessionStorage.getItem(`v2_landing_page_${targetId}`);
       if (cached) {
         const parsed = JSON.parse(cached);
@@ -1081,7 +1086,7 @@ const App: React.FC = () => {
             "public", "assets", "static", "vite", "system",
           ].includes(firstSegment);
 
-          if (!explicitTenant && (!firstSegment || isSystemRoute)) {
+          if (!hostnameTenantId && !explicitTenant && (!firstSegment || isSystemRoute)) {
             const currentId = (settings?.vereinsId || "").toLowerCase().replace(/\s/g, "");
             const exists = activeClubs.some(
               (c) => (c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "") === currentId
@@ -1347,8 +1352,14 @@ const App: React.FC = () => {
 
     // 2. Normal user OR simulated user (via yellow club-proxy `proxyUser` OR red "Login as User"):
     // Strictly show ONLY the clubs that the simulated user actually belongs to.
+    if (hostnameTenantId) {
+      const hostCanon = getCanonicalClubId(hostnameTenantId) || hostnameTenantId;
+      return uniqueUserClubsRaw.filter(
+        (c) => (getCanonicalClubId(c.vereinsId || c.id) || String(c.vereinsId || c.id || "").toLowerCase().replace(/\s/g, "")) === hostCanon
+      );
+    }
     return uniqueUserClubsRaw;
-  }, [uniqueUserClubsRaw, currentUser, proxyUser, superAdminContext, allClubs]);
+  }, [hostnameTenantId, uniqueUserClubsRaw, currentUser, proxyUser, superAdminContext, allClubs]);
 
   const [dynamicLeagues, setDynamicLeagues] = useState<DynamicLeague[]>([]);
   useEffect(() => {
@@ -1408,8 +1419,10 @@ const App: React.FC = () => {
     ].includes(firstSegment);
     const urlParams = new URLSearchParams(window.location.search);
     const tenantParam = urlParams.get("tenant");
-    const resolvedVereinsId =
-      firstSegment && !isSystemRoute
+    const hostTenant = getTenantFromHostname();
+    const resolvedVereinsId = hostTenant
+      ? hostTenant
+      : firstSegment && !isSystemRoute
         ? firstSegment
         : tenantParam || "sv-neuhausen";
     return { username: "", password: "", vereinsId: resolvedVereinsId };
@@ -1490,8 +1503,8 @@ const App: React.FC = () => {
       "",
     ].includes(path);
 
-    return Boolean(tenantParam) || (Boolean(path) && !isSystemPath);
-  }, []);
+    return Boolean(hostnameTenantId) || Boolean(tenantParam) || (Boolean(path) && !isSystemPath);
+  }, [hostnameTenantId]);
 
   const isSuperadminRoute = useMemo(() => {
     const segments = window.location.pathname.split("/").filter(Boolean);
@@ -1649,16 +1662,39 @@ const App: React.FC = () => {
     return isClubAdmin(activeUser, currentVereinsId, allClubs);
   }, [currentUser, proxyUser, currentVereinsId, allClubs]);
 
-  // Initial Fallback
+  // URL Tenant Sync & Subdomain Lock
   useEffect(() => {
-    if (!isPublicWochenplanRoute) {
-      const params = new URLSearchParams(window.location.search);
-      if (!params.has("tenant") && currentVereinsId) {
-        params.set("tenant", currentVereinsId);
-        window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+    if (isPublicWochenplanRoute) return;
+    const params = new URLSearchParams(window.location.search);
+    if (hostnameTenantId && !superAdminContext) {
+      let changed = false;
+      if (params.has("tenant")) {
+        params.delete("tenant");
+        changed = true;
       }
+      const segments = window.location.pathname.split("/").filter(Boolean);
+      const rawFirst = segments[0] ? decodeURIComponent(segments[0]).toLowerCase().trim() : "";
+      const isSystemPath = [
+        "api", "admin", "superadmin", "reservation", "reports", "tournaments",
+        "ranking", "help", "guests", "adminsettings", "undefined", "null",
+        "public", "assets", "static", "vite", "system", "super-admin", "",
+      ].includes(rawFirst);
+      let nextPath = window.location.pathname;
+      if (rawFirst && !isSystemPath && getCanonicalClubId(rawFirst) !== getCanonicalClubId(hostnameTenantId)) {
+        nextPath = "/";
+        changed = true;
+      }
+      if (changed) {
+        const nextSearch = params.toString() ? `?${params.toString()}` : "";
+        window.history.replaceState({}, "", `${nextPath}${nextSearch}${window.location.hash}`);
+      }
+      return;
     }
-  }, [currentVereinsId, isPublicWochenplanRoute]);
+    if (!params.has("tenant") && currentVereinsId) {
+      params.set("tenant", currentVereinsId);
+      window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+    }
+  }, [hostnameTenantId, superAdminContext, currentVereinsId, isPublicWochenplanRoute]);
 
   // Deep linking and Auth Guard Redirects
   useEffect(() => {
@@ -2014,12 +2050,16 @@ const App: React.FC = () => {
             await savePublicBookings(currentVereinsId, [], true);
           }
 
+          if (!auth.currentUser) return;
+
           if (settings.feedRealEnabled) {
             const list = getClearBookingsList();
             await saveClearBookings(currentVereinsId, list, true);
           } else {
             await saveClearBookings(currentVereinsId, [], true);
           }
+
+          if (!auth.currentUser) return;
 
           // Always synchronize anonymous public weeks document in public_weeks/{YYYY-WW}
           await syncPublicWeekDocuments(bookings, currentVereinsId);
@@ -2289,6 +2329,11 @@ const App: React.FC = () => {
     );
     const canSwitchAnyClub = isDirectSuperAdmin || isSuperAdminAufschalten;
 
+    if (hostnameTenantId && !canSwitchAnyClub && normCanon !== toCanon(hostnameTenantId)) {
+      console.warn("Blocked attempt to switch to another club on club-bound subdomain:", normNewId);
+      return;
+    }
+
     if (!canSwitchAnyClub) {
       const activeUser = proxyUser || currentUser;
       const allowedClubs = (uniqueUserClubs || []).map((c: any) => toCanon(c.vereinsId || c.id));
@@ -2374,9 +2419,11 @@ const App: React.FC = () => {
         localStorage.setItem("v2_current_user", JSON.stringify(sanitizeUserForStorage(updatedTempAdmin)));
       } catch {}
     }
-    const params = new URLSearchParams(window.location.search);
-    params.set("tenant", targetVereinsId);
-    window.history.pushState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+    if (!hostnameTenantId) {
+      const params = new URLSearchParams(window.location.search);
+      params.set("tenant", targetVereinsId);
+      window.history.pushState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+    }
     setIsLoading(false);
   };
 
@@ -3993,7 +4040,7 @@ const App: React.FC = () => {
           onSelectSlot={(court, time, date) => {
             const origin = window.location.origin;
             const url = new URL(origin);
-            url.searchParams.set("tenant", currentVereinsId);
+            if (!hostnameTenantId) url.searchParams.set("tenant", currentVereinsId);
             url.searchParams.set("court", court);
             url.searchParams.set("time", time);
             url.searchParams.set("date", date);
@@ -4002,7 +4049,7 @@ const App: React.FC = () => {
           onNavigateToFullApp={(court, time, date) => {
             const origin = window.location.origin;
             const url = new URL(origin);
-            url.searchParams.set("tenant", currentVereinsId);
+            if (!hostnameTenantId) url.searchParams.set("tenant", currentVereinsId);
             if (court) url.searchParams.set("court", court);
             if (time) url.searchParams.set("time", time);
             if (date) url.searchParams.set("date", date);

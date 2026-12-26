@@ -8,7 +8,16 @@ import {
   query,
   limit,
 } from "firebase/firestore";
-import { db, auth, ensureServerAuthenticated } from "../lib/firebase";
+import {
+  db,
+  auth,
+  ensureServerAuthenticated,
+  handleFirestoreError,
+  OperationType,
+} from "../lib/firebase";
+import firebaseConfig from "../firebase-applet-config.json";
+
+export const FIREBASE_CONSOLE_USAGE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/usage`;
 
 export interface QuotaSnapshot {
   timestamp: string; // ISO string
@@ -87,6 +96,16 @@ export function trackQuotaOperation(type: "read" | "write" | "delete", count: nu
 }
 
 /**
+ * Browser- and Node-safe UTF-8 byte length calculation
+ */
+function utf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(str).length;
+  }
+  return str.length;
+}
+
+/**
  * Estimates the size in bytes of a JSON-serializable object
  */
 function estimateObjectBytes(obj: any): number {
@@ -94,7 +113,7 @@ function estimateObjectBytes(obj: any): number {
     const str = JSON.stringify(obj || {});
     // Estimate JSON string bytes + Firestore index/field overhead (~32 bytes per field)
     const fieldCount = typeof obj === "object" && obj !== null ? Object.keys(obj).length : 1;
-    return Buffer.byteLength(str, "utf8") + fieldCount * 32;
+    return utf8ByteLength(str) + fieldCount * 32;
   } catch {
     return 512; // Fallback estimate
   }
@@ -269,18 +288,59 @@ export async function runHourlyQuotaCheck(): Promise<QuotaSnapshot> {
 
   cachedSnapshot = snapshot;
 
-  // Persist snapshot to Firestore only when authenticated as server superadmin
+  // Persist snapshot to Firestore when authenticated (works both in browser for Super-Admin and on server)
   if (isAuthed && auth.currentUser) {
     try {
       const quotaRef = doc(db, "_system_metrics", "firestore_quota");
       await setDoc(quotaRef, snapshot, { merge: true });
       trackQuotaOperation("write", 1);
     } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, "_system_metrics/firestore_quota", false);
       console.warn("[QuotaService] Failed to persist quota snapshot to Firestore:", err);
     }
   }
 
   return snapshot;
+}
+
+/**
+ * Normalizes a persisted snapshot so older Firestore entries never crash the UI
+ */
+function normalizeSnapshot(raw: any): QuotaSnapshot {
+  const safeStorage = raw?.storage || {};
+  const safeReads = raw?.reads || {};
+  const safeWrites = raw?.writes || {};
+  const safeDeletes = raw?.deletes || {};
+  return {
+    timestamp: typeof raw?.timestamp === "string" ? raw.timestamp : new Date().toISOString(),
+    lastHourlyCheck: typeof raw?.lastHourlyCheck === "string" ? raw.lastHourlyCheck : "-",
+    plan: raw?.plan === "BLAZE" ? "BLAZE" : "SPARK",
+    storage: {
+      usedBytes: Number(safeStorage.usedBytes) || 0,
+      usedMb: Number(safeStorage.usedMb) || 0,
+      limitMb: Number(safeStorage.limitMb) || SPARK_LIMITS.STORAGE_MB,
+      usedPercent: Number(safeStorage.usedPercent) || 0,
+      documentCount: Number(safeStorage.documentCount) || 0,
+      collections: safeStorage.collections && typeof safeStorage.collections === "object" ? safeStorage.collections : {},
+    },
+    reads: {
+      usedToday: Number(safeReads.usedToday) || 0,
+      limitDaily: Number(safeReads.limitDaily) || SPARK_LIMITS.DAILY_READS,
+      remaining: Number(safeReads.remaining) || SPARK_LIMITS.DAILY_READS,
+      usedPercent: Number(safeReads.usedPercent) || 0,
+    },
+    writes: {
+      usedToday: Number(safeWrites.usedToday) || 0,
+      limitDaily: Number(safeWrites.limitDaily) || SPARK_LIMITS.DAILY_WRITES,
+      remaining: Number(safeWrites.remaining) || SPARK_LIMITS.DAILY_WRITES,
+      usedPercent: Number(safeWrites.usedPercent) || 0,
+    },
+    deletes: {
+      usedToday: Number(safeDeletes.usedToday) || 0,
+      limitDaily: Number(safeDeletes.limitDaily) || SPARK_LIMITS.DAILY_DELETES,
+      remaining: Number(safeDeletes.remaining) || SPARK_LIMITS.DAILY_DELETES,
+    },
+  };
 }
 
 /**
@@ -299,11 +359,13 @@ export async function getLatestQuotaSnapshot(): Promise<QuotaSnapshot> {
       const quotaRef = doc(db, "_system_metrics", "firestore_quota");
       const snap = await getDoc(quotaRef);
       if (snap.exists()) {
-        cachedSnapshot = snap.data() as QuotaSnapshot;
+        cachedSnapshot = normalizeSnapshot(snap.data());
         return cachedSnapshot;
       }
     }
-  } catch {}
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, "_system_metrics/firestore_quota", false);
+  }
 
   // If not yet available, run check now
   return runHourlyQuotaCheck();

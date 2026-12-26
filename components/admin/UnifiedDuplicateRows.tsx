@@ -53,7 +53,7 @@ export const DuplicateGroupRow: React.FC<DuplicateGroupRowProps> = ({
               : "bg-amber-50 text-amber-700 border-amber-200"
           }`}
         >
-          Login-Dublette
+          Login-Name doppelt
         </span>
         <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
           <span className="font-black text-sm text-slate-900 truncate">{group.username}</span>
@@ -64,13 +64,14 @@ export const DuplicateGroupRow: React.FC<DuplicateGroupRowProps> = ({
         </div>
         <button
           type="button"
+          title="Vorschau öffnen und Hauptkonto auswählen"
           onClick={(e) => {
             e.stopPropagation();
             onOpenMerge();
           }}
           className="px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider bg-[#e47726] hover:bg-[#c8631b] text-white cursor-pointer shrink-0"
         >
-          Vorschau &amp; Vereinen
+          Prüfen &amp; zusammenlegen
         </button>
       </div>
 
@@ -103,16 +104,16 @@ export const DuplicateGroupRow: React.FC<DuplicateGroupRowProps> = ({
                         )}
                         {d.isLegacyId && (
                           <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                            Alt-ID
+                            Altes Konto
                           </span>
                         )}
                         {d.hasTimestampAlias && (
                           <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">
-                            Zeitstempel
+                            Übergangskonto
                           </span>
                         )}
                         {d.docId !== group.recommendedPrimaryId && !d.isLegacyId && !d.hasTimestampAlias && (
-                          <span className="text-[9px] text-slate-400">Neben</span>
+                          <span className="text-[9px] text-slate-400">Zweitkonto</span>
                         )}
                       </div>
                     </td>
@@ -212,19 +213,21 @@ export const FuzzyPairRow: React.FC<FuzzyPairRowProps> = ({
         <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
+            title="Eintrag als zwei verschiedene Personen merken"
             disabled={ignoreLoading || disabled}
             onClick={onIgnore}
             className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer disabled:opacity-50"
           >
-            {ignoreLoading ? <i className="fa-solid fa-spinner fa-spin"></i> : "Ignorieren"}
+            {ignoreLoading ? <i className="fa-solid fa-spinner fa-spin"></i> : "Keine Dublette"}
           </button>
           <button
             type="button"
+            title="Beide Einträge zu einem Hauptkonto zusammenlegen"
             disabled={mergeLoading || disabled}
             onClick={onMerge}
             className="px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider bg-[#e47726] hover:bg-[#c8631b] text-white cursor-pointer disabled:opacity-50"
           >
-            {mergeLoading ? <i className="fa-solid fa-spinner fa-spin"></i> : "Vereinen"}
+            {mergeLoading ? <i className="fa-solid fa-spinner fa-spin"></i> : "Prüfen & zusammenlegen"}
           </button>
         </div>
       </div>
@@ -355,7 +358,7 @@ export function mapAuthConflictRow(c: AuthConflictRecord) {
     key: `conf_${c.id}`,
     title: c.username,
     meta: `${c.message} (${c.occurrences}x)`,
-    detail: `IDs: ${c.docIds.join(", ") || "—"}`,
+    detail: `Betroffene Konten: ${c.docIds.join(", ") || "—"}`,
   };
 }
 
@@ -364,7 +367,7 @@ export function mapRegistryMismatchRow(m: RegistryMismatchItem) {
     key: `reg_${m.username}`,
     title: m.username,
     meta: m.reason,
-    detail: `Register: ${m.registeredUserId} | Aktiv: ${m.actualDocIds.join(", ") || "keins"}`,
+    detail: `Gespeichert: ${m.registeredUserId} | Gefunden: ${m.actualDocIds.join(", ") || "keins"}`,
   };
 }
 
@@ -372,8 +375,8 @@ export function mapOrphanMembershipRow(m: OrphanedMembershipItem) {
   return {
     key: `mem_${m.vereinId}_${m.membershipDocId}`,
     title: m.vereinId,
-    meta: `Mitgliedschaft ohne Konto (${m.role})`,
-    detail: `Dokument: ${m.membershipDocId} · Person: ${m.personId}`,
+    meta: `Mitgliedschaft ohne zugehöriges Konto (${m.role})`,
+    detail: `Eintrag: ${m.membershipDocId} · Person: ${m.personId}`,
   };
 }
 
@@ -381,7 +384,7 @@ export function mapTimestampSingleRow(d: RawUserSnapshot) {
   return {
     key: `ts_${d.docId}`,
     title: d.username || d.displayName,
-    meta: `${d.displayName} · Auth-Alias: ${d.authEmail}`,
-    detail: `ID: ${d.docId}`,
+    meta: `${d.displayName} · Altes Hilfskonto (${d.authEmail})`,
+    detail: `Konto-ID: ${d.docId}`,
   };
 }

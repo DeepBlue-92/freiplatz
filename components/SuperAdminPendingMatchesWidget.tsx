@@ -7,6 +7,15 @@ import { recalculateLeaguePointsFrom } from '../services/league';
 import { formatRelativeDate } from '../utils/date';
 import { resolveClubName } from '../services/clubHelper';
 import { useTranslation } from 'react-i18next';
+import SuperAdminDrawer, {
+  SA_DRAWER_BTN_DANGER_CLASS,
+  SA_DRAWER_BTN_PRIMARY_CLASS,
+  SA_DRAWER_BTN_SECONDARY_CLASS,
+  SA_DRAWER_BTN_WARNING_CLASS,
+  SA_DRAWER_INPUT_CLASS,
+  SA_DRAWER_LABEL_CLASS,
+  SA_DRAWER_SELECT_CLASS,
+} from './admin/SuperAdminDrawer';
 
 export interface SuperAdminPendingMatchesWidgetProps {
   allMatches: LeagueMatch[];
@@ -188,36 +197,46 @@ function CancelMatchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div className="border-none outline-none bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl flex flex-col p-6 space-y-4">
-        <h3 className="text-sm font-black text-rose-600 uppercase tracking-widest">Match Stornieren</h3>
-        <p className="text-xs text-slate-600 leading-relaxed">
-          Soll das Spiel zwischen <strong>{p1Name}</strong> und <strong>{p2Name}</strong> wirklich unwiderruflich storniert werden? Es wird aus der Warteschlange entfernt.
-        </p>
-        <div>
-          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">
-            Bitte 'Stornieren' eingeben
-          </label>
-          <input
-            type="text"
-            value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value)}
-            placeholder="Stornieren"
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-rose-500 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-          />
-        </div>
-        <div className="flex gap-2 justify-end pt-2">
-          <button onClick={onClose} className="h-10 px-4 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl">Abbrechen</button>
+    <SuperAdminDrawer
+      title="Match stornieren"
+      subtitle={`${p1Name} vs ${p2Name}`}
+      subtitleIcon="fa-ban"
+      headerBgClass="bg-rose-600"
+      onClose={onClose}
+      footer={
+        <div className="flex w-full gap-3">
+          <button
+            onClick={onClose}
+            className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+          >
+            Abbrechen
+          </button>
           <button
             onClick={handleCancel}
             disabled={confirmText !== 'Stornieren' || loading}
-            className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-sm"
+            className={`flex-1 ${SA_DRAWER_BTN_DANGER_CLASS}`}
           >
             {loading ? 'Storniere...' : 'Stornieren'}
           </button>
         </div>
+      }
+    >
+      <p className="text-xs text-slate-600 leading-relaxed font-medium">
+        Soll das Spiel zwischen <strong>{p1Name}</strong> und <strong>{p2Name}</strong> wirklich unwiderruflich storniert werden? Es wird aus der Warteschlange entfernt.
+      </p>
+      <div>
+        <label className={SA_DRAWER_LABEL_CLASS}>
+          Bitte 'Stornieren' eingeben
+        </label>
+        <input
+          type="text"
+          value={confirmText}
+          onChange={(e) => setConfirmText(e.target.value)}
+          placeholder="Stornieren"
+          className="w-full h-8 px-3 py-1 border-2 border-slate-300 rounded-xl text-sm outline-none focus:border-rose-500 bg-slate-50 focus:bg-white transition-colors placeholder:font-normal placeholder:text-slate-400 font-sans font-medium text-slate-800"
+        />
       </div>
-    </div>
+    </SuperAdminDrawer>
   );
 }
 
@@ -457,214 +476,210 @@ function AdminResultModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div className="border-none outline-none bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">
-            Admin Ergebnis-Override
-          </h3>
-          <button onClick={onClose} className="p-2 hover:bg-slate-200 rounded-lg text-slate-500">
-            <i className="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-        
-        <div className="p-6 space-y-5 overflow-y-auto">
-          {error && (
-            <div className="p-3 bg-red-50 text-red-600 text-sm font-medium rounded-xl border border-red-200">
-              {error}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between text-xs font-black uppercase tracking-wider text-slate-500 pb-1">
-            <div className="flex-1 truncate">{p1Name}</div>
-            <div className="px-3 text-slate-300">vs</div>
-            <div className="flex-1 text-right truncate">{p2Name}</div>
-          </div>
-
-          {/* Completion Type Selector */}
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-              Ausgang des Spiels
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setCompletionType('regular')}
-                className={`px-2.5 py-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition text-center ${
-                  completionType === 'regular'
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20 shadow-sm'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
-                }`}
-              >
-                <i className="fa-solid fa-trophy text-sm"></i>
-                <span className="text-[11px] leading-tight">Regulär beendet</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompletionType('retired')}
-                className={`px-2.5 py-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition text-center ${
-                  completionType === 'retired'
-                    ? 'border-amber-500 bg-amber-50 text-amber-800 ring-2 ring-amber-500/20 shadow-sm'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
-                }`}
-              >
-                <i className="fa-solid fa-user-injured text-sm"></i>
-                <span className="text-[11px] leading-tight">Aufgabe (w.o.)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompletionType('aborted')}
-                className={`px-2.5 py-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition text-center ${
-                  completionType === 'aborted'
-                    ? 'border-rose-500 bg-rose-50 text-rose-800 ring-2 ring-rose-500/20 shadow-sm'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
-                }`}
-              >
-                <i className="fa-solid fa-ban text-sm"></i>
-                <span className="text-[11px] leading-tight">Spielabbruch</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Conditional Retirement Block */}
-          {completionType === 'retired' && (
-            <div className="space-y-3 p-4 bg-amber-50/50 border border-amber-200 rounded-xl">
-              <div className="flex items-start gap-2">
-                <i className="fa-solid fa-circle-info text-amber-600 text-sm mt-0.5 shrink-0"></i>
-                <div className="text-xs text-amber-800 leading-relaxed">
-                  <strong className="font-bold">Aufgabe / Walkover:</strong> Der nicht-aufgebende Spieler erhält automatisch den Sieg und Ranglistenpunkte.
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                  Welcher Spieler hat aufgegeben? <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={retiredPlayerId}
-                  onChange={(e) => setRetiredPlayerId(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl h-8 px-3 py-1 text-xs text-slate-800 focus:outline-none focus:border-amber-500 font-sans font-medium"
-                >
-                  <option value="">-- Bitte wählen --</option>
-                  <option value={p1Id}>{p1Name}</option>
-                  <option value={p2Id}>{p2Name}</option>
-                </select>
-              </div>
-            </div>
-          )}
-
-          {/* Conditional Abort Block */}
-          {completionType === 'aborted' && (
-            <div className="space-y-3 p-4 bg-rose-50/50 border border-rose-200 rounded-xl">
-              <div className="flex items-start gap-2">
-                <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm mt-0.5 shrink-0"></i>
-                <div className="text-xs text-rose-800 leading-relaxed">
-                  <strong className="font-bold">Hinweis Spielabbruch:</strong> Das Spiel wird als abgebrochen markiert. Es werden <strong>weder Sieger noch Ranglistenpunkte</strong> vergeben.
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                  Grund des Abbruchs <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="z. B. Regen / Unwetter, Dunkelheit, Verletzung..."
-                  value={abandonmentReason}
-                  onChange={(e) => setAbandonmentReason(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl h-8 px-3 py-1 text-xs text-slate-800 focus:outline-none focus:border-rose-500 placeholder:font-normal placeholder:text-slate-400 font-sans font-medium"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Sets Input */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                {completionType === 'aborted' ? 'Gespielte Sätze (optional)' : completionType === 'retired' ? 'Gespielte Sätze bis zur Aufgabe (optional)' : 'Sätze / Spielergebnis'}
-              </label>
-              {completionType === 'regular' && (
-                <span className="text-[10px] font-medium text-slate-400">Best-of-3</span>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              {sets.map((set, i) => (
-                <div key={i} className="flex flex-col gap-2 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
-                  <div className="flex items-center justify-center gap-3">
-                    <span className="text-[10px] font-bold text-slate-400 w-24">{i === 2 ? 'Match-Tie-Break' : `Satz ${i + 1}`}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="99"
-                      value={set.p1 === '' ? '' : set.p1}
-                      onChange={e => handleSetChange(i, 'p1', e.target.value)}
-                      className="w-14 h-10 text-center text-lg border-2 border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                    />
-                    <span className="text-slate-300 font-black">:</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="99"
-                      value={set.p2 === '' ? '' : set.p2}
-                      onChange={e => handleSetChange(i, 'p2', e.target.value)}
-                      className="w-14 h-10 text-center text-lg border-2 border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                    />
-                  </div>
-                  {i < 2 && (set.p1 === 7 && set.p2 === 6 || set.p1 === 6 && set.p2 === 7) && (
-                    <div className="flex items-center justify-center gap-3 pl-24">
-                      <span className="text-[10px] font-bold text-slate-400 w-6">TB:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="30"
-                        value={set.tb1 ?? ''}
-                        onChange={(e) => handleSetChange(i, 'tb1', e.target.value)}
-                        className="w-10 h-8 bg-slate-50 border border-slate-200 rounded-md text-center text-[11px] text-slate-600 focus:outline-none focus:border-emerald-500 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                      />
-                      <span className="text-slate-300 font-black text-[10px]">:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="30"
-                        value={set.tb2 ?? ''}
-                        onChange={(e) => handleSetChange(i, 'tb2', e.target.value)}
-                        className="w-10 h-8 bg-slate-50 border border-slate-200 rounded-md text-center text-[11px] text-slate-600 focus:outline-none focus:border-emerald-500 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
-          <button onClick={onClose} className="h-10 px-4 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl">
+    <SuperAdminDrawer
+      title="Admin Ergebnis-Override"
+      subtitle={`${p1Name} vs ${p2Name}`}
+      subtitleIcon="fa-trophy"
+      onClose={onClose}
+      footer={
+        <div className="flex w-full gap-3">
+          <button
+            onClick={onClose}
+            className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+          >
             Abbrechen
           </button>
           <button
             onClick={handleSave}
             disabled={loading}
-            className={`px-6 py-2 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-sm disabled:opacity-50 flex items-center justify-center gap-2 ${
+            className={`flex-1 ${
               completionType === 'aborted'
-                ? 'bg-rose-600 hover:bg-rose-700'
+                ? SA_DRAWER_BTN_DANGER_CLASS
                 : completionType === 'retired'
-                ? 'bg-amber-600 hover:bg-amber-700'
-                : 'bg-emerald-600 hover:bg-emerald-700'
+                ? SA_DRAWER_BTN_WARNING_CLASS
+                : SA_DRAWER_BTN_PRIMARY_CLASS
             }`}
           >
             {loading ? (
               <><i className="fa-solid fa-circle-notch fa-spin"></i> Speichern...</>
             ) : completionType === 'aborted' ? (
-              'Spielabbruch speichern'
+              'Abbruch speichern'
             ) : completionType === 'retired' ? (
-              'Aufgabe & Sieg speichern'
+              'Aufgabe speichern'
             ) : (
               'Ergebnis sichern'
             )}
           </button>
         </div>
+      }
+    >
+      {error && (
+        <div className="p-3 bg-red-50 text-red-600 text-[11px] font-medium rounded-xl border border-red-200">
+          {error}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between text-xs font-black uppercase tracking-wider text-slate-500 pb-1">
+        <div className="flex-1 truncate">{p1Name}</div>
+        <div className="px-3 text-slate-300">vs</div>
+        <div className="flex-1 text-right truncate">{p2Name}</div>
       </div>
-    </div>
+
+      {/* Completion Type Selector */}
+      <div className="space-y-1.5">
+        <label className={SA_DRAWER_LABEL_CLASS}>
+          Ausgang des Spiels
+        </label>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setCompletionType('regular')}
+            className={`px-2 py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition text-center cursor-pointer ${
+              completionType === 'regular'
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
+            }`}
+          >
+            <i className="fa-solid fa-trophy text-sm"></i>
+            <span className="text-[11px] leading-tight">Regulär beendet</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCompletionType('retired')}
+            className={`px-2 py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition text-center cursor-pointer ${
+              completionType === 'retired'
+                ? 'border-amber-500 bg-amber-50 text-amber-800'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
+            }`}
+          >
+            <i className="fa-solid fa-user-injured text-sm"></i>
+            <span className="text-[11px] leading-tight">Aufgabe (w.o.)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCompletionType('aborted')}
+            className={`px-2 py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition text-center cursor-pointer ${
+              completionType === 'aborted'
+                ? 'border-rose-500 bg-rose-50 text-rose-800'
+                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
+            }`}
+          >
+            <i className="fa-solid fa-ban text-sm"></i>
+            <span className="text-[11px] leading-tight">Spielabbruch</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Conditional Retirement Block */}
+      {completionType === 'retired' && (
+        <div className="space-y-3 p-4 bg-amber-50/50 border border-amber-200 rounded-xl">
+          <div className="flex items-start gap-2">
+            <i className="fa-solid fa-circle-info text-amber-600 text-sm mt-0.5 shrink-0"></i>
+            <div className="text-xs text-amber-800 leading-relaxed font-medium">
+              <strong className="font-bold">Aufgabe / Walkover:</strong> Der nicht-aufgebende Spieler erhält automatisch den Sieg und Ranglistenpunkte.
+            </div>
+          </div>
+          <div>
+            <label className={SA_DRAWER_LABEL_CLASS}>
+              Welcher Spieler hat aufgegeben? <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={retiredPlayerId}
+              onChange={(e) => setRetiredPlayerId(e.target.value)}
+              className={SA_DRAWER_SELECT_CLASS}
+            >
+              <option value="">-- Bitte wählen --</option>
+              <option value={p1Id}>{p1Name}</option>
+              <option value={p2Id}>{p2Name}</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Conditional Abort Block */}
+      {completionType === 'aborted' && (
+        <div className="space-y-3 p-4 bg-rose-50/50 border border-rose-200 rounded-xl">
+          <div className="flex items-start gap-2">
+            <i className="fa-solid fa-triangle-exclamation text-rose-600 text-sm mt-0.5 shrink-0"></i>
+            <div className="text-xs text-rose-800 leading-relaxed font-medium">
+              <strong className="font-bold">Hinweis Spielabbruch:</strong> Das Spiel wird als abgebrochen markiert. Es werden <strong>weder Sieger noch Ranglistenpunkte</strong> vergeben.
+            </div>
+          </div>
+          <div>
+            <label className={SA_DRAWER_LABEL_CLASS}>
+              Grund des Abbruchs <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              placeholder="z. B. Regen / Unwetter, Dunkelheit, Verletzung..."
+              value={abandonmentReason}
+              onChange={(e) => setAbandonmentReason(e.target.value)}
+              className={SA_DRAWER_INPUT_CLASS}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Sets Input */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <label className={SA_DRAWER_LABEL_CLASS}>
+            {completionType === 'aborted' ? 'Gespielte Sätze (optional)' : completionType === 'retired' ? 'Gespielte Sätze bis zur Aufgabe (optional)' : 'Sätze / Spielergebnis'}
+          </label>
+          {completionType === 'regular' && (
+            <span className="text-[10px] font-medium text-slate-400">Best-of-3</span>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          {sets.map((set, i) => (
+            <div key={i} className="flex flex-col gap-2 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
+              <div className="flex items-center justify-center gap-3">
+                <span className="text-[10px] font-bold text-slate-400 w-24">{i === 2 ? 'Match-Tie-Break' : `Satz ${i + 1}`}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="99"
+                  value={set.p1 === '' ? '' : set.p1}
+                  onChange={e => handleSetChange(i, 'p1', e.target.value)}
+                  className="w-14 h-10 text-center text-lg border-2 border-slate-300 rounded-xl focus:border-[#e47726] outline-none font-sans font-medium bg-slate-50 focus:bg-white"
+                />
+                <span className="text-slate-300 font-black">:</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="99"
+                  value={set.p2 === '' ? '' : set.p2}
+                  onChange={e => handleSetChange(i, 'p2', e.target.value)}
+                  className="w-14 h-10 text-center text-lg border-2 border-slate-300 rounded-xl focus:border-[#e47726] outline-none font-sans font-medium bg-slate-50 focus:bg-white"
+                />
+              </div>
+              {i < 2 && (set.p1 === 7 && set.p2 === 6 || set.p1 === 6 && set.p2 === 7) && (
+                <div className="flex items-center justify-center gap-3 pl-24">
+                  <span className="text-[10px] font-bold text-slate-400 w-6">TB:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="30"
+                    value={set.tb1 ?? ''}
+                    onChange={(e) => handleSetChange(i, 'tb1', e.target.value)}
+                    className="w-10 h-8 bg-slate-50 border-2 border-slate-200 rounded-md text-center text-[11px] text-slate-600 focus:outline-none focus:border-[#e47726] font-sans font-medium"
+                  />
+                  <span className="text-slate-300 font-black text-[10px]">:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="30"
+                    value={set.tb2 ?? ''}
+                    onChange={(e) => handleSetChange(i, 'tb2', e.target.value)}
+                    className="w-10 h-8 bg-slate-50 border-2 border-slate-200 rounded-md text-center text-[11px] text-slate-600 focus:outline-none focus:border-[#e47726] font-sans font-medium"
+                  />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </SuperAdminDrawer>
   );
 }

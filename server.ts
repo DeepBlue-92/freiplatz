@@ -21,6 +21,8 @@ import { renderEmail } from "./services/templateEngine";
 import {
   loadClubEmailTemplatesData,
   getActiveTemplateForEvent,
+  invalidateSystemEmailServiceCache,
+  isSystemEmailServiceEnabled,
 } from "./services/emailTemplateStorage";
 import {
   bulkUpdateUserNotificationSettings,
@@ -525,6 +527,42 @@ async function startServer() {
     } catch (err: any) {
       console.error("[Quota] Error refreshing quota:", err);
       res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  // Super-Admin read-only email service status (never exposes API keys)
+  app.get("/api/superadmin/email-service-status", async (req, res) => {
+    try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      if (!isSuperAdminUser(authUser)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
+      const rawKey = process.env.RESEND_API_KEY || "";
+      const apiKeyConfigured = rawKey.trim() !== "" && rawKey !== "re_test_key";
+      const enabled = await isSystemEmailServiceEnabled();
+      return res.json({ success: true, apiKeyConfigured, enabled });
+    } catch (err: any) {
+      console.error("[EmailService] Status check failed:", err);
+      return res.status(500).json({ success: false, error: "STATUS_CHECK_FAILED" });
+    }
+  });
+
+  app.post("/api/superadmin/email-service-status/refresh", async (req, res) => {
+    try {
+      const authUser = await requireAuth(req, res);
+      if (!authUser) return;
+      if (!isSuperAdminUser(authUser)) {
+        return res.status(403).json({ success: false, error: "FORBIDDEN" });
+      }
+      invalidateSystemEmailServiceCache();
+      const rawKey = process.env.RESEND_API_KEY || "";
+      const apiKeyConfigured = rawKey.trim() !== "" && rawKey !== "re_test_key";
+      const enabled = await isSystemEmailServiceEnabled();
+      return res.json({ success: true, apiKeyConfigured, enabled });
+    } catch (err: any) {
+      console.error("[EmailService] Cache refresh failed:", err);
+      return res.status(500).json({ success: false, error: "REFRESH_FAILED" });
     }
   });
 

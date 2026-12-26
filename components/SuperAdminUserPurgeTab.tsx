@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { calculateAge, parseDateToYYYYMMDD } from "../utils/playerHelper";
 import { Person, Mitgliedschaft, LeagueMatch, Role, User } from "../types";
@@ -14,6 +13,16 @@ import { resolveClubName } from "../services/clubHelper";
 import { getCanonicalClubId } from "../lib/userUtils";
 import SuperAdminCreateUserModal from "./SuperAdminCreateUserModal";
 import { AvatarUploader } from "./AvatarUploader";
+import SuperAdminDrawer, {
+  SA_DRAWER_BTN_DANGER_CLASS,
+  SA_DRAWER_BTN_PRIMARY_CLASS,
+  SA_DRAWER_BTN_SECONDARY_CLASS,
+  SA_DRAWER_BTN_WARNING_CLASS,
+  SA_DRAWER_INPUT_CLASS,
+  SA_DRAWER_LABEL_CLASS,
+  SA_DRAWER_SECTION_TITLE_CLASS,
+  SA_DRAWER_SELECT_CLASS,
+} from "./admin/SuperAdminDrawer";
 
 interface SuperAdminUserPurgeTabProps {
   allPersons: Person[];
@@ -1257,118 +1266,17 @@ export default function SuperAdminUserPurgeTab({
       </div>
 
       {/* --- MODAL 0A: Assign User to Club --- */}
-      {assignClubUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden space-y-0">
-            <div className="bg-emerald-50 border-b border-emerald-100 p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center shrink-0 text-xl">
-                <i className="fa-solid fa-building-circle-check"></i>
-              </div>
-              <div>
-                <h3 className="font-black text-slate-800 text-base">
-                  Verein zuweisen
-                </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Benutzer einem weiteren Verein hinzufügen
-                </p>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs text-slate-700 leading-relaxed">
-              <p>
-                Wähle den Zielverein und die Rolle für{" "}
-                <strong className="text-slate-900">
-                  {assignClubUser.user.firstName || assignClubUser.user.lastName
-                    ? `${assignClubUser.user.firstName || ""} ${assignClubUser.user.lastName || ""}`.trim()
-                    : assignClubUser.user.name || assignClubUser.user.id}
-                </strong>
-                :
-              </p>
-
-              {(() => {
-                const availableClubs = activeClubs.filter(
-                  (c) =>
-                    c.aktiv !== false &&
-                    !assignClubUser.linkedClubIds.includes(c.vereinsId)
-                );
-
-                if (availableClubs.length === 0) {
-                  return (
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-500 text-center space-y-1">
-                      <p className="font-bold text-slate-700">Keine weiteren Vereine verfügbar</p>
-                      <p className="text-[11px]">
-                        Dieser Benutzer ist bereits in allen im System registrierten Vereinen Mitglied.
-                      </p>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-0.5 tracking-wider">
-                        Zielverein
-                      </label>
-                      <select
-                        value={assignClubForm.clubId}
-                        onChange={(e) =>
-                          setAssignClubForm({ ...assignClubForm, clubId: e.target.value })
-                        }
-                        className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-[#e47726] font-sans font-medium"
-                      >
-                        {availableClubs.map((c) => (
-                          <option key={c.vereinsId} value={c.vereinsId}>
-                            {c.vereinsName || c.name || c.vereinsId} ({c.vereinsId})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-black uppercase text-slate-500 mb-1.5 ml-0.5 tracking-wider">
-                        Rolle im Verein
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setAssignClubForm({ ...assignClubForm, role: Role.MITGLIED })}
-                          className={`h-8 px-3 py-1 rounded-xl border text-xs font-bold transition-all text-left flex items-center gap-2 cursor-pointer ${
-                            assignClubForm.role === Role.MITGLIED
-                              ? "bg-emerald-50 border-emerald-400 text-emerald-900 shadow-xs"
-                              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                          }`}
-                        >
-                          <i className={`fa-solid fa-circle-check text-xs ${assignClubForm.role === Role.MITGLIED ? "text-emerald-600" : "text-slate-300"}`}></i>
-                          Mitglied / Spieler
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAssignClubForm({ ...assignClubForm, role: Role.ADMIN })}
-                          className={`h-8 px-3 py-1 rounded-xl border text-xs font-bold transition-all text-left flex items-center gap-2 cursor-pointer ${
-                            assignClubForm.role === Role.ADMIN
-                              ? "bg-amber-50 border-amber-400 text-amber-900 shadow-xs"
-                              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                          }`}
-                        >
-                          <i className={`fa-solid fa-circle-check text-xs ${assignClubForm.role === Role.ADMIN ? "text-amber-600" : "text-slate-300"}`}></i>
-                          Vereinsadmin
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-[11px] text-slate-500">
-                      <p>• Das Benutzerkonto wird dem ausgewählten Verein sofort zugeordnet.</p>
-                      <p>• Die Verknüpfung wird in Echtzeit in der Tabelle und für Proxysitzungen wirksam.</p>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+      {assignClubUser && (
+        <SuperAdminDrawer
+          title="Verein zuweisen"
+          subtitle="Benutzer einem weiteren Verein hinzufügen"
+          subtitleIcon="fa-building-circle-check"
+          onClose={() => setAssignClubUser(null)}
+          footer={
+            <div className="flex w-full gap-3">
               <button
                 onClick={() => setAssignClubUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
                 Abbrechen
               </button>
@@ -1385,762 +1293,370 @@ export default function SuperAdminUserPurgeTab({
                   ).length === 0
                 }
                 onClick={handleExecuteAssignClub}
-                className="px-4 py-2 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 transition-colors shadow-sm cursor-pointer flex items-center gap-2"
+                className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
               >
                 {loadingAction !== null && <i className="fa-solid fa-spinner fa-spin"></i>}
-                Zuweisen & Speichern
+                Zuweisen
               </button>
             </div>
-          </div>
-        </div>,
-        document.body
+          }
+        >
+          <p className="text-xs text-slate-600 leading-relaxed font-medium">
+            Wähle den Zielverein und die Rolle für{" "}
+            <strong className="text-slate-900">
+              {assignClubUser.user.firstName || assignClubUser.user.lastName
+                ? `${assignClubUser.user.firstName || ""} ${assignClubUser.user.lastName || ""}`.trim()
+                : assignClubUser.user.name || assignClubUser.user.id}
+            </strong>
+            :
+          </p>
+
+          {(() => {
+            const availableClubs = activeClubs.filter(
+              (c) =>
+                c.aktiv !== false &&
+                !assignClubUser.linkedClubIds.includes(c.vereinsId)
+            );
+
+            if (availableClubs.length === 0) {
+              return (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-500 text-center space-y-1 text-xs">
+                  <p className="font-bold text-slate-700">Keine weiteren Vereine verfügbar</p>
+                  <p className="text-[11px]">
+                    Dieser Benutzer ist bereits in allen im System registrierten Vereinen Mitglied.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-4">
+                <div>
+                  <label className={SA_DRAWER_LABEL_CLASS}>
+                    Zielverein
+                  </label>
+                  <select
+                    value={assignClubForm.clubId}
+                    onChange={(e) =>
+                      setAssignClubForm({ ...assignClubForm, clubId: e.target.value })
+                    }
+                    className={SA_DRAWER_SELECT_CLASS}
+                  >
+                    {availableClubs.map((c) => (
+                      <option key={c.vereinsId} value={c.vereinsId}>
+                        {c.vereinsName || c.name || c.vereinsId} ({c.vereinsId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={SA_DRAWER_LABEL_CLASS}>
+                    Rolle im Verein
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAssignClubForm({ ...assignClubForm, role: Role.MITGLIED })}
+                      className={`h-9 px-3 rounded-xl border-2 text-xs font-bold transition-all text-left flex items-center gap-2 cursor-pointer ${
+                        assignClubForm.role === Role.MITGLIED
+                          ? "bg-emerald-50 border-emerald-400 text-emerald-900"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      <i className={`fa-solid fa-circle-check text-xs ${assignClubForm.role === Role.MITGLIED ? "text-emerald-600" : "text-slate-300"}`}></i>
+                      Mitglied / Spieler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignClubForm({ ...assignClubForm, role: Role.ADMIN })}
+                      className={`h-9 px-3 rounded-xl border-2 text-xs font-bold transition-all text-left flex items-center gap-2 cursor-pointer ${
+                        assignClubForm.role === Role.ADMIN
+                          ? "bg-amber-50 border-amber-400 text-amber-900"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      <i className={`fa-solid fa-circle-check text-xs ${assignClubForm.role === Role.ADMIN ? "text-amber-600" : "text-slate-300"}`}></i>
+                      Vereinsadmin
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-[11px] text-slate-500 font-medium">
+                  <p>• Das Benutzerkonto wird dem ausgewählten Verein sofort zugeordnet.</p>
+                  <p>• Die Verknüpfung wird in Echtzeit in der Tabelle und für Proxysitzungen wirksam.</p>
+                </div>
+              </div>
+            );
+          })()}
+        </SuperAdminDrawer>
       )}
 
       {/* --- MODAL 0B: Last Club Removal Warning Modal --- */}
-      {lastClubWarningUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="bg-rose-50 border-b border-rose-100 p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-rose-100 text-rose-700 rounded-full flex items-center justify-center shrink-0 text-xl">
-                <i className="fa-solid fa-triangle-exclamation"></i>
-              </div>
-              <div>
-                <h3 className="font-black text-slate-900 text-base">
-                  Achtung: Letzter verknüpfter Verein
-                </h3>
-                <p className="text-xs text-rose-700 font-bold mt-0.5">
-                  Entkoppeln löscht das gesamte Benutzerkonto
-                </p>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs text-slate-700 leading-relaxed">
-              <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-4 text-rose-950 font-medium">
-                Achtung:{" "}
-                <strong className="font-black text-slate-900">
-                  {lastClubWarningUser.user.firstName || lastClubWarningUser.user.lastName
-                    ? `${lastClubWarningUser.user.firstName || ""} ${lastClubWarningUser.user.lastName || ""}`.trim()
-                    : lastClubWarningUser.user.name || lastClubWarningUser.user.id}
-                </strong>{" "}
-                ist nur noch mit{" "}
-                <strong className="font-black text-rose-700">
-                  {lastClubWarningUser.clubName}
-                </strong>{" "}
-                verknüpft. Das Entfernen des letzten Vereins löscht das Benutzerkonto vollständig aus dem System.
-              </div>
-
-              <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                <h4 className="font-black text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-200 pb-2">
-                  Automatische Purgeschritte:
-                </h4>
-                <div className="space-y-1.5 text-slate-600">
-                  <p className="flex items-start gap-2">
-                    <i className="fa-solid fa-trophy text-amber-600 mt-0.5"></i>
-                    <span><strong>Ligaspieleannullierung:</strong> Alle Hobbyligamatches dieser Person werden annulliert und die Punkte der Gegner chronologisch neu berechnet.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <i className="fa-solid fa-user-xmark text-rose-600 mt-0.5"></i>
-                    <span><strong>Mitgliedschaften & Profil:</strong> Sämtliche Vereinsmitgliedschaften und das globale Benutzerkonto werden restlos gelöscht.</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+      {lastClubWarningUser && (
+        <SuperAdminDrawer
+          title="Letzter verknüpfter Verein"
+          subtitle="Entkoppeln löscht das gesamte Benutzerkonto"
+          subtitleIcon="fa-triangle-exclamation"
+          headerBgClass="bg-rose-600"
+          onClose={() => setLastClubWarningUser(null)}
+          footer={
+            <div className="flex w-full gap-3">
               <button
                 onClick={() => setLastClubWarningUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
                 Abbrechen
               </button>
               <button
                 disabled={loadingAction !== null}
                 onClick={handleExecuteLastClubPurge}
-                className="px-4 py-2 rounded-xl text-xs font-black text-white bg-rose-700 hover:bg-rose-800 transition-colors shadow-sm cursor-pointer flex items-center gap-2"
+                className={`flex-1 ${SA_DRAWER_BTN_DANGER_CLASS}`}
               >
                 {loadingAction !== null && <i className="fa-solid fa-spinner fa-spin"></i>}
-                Konto endgültig löschen
+                Konto löschen
               </button>
             </div>
+          }
+        >
+          <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-4 text-xs text-rose-950 font-medium leading-relaxed">
+            Achtung:{" "}
+            <strong className="font-bold text-slate-900">
+              {lastClubWarningUser.user.firstName || lastClubWarningUser.user.lastName
+                ? `${lastClubWarningUser.user.firstName || ""} ${lastClubWarningUser.user.lastName || ""}`.trim()
+                : lastClubWarningUser.user.name || lastClubWarningUser.user.id}
+            </strong>{" "}
+            ist nur noch mit{" "}
+            <strong className="font-bold text-rose-700">
+              {lastClubWarningUser.clubName}
+            </strong>{" "}
+            verknüpft. Das Entfernen des letzten Vereins löscht das Benutzerkonto vollständig aus dem System.
           </div>
-        </div>,
-        document.body
+
+          <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs">
+            <h4 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              Automatische Purgeschritte
+            </h4>
+            <div className="space-y-1.5 text-slate-600 font-medium">
+              <p className="flex items-start gap-2">
+                <i className="fa-solid fa-trophy text-amber-600 mt-0.5"></i>
+                <span><strong>Ligaspieleannullierung:</strong> Alle Hobbyligamatches dieser Person werden annulliert und die Punkte der Gegner chronologisch neu berechnet.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <i className="fa-solid fa-user-xmark text-rose-600 mt-0.5"></i>
+                <span><strong>Mitgliedschaften &amp; Profil:</strong> Sämtliche Vereinsmitgliedschaften und das globale Benutzerkonto werden restlos gelöscht.</span>
+              </p>
+            </div>
+          </div>
+        </SuperAdminDrawer>
       )}
 
       {/* --- MODAL 1: Single Remove From Club Modal --- */}
-      {singleRemoveClubUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden space-y-0">
-            <div className="bg-amber-50 border-b border-amber-100 p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center shrink-0 text-xl">
-                <i className="fa-solid fa-user-minus"></i>
-              </div>
-              <div>
-                <h3 className="font-black text-slate-800 text-base">
-                  Aus Verein entkoppeln
-                </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Löscht nur die Vereinsmitgliedschaft im gewählten Verein.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs text-slate-700 leading-relaxed">
-              <p>
-                Möchtest du <strong>{singleRemoveClubUser.user.firstName} {singleRemoveClubUser.user.lastName}</strong> wirklich aus dem Verein <strong className="text-amber-800">{singleRemoveClubUser.clubName}</strong> entfernen?
-              </p>
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-slate-600">
-                <p>• Das globale Benutzerkonto in der Datenbank bleibt erhalten.</p>
-                <p>• Die Zuordnung zum Verein "{singleRemoveClubUser.clubName}" wird gelöscht.</p>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+      {singleRemoveClubUser && (
+        <SuperAdminDrawer
+          title="Aus Verein entkoppeln"
+          subtitle="Löscht nur die Mitgliedschaft im gewählten Verein"
+          subtitleIcon="fa-user-minus"
+          headerBgClass="bg-amber-600"
+          onClose={() => setSingleRemoveClubUser(null)}
+          footer={
+            <div className="flex w-full gap-3">
               <button
                 onClick={() => setSingleRemoveClubUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
                 Abbrechen
               </button>
               <button
                 disabled={loadingAction !== null}
                 onClick={handleExecuteSingleRemoveClub}
-                className="px-4 py-2 rounded-xl text-xs font-black text-white bg-amber-600 hover:bg-amber-700 transition-colors shadow-sm cursor-pointer flex items-center gap-2"
+                className={`flex-1 ${SA_DRAWER_BTN_WARNING_CLASS}`}
               >
                 {loadingAction !== null && <i className="fa-solid fa-spinner fa-spin"></i>}
-                Aus Verein entfernen
+                Entfernen
               </button>
             </div>
+          }
+        >
+          <p className="text-xs text-slate-700 leading-relaxed font-medium">
+            Möchtest du <strong>{singleRemoveClubUser.user.firstName} {singleRemoveClubUser.user.lastName}</strong> wirklich aus dem Verein <strong className="text-amber-800">{singleRemoveClubUser.clubName}</strong> entfernen?
+          </p>
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-xs text-slate-600 font-medium">
+            <p>• Das globale Benutzerkonto in der Datenbank bleibt erhalten.</p>
+            <p>• Die Zuordnung zum Verein "{singleRemoveClubUser.clubName}" wird gelöscht.</p>
           </div>
-        </div>,
-        document.body
+        </SuperAdminDrawer>
       )}
 
       {/* --- MODAL 2: Single Purge User Modal --- */}
-      {singlePurgeUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="bg-rose-50 border-b border-rose-100 p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-rose-100 text-rose-700 rounded-full flex items-center justify-center shrink-0 text-xl">
-                <i className="fa-solid fa-triangle-exclamation"></i>
-              </div>
-              <div>
-                <h3 className="font-black text-slate-900 text-lg">
-                  Account unwiderruflich löschen
-                </h3>
-                <p className="text-xs text-rose-700 font-bold mt-0.5">
-                  Sicherheitsprüfung & Hard-Delete Prozess
-                </p>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs text-slate-700 leading-relaxed">
-              <p>
-                Du bist dabei, das Benutzerkonto von <strong className="text-slate-900 text-sm">{singlePurgeUser.firstName} {singlePurgeUser.lastName}</strong> (ID: {singlePurgeUser.id}) vollständig zu löschen.
-              </p>
-
-              <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                <h4 className="font-black text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-200 pb-2">
-                  Automatische Purgeschritte:
-                </h4>
-                <div className="space-y-1.5 text-slate-600">
-                  <p className="flex items-start gap-2">
-                    <i className="fa-solid fa-trophy text-amber-600 mt-0.5"></i>
-                    <span><strong>Ligaspieleannullierung:</strong> Alle Hobbyligamatches dieser Person werden annulliert und die Punkte der Gegner chronologisch neu berechnet.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <i className="fa-solid fa-user-xmark text-rose-600 mt-0.5"></i>
-                    <span><strong>Mitgliedschaften & Profil:</strong> Sämtliche Vereinsmitgliedschaften und das Ligasportprofil werden gelöscht.</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+      {singlePurgeUser && (
+        <SuperAdminDrawer
+          title="Account löschen"
+          subtitle="Sicherheitsprüfung & Hard-Delete Prozess"
+          subtitleIcon="fa-triangle-exclamation"
+          headerBgClass="bg-rose-600"
+          onClose={() => setSinglePurgeUser(null)}
+          footer={
+            <div className="flex w-full gap-3">
               <button
                 onClick={() => setSinglePurgeUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
                 Abbrechen
               </button>
               <button
                 disabled={loadingAction !== null}
                 onClick={handleExecuteSinglePurge}
-                className="px-4 py-2 rounded-xl text-xs font-black text-white bg-rose-700 hover:bg-rose-800 transition-colors shadow-sm cursor-pointer flex items-center gap-2"
+                className={`flex-1 ${SA_DRAWER_BTN_DANGER_CLASS}`}
               >
                 {loadingAction !== null && <i className="fa-solid fa-spinner fa-spin"></i>}
-                Konto jetzt unwiderruflich löschen
+                Endgültig löschen
               </button>
             </div>
+          }
+        >
+          <p className="text-xs text-slate-700 leading-relaxed font-medium">
+            Du bist dabei, das Benutzerkonto von <strong className="text-slate-900 text-sm">{singlePurgeUser.firstName} {singlePurgeUser.lastName}</strong> (ID: {singlePurgeUser.id}) vollständig zu löschen.
+          </p>
+
+          <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs">
+            <h4 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              Automatische Purgeschritte
+            </h4>
+            <div className="space-y-1.5 text-slate-600 font-medium">
+              <p className="flex items-start gap-2">
+                <i className="fa-solid fa-trophy text-amber-600 mt-0.5"></i>
+                <span><strong>Ligaspieleannullierung:</strong> Alle Hobbyligamatches dieser Person werden annulliert und die Punkte der Gegner chronologisch neu berechnet.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <i className="fa-solid fa-user-xmark text-rose-600 mt-0.5"></i>
+                <span><strong>Mitgliedschaften &amp; Profil:</strong> Sämtliche Vereinsmitgliedschaften und das Ligasportprofil werden gelöscht.</span>
+              </p>
+            </div>
           </div>
-        </div>,
-        document.body
+        </SuperAdminDrawer>
       )}
 
       {/* --- MODAL 4: Batch Purge Confirm Modal --- */}
-      {showBatchPurgeModal && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="bg-rose-50 border-b border-rose-100 p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-rose-100 text-rose-700 rounded-full flex items-center justify-center shrink-0 text-xl">
-                <i className="fa-solid fa-triangle-exclamation"></i>
-              </div>
-              <div>
-                <h3 className="font-black text-slate-900 text-lg">
-                  Stapellöschung von {selectedUserIds.length} Konten
-                </h3>
-                <p className="text-xs text-rose-700 font-bold mt-0.5">
-                  Warnung: Unwiderruflicher Hard-Delete
-                </p>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs text-slate-700 leading-relaxed">
-              <p>
-                Du bist dabei, <strong className="text-rose-700 text-sm font-black">{selectedUserIds.length} ausgewählte Benutzerkonten</strong> unwiderruflich aus dem System zu löschen.
-              </p>
-
-              <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                <h4 className="font-black text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-200 pb-2">
-                  Ablauf der Stapellöschung:
-                </h4>
-                <div className="space-y-1.5 text-slate-600">
-                  <p className="flex items-start gap-2">
-                    <i className="fa-solid fa-rotate text-amber-600 mt-0.5"></i>
-                    <span><strong>Hobbyliga Recalculation:</strong> Alle betroffenen Ligaspiele werden annulliert und die Punktehistorie am Ende in einem Durchgang chronologisch neu berechnet.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <i className="fa-solid fa-trash-can text-rose-600 mt-0.5"></i>
-                    <span><strong>Restlose Bereinigung:</strong> Mitgliedschaften und Benutzerprofile der ausgewählten Konten werden restlos entfernt.</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+      {showBatchPurgeModal && (
+        <SuperAdminDrawer
+          title={`Stapellöschung (${selectedUserIds.length})`}
+          subtitle="Warnung: Unwiderruflicher Hard-Delete"
+          subtitleIcon="fa-triangle-exclamation"
+          headerBgClass="bg-rose-600"
+          onClose={() => setShowBatchPurgeModal(false)}
+          footer={
+            <div className="flex w-full gap-3">
               <button
                 onClick={() => setShowBatchPurgeModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
                 Abbrechen
               </button>
               <button
                 disabled={loadingAction !== null}
                 onClick={handleExecuteBatchPurge}
-                className="px-4 py-2 rounded-xl text-xs font-black text-white bg-rose-700 hover:bg-rose-800 transition-colors shadow-sm cursor-pointer flex items-center gap-2"
+                className={`flex-1 ${SA_DRAWER_BTN_DANGER_CLASS}`}
               >
                 {loadingAction !== null && <i className="fa-solid fa-spinner fa-spin"></i>}
-                Alle {selectedUserIds.length} Konten löschen
+                Alle {selectedUserIds.length} löschen
               </button>
             </div>
+          }
+        >
+          <p className="text-xs text-slate-700 leading-relaxed font-medium">
+            Du bist dabei, <strong className="text-rose-700 text-sm font-bold">{selectedUserIds.length} ausgewählte Benutzerkonten</strong> unwiderruflich aus dem System zu löschen.
+          </p>
+
+          <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs">
+            <h4 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              Ablauf der Stapellöschung
+            </h4>
+            <div className="space-y-1.5 text-slate-600 font-medium">
+              <p className="flex items-start gap-2">
+                <i className="fa-solid fa-rotate text-amber-600 mt-0.5"></i>
+                <span><strong>Hobbyliga Recalculation:</strong> Alle betroffenen Ligaspiele werden annulliert und die Punktehistorie am Ende in einem Durchgang chronologisch neu berechnet.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <i className="fa-solid fa-trash-can text-rose-600 mt-0.5"></i>
+                <span><strong>Restlose Bereinigung:</strong> Mitgliedschaften und Benutzerprofile der ausgewählten Konten werden restlos entfernt.</span>
+              </p>
+            </div>
           </div>
-        </div>,
-        document.body
+        </SuperAdminDrawer>
       )}
 
       {/* Multi-Club Selection Dialog for Proxy Session */}
-      {proxyClubSelectionUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="bg-blue-50 border-b border-blue-100 p-5 flex items-center gap-3">
-              <div className="w-10 h-10 bg-blue-100 text-blue-700 rounded-xl flex items-center justify-center shrink-0 text-lg shadow-sm">
-                <i className="fa-solid fa-user-check"></i>
-              </div>
-              <div>
-                <h3 className="font-black text-slate-900 text-base">
-                  Vereinskontext auswählen
-                </h3>
-                <p className="text-xs text-blue-700 font-bold mt-0.5">
-                  Mehrere Vereine verknüpft
-                </p>
-              </div>
-            </div>
+      {proxyClubSelectionUser && (
+        <SuperAdminDrawer
+          title="Vereinskontext auswählen"
+          subtitle="Mehrere Vereine verknüpft"
+          subtitleIcon="fa-user-check"
+          onClose={() => setProxyClubSelectionUser(null)}
+          footer={
+            <button
+              onClick={() => setProxyClubSelectionUser(null)}
+              className={`w-full ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
+            >
+              Abbrechen
+            </button>
+          }
+        >
+          <p className="text-xs text-slate-600 leading-relaxed font-medium">
+            In welchem Verein möchtest du als{" "}
+            <strong className="text-slate-900 font-bold">
+              {proxyClubSelectionUser.user.firstName || proxyClubSelectionUser.user.lastName
+                ? `${proxyClubSelectionUser.user.firstName || ""} ${proxyClubSelectionUser.user.lastName || ""}`.trim()
+                : proxyClubSelectionUser.user.name}
+            </strong>{" "}
+            agieren?
+          </p>
 
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-slate-600 leading-relaxed">
-                In welchem Verein möchtest du als{" "}
-                <strong className="text-slate-900 font-bold">
-                  {proxyClubSelectionUser.user.firstName || proxyClubSelectionUser.user.lastName
-                    ? `${proxyClubSelectionUser.user.firstName || ""} ${proxyClubSelectionUser.user.lastName || ""}`.trim()
-                    : proxyClubSelectionUser.user.name}
-                </strong>{" "}
-                agieren?
-              </p>
-
-              <div className="space-y-2">
-                {proxyClubSelectionUser.linkedClubIds.map((cId, idx) => {
-                  const cName = proxyClubSelectionUser.linkedClubNames[idx] || clubNameMap.get(cId) || resolveClubName(cId, undefined, clubs);
-                  return (
-                    <button
-                      key={cId}
-                      onClick={() => {
-                        executeProxy(proxyClubSelectionUser.user, cId);
-                        setProxyClubSelectionUser(null);
-                      }}
-                      className="w-full bg-slate-50 hover:bg-blue-50 hover:border-blue-300 border border-slate-200 text-slate-800 p-3 rounded-xl font-bold text-xs transition-all flex items-center justify-between cursor-pointer group"
-                    >
-                      <span className="flex items-center gap-2">
-                        <i className="fa-solid fa-building-columns text-slate-400 group-hover:text-blue-600 transition-colors"></i>
-                        {cName}
-                      </span>
-                      <span className="text-[10px] uppercase font-black tracking-wider text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                        Wählen &rarr;
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end">
-              <button
-                onClick={() => setProxyClubSelectionUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
-              >
-                Abbrechen
-              </button>
-            </div>
+          <div className="space-y-2">
+            {proxyClubSelectionUser.linkedClubIds.map((cId, idx) => {
+              const cName = proxyClubSelectionUser.linkedClubNames[idx] || clubNameMap.get(cId) || resolveClubName(cId, undefined, clubs);
+              return (
+                <button
+                  key={cId}
+                  onClick={() => {
+                    executeProxy(proxyClubSelectionUser.user, cId);
+                    setProxyClubSelectionUser(null);
+                  }}
+                  className="w-full bg-slate-50 hover:bg-orange-50 hover:border-[#e47726] border-2 border-slate-200 text-slate-800 p-3 rounded-xl font-bold text-sm transition-all flex items-center justify-between cursor-pointer group"
+                >
+                  <span className="flex items-center gap-2">
+                    <i className="fa-solid fa-building-columns text-slate-400 group-hover:text-[#e47726] transition-colors"></i>
+                    {cName}
+                  </span>
+                  <span className="text-[10px] uppercase font-black tracking-wider text-[#e47726] opacity-0 group-hover:opacity-100 transition-opacity">
+                    Wählen &rarr;
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        </div>,
-        document.body
+        </SuperAdminDrawer>
       )}
 
       {/* Global Edit Modal */}
-      {globalEditUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md z-[99999] flex items-center justify-center p-4">
-          <div className="border border-slate-200 outline-none bg-white rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div>
-                <h3 className="font-black text-slate-800 text-lg flex items-center gap-2">
-                  <i className="fa-solid fa-user-pen text-blue-600"></i>
-                  Profil bearbeiten
-                </h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Globale Benutzerdaten von {globalEditUser.user.firstName || globalEditUser.user.lastName ? `${globalEditUser.user.firstName || ''} ${globalEditUser.user.lastName || ''}`.trim() : globalEditUser.user.name || globalEditUser.user.id} anpassen
-                </p>
-              </div>
+      {globalEditUser && (
+        <SuperAdminDrawer
+          title="Profil bearbeiten"
+          subtitle={`Globale Benutzerdaten von ${globalEditUser.user.firstName || globalEditUser.user.lastName ? `${globalEditUser.user.firstName || ''} ${globalEditUser.user.lastName || ''}`.trim() : globalEditUser.user.name || globalEditUser.user.id}`}
+          subtitleIcon="fa-user-pen"
+          onClose={() => setGlobalEditUser(null)}
+          footer={
+            <div className="flex w-full gap-3">
               <button
                 onClick={() => setGlobalEditUser(null)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-200 text-slate-400 transition-colors cursor-pointer"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
-            </div>
-            
-            <div className="p-5 overflow-y-auto max-h-[70vh] space-y-5">
-              {/* Profilbild & Avatar */}
-              <div className="bg-slate-50/80 p-4 rounded-xl border border-slate-200/80">
-                <AvatarUploader
-                  user={{
-                    id: globalEditUser.user.id,
-                    name: globalEditForm.name || globalEditUser.user.name,
-                    firstName: globalEditForm.firstName,
-                    lastName: globalEditForm.lastName,
-                    avatarUrl: globalEditForm.avatarUrl,
-                    avatarIcon: globalEditForm.avatarIcon,
-                    avatarColor: globalEditForm.avatarColor,
-                  }}
-                  userId={globalEditUser.user.id}
-                  avatarUrl={globalEditForm.avatarUrl}
-                  avatarIcon={globalEditForm.avatarIcon}
-                  avatarColor={globalEditForm.avatarColor}
-                  onChange={({ avatarUrl, avatarIcon, avatarColor }) => {
-                    setGlobalEditForm((prev) => ({
-                      ...prev,
-                      ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-                      ...(avatarIcon !== undefined ? { avatarIcon } : {}),
-                      ...(avatarColor !== undefined ? { avatarColor } : {}),
-                    }));
-                  }}
-                  primaryColor="#2563eb"
-                  hideTitle={false}
-                />
-              </div>
-
-              {/* 1. PERSÖNLICHE DATEN */}
-              <div className="space-y-4">
-                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2">
-                  1. Persönliche Daten
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      Vorname <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={globalEditForm.firstName}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, firstName: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                      placeholder="Vorname"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      Nachname <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={globalEditForm.lastName}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, lastName: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                      placeholder="Nachname"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      Geschlecht
-                    </label>
-                    <select
-                      value={globalEditForm.gender}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, gender: e.target.value as "m" | "w" })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all appearance-none cursor-pointer font-sans font-medium"
-                    >
-                      <option value="m">männlich</option>
-                      <option value="w">weiblich</option>
-                    </select>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5 ml-1">
-                      <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest">
-                        Geburtsdatum
-                      </label>
-                      {globalEditForm.birthDate && calculateAge(globalEditForm.birthDate) !== null && (
-                        <span className="text-[10px] font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                          {calculateAge(globalEditForm.birthDate)} J. {calculateAge(globalEditForm.birthDate)! < 18 ? "(Jugend/U18)" : "(Erwachsen)"}
-                        </span>
-                      )}
-                    </div>
-                    <input
-                      type="date"
-                      min="1900-01-01"
-                      max="2099-12-31"
-                      value={globalEditForm.birthDate}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val.length <= 10) {
-                          setGlobalEditForm({ ...globalEditForm, birthDate: val });
-                        }
-                      }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      Bevorzugte Sprache
-                    </label>
-                    <select
-                      value={globalEditForm.language || "de"}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, language: e.target.value as "de" | "en" })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all appearance-none cursor-pointer font-sans font-medium"
-                    >
-                      <option value="de">Deutsch (DE)</option>
-                      <option value="en">English (EN)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. KONTAKTINFORMATIONEN */}
-              <div className="space-y-4">
-                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2">
-                  2. Kontaktinformationen
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      E-Mail-Adresse <span className="text-slate-400 font-normal lowercase">(optional)</span>
-                    </label>
-                    <input
-                      type="email"
-                      value={globalEditForm.email || ""}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, email: e.target.value })}
-                      className="w-full border rounded-xl px-4 py-2.5 text-sm transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400 bg-slate-50 border-slate-200 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                      placeholder="name@beispiel.de"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      Telefonnummer <span className="text-slate-400 font-normal normal-case">(optional)</span>
-                    </label>
-                    <input
-                      type="tel"
-                      value={globalEditForm.phone}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, phone: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                      placeholder="+49 ..."
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. ZUGANGSDATEN & PASSWORT */}
-              <div className="space-y-4">
-                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2">
-                  3. Zugangsdaten &amp; Passwort
-                </h3>
-                <div>
-                  <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                    Benutzername (Anzeigename) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={globalEditForm.name}
-                    onChange={(e) => setGlobalEditForm({ ...globalEditForm, name: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                    placeholder="Benutzername"
-                    required
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="relative">
-                    <div className="flex items-center justify-between mb-1.5 ml-1">
-                      <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest">
-                        Neues Passwort setzen
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-                          let pwd = "";
-                          for (let i = 0; i < 8; i++) {
-                            pwd += chars.charAt(Math.floor(Math.random() * chars.length));
-                          }
-                          setGlobalEditForm({
-                            ...globalEditForm,
-                            newPassword: pwd,
-                            passwordConfirm: pwd,
-                            mustChangePassword: true,
-                          });
-                        }}
-                        className="text-[10px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
-                        title="Zufälliges Einmalpasswort generieren"
-                      >
-                        <i className="fa-solid fa-wand-magic-sparkles text-[10px]"></i>
-                        Generieren
-                      </button>
-                    </div>
-                    <input
-                      type={showGlobalPassword ? "text" : "password"}
-                      value={globalEditForm.newPassword || ""}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, newPassword: e.target.value, mustChangePassword: false })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all pr-12 font-mono font-medium placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
-                      placeholder="Nicht ändern..."
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowGlobalPassword(!showGlobalPassword)}
-                      className="absolute right-3 top-[32px] p-2 text-slate-400 hover:text-slate-600 transition-colors"
-                      title={showGlobalPassword ? "Passwort verbergen" : "Passwort anzeigen"}
-                    >
-                      <i className={`fa-solid ${showGlobalPassword ? "fa-eye-slash" : "fa-eye"}`}></i>
-                    </button>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1.5 ml-1">
-                      Passwort bestätigen
-                    </label>
-                    <input
-                      type={showGlobalPassword ? "text" : "password"}
-                      value={globalEditForm.passwordConfirm || ""}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, passwordConfirm: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono font-medium placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
-                      placeholder="Bestätigen..."
-                    />
-                  </div>
-                </div>
-                {globalEditForm.mustChangePassword && (
-                  <p className="text-xs text-amber-700 mt-1 font-medium flex items-center gap-1.5 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
-                    <i className="fa-solid fa-circle-info text-xs"></i>
-                    Benutzer wird beim nächsten Login zur Passwortänderung aufgefordert.
-                  </p>
-                )}
-                {globalEditError && (
-                  <p role="alert" className="text-xs text-rose-700 mt-1 font-semibold flex items-center gap-1.5 bg-rose-50 p-2.5 rounded-xl border border-rose-200">
-                    <i className="fa-solid fa-circle-exclamation text-xs"></i>
-                    {globalEditError}
-                  </p>
-                )}
-              </div>
-
-              {/* 4. PRIVATSPHÄRE, ONBOARDING & APP-ANZEIGE */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2">
-                  4. Privatsphäre, Onboarding &amp; Appanzeige
-                </h3>
-                <div className="space-y-2.5">
-                  <label className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-blue-400 transition-colors select-none">
-                    <input
-                      type="checkbox"
-                      checked={globalEditForm.showContactInfo}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, showContactInfo: e.target.checked })}
-                      className="w-4 h-4 mt-0.5 rounded text-blue-600 focus:ring-blue-600 accent-blue-600"
-                    />
-                    <div className="flex-1">
-                      <span className="text-sm font-bold text-slate-800 group-hover:text-slate-900 block">
-                        Kontaktdaten freigeben
-                      </span>
-                      <p className="text-xs text-slate-500 mt-0.5 font-normal">
-                        E-Mail und Telefonnummer für andere Vereinsmitglieder in Börse und Rangliste einblenden.
-                      </p>
-                    </div>
-                  </label>
-
-                  <label className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-blue-400 transition-colors select-none">
-                    <input
-                      type="checkbox"
-                      checked={globalEditForm.onboarding_pending}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, onboarding_pending: e.target.checked })}
-                      className="w-4 h-4 mt-0.5 rounded text-blue-600 focus:ring-blue-600 accent-blue-600"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-slate-800 group-hover:text-slate-900">
-                          Onboarding ausstehend
-                        </span>
-                        {globalEditForm.onboarding_pending && (
-                          <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-black rounded-md uppercase">
-                            Aktiv
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5 font-normal">
-                        Beim nächsten Login des Mitglieds wird das Begrüßungs- &amp; Datenüberprüfungsmodal geöffnet.
-                      </p>
-                    </div>
-                  </label>
-
-                  <label className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-blue-400 transition-colors select-none">
-                    <input
-                      type="checkbox"
-                      checked={globalEditForm.showAiAssistant}
-                      onChange={(e) => setGlobalEditForm({ ...globalEditForm, showAiAssistant: e.target.checked })}
-                      className="w-4 h-4 mt-0.5 rounded text-blue-600 focus:ring-blue-600 accent-blue-600"
-                    />
-                    <div className="flex-1">
-                      <span className="text-sm font-bold text-slate-800 group-hover:text-slate-900 block">
-                        KI-Assistent &quot;Ace&quot; aktivieren
-                      </span>
-                      <p className="text-xs text-slate-500 mt-0.5 font-normal">
-                        Zeigt das interaktive Tennisassistenten-Maskottchen für diesen Benutzer an.
-                      </p>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
-              {/* 5. KONTOSTATUS & SPERRE */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2">
-                  5. Kontostatus &amp; Sperre
-                </h3>
-                <label className={`flex items-start gap-3 cursor-pointer group p-3.5 rounded-xl border transition-all select-none ${
-                  globalEditForm.isSuspended
-                    ? "bg-red-50/80 border-red-300 text-red-900"
-                    : "bg-slate-50 border-slate-200/80 hover:border-slate-300"
-                }`}>
-                  <input
-                    type="checkbox"
-                    checked={globalEditForm.isSuspended}
-                    onChange={(e) => setGlobalEditForm({ ...globalEditForm, isSuspended: e.target.checked })}
-                    className="w-4 h-4 mt-0.5 rounded text-red-600 focus:ring-red-600 accent-red-600"
-                  />
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-slate-800 group-hover:text-slate-900">
-                        Konto sperren (Login blockieren)
-                      </span>
-                      {globalEditForm.isSuspended && (
-                        <span className="px-1.5 py-0.5 bg-red-600 text-white text-[10px] font-black rounded-md uppercase">
-                          Gesperrt
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5 font-normal">
-                      Verhindert den Login dieses Benutzers in allen zugewiesenen Vereinen des Systems.
-                    </p>
-                  </div>
-                </label>
-              </div>
-
-              {/* 6. VEREINE & ROLLEN */}
-              <div className="space-y-4">
-                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-2 flex items-center justify-between">
-                  <span>6. Vereine &amp; Rollen</span>
-                  <span className="text-[9px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded font-bold">{Object.keys(globalEditForm.clubAssignments).length}</span>
-                </h3>
-                                
-                <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto p-1">
-                  {activeClubs.map((c) => {
-                    const isSelected = !!globalEditForm.clubAssignments[c.vereinsId];
-                    return (
-                      <div
-                        key={c.vereinsId}
-                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border-2 transition-all ${
-                          isSelected
-                            ? "border-blue-600 bg-blue-50/30"
-                            : "border-slate-200 bg-slate-50 hover:border-slate-300"
-                        }`}
-                      >
-                        <label className="flex items-center gap-3 cursor-pointer flex-1">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => {
-                              const newAssignments = { ...globalEditForm.clubAssignments };
-                              if (isSelected) {
-                                delete newAssignments[c.vereinsId];
-                              } else {
-                                newAssignments[c.vereinsId] = Role.MITGLIED;
-                              }
-                              setGlobalEditForm({ ...globalEditForm, clubAssignments: newAssignments });
-                            }}
-                            className="w-4 h-4 accent-blue-600 font-sans font-medium placeholder:font-normal placeholder:text-slate-400"
-                          />
-                          <span className="text-sm font-bold text-slate-700 truncate flex items-center gap-2">
-                            <i className="fa-solid fa-building-columns text-slate-400 text-xs"></i>
-                            {c.vereinsName || c.name || c.vereinsId}
-                          </span>
-                        </label>
-
-                        {isSelected && (
-                          <div className="flex items-center gap-2 pl-7 sm:pl-0">
-                            <select
-                              value={globalEditForm.clubAssignments[c.vereinsId]}
-                              onChange={(e) => setGlobalEditForm({
-                                ...globalEditForm,
-                                clubAssignments: {
-                                  ...globalEditForm.clubAssignments,
-                                  [c.vereinsId]: e.target.value as Role
-                                }
-                              })}
-                              className="bg-white border border-slate-300 text-slate-700 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-sans font-medium cursor-pointer"
-                            >
-                              <option value={Role.MITGLIED}>Mitglied</option>
-                              <option value={Role.ADMIN}>Vereinsadmin</option>
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
-              <button
-                onClick={() => setGlobalEditUser(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`flex-1 ${SA_DRAWER_BTN_SECONDARY_CLASS}`}
               >
                 Abbrechen
               </button>
               <button
                 onClick={handleSaveGlobalEdit}
                 disabled={loadingAction === "global_edit"}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className={`flex-1 ${SA_DRAWER_BTN_PRIMARY_CLASS}`}
               >
                 {loadingAction === "global_edit" ? (
                   <i className="fa-solid fa-circle-notch fa-spin"></i>
@@ -2150,198 +1666,578 @@ export default function SuperAdminUserPurgeTab({
                 Speichern
               </button>
             </div>
+          }
+        >
+          {/* Profilbild & Avatar */}
+          <div className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80">
+            <AvatarUploader
+              user={{
+                id: globalEditUser.user.id,
+                name: globalEditForm.name || globalEditUser.user.name,
+                firstName: globalEditForm.firstName,
+                lastName: globalEditForm.lastName,
+                avatarUrl: globalEditForm.avatarUrl,
+                avatarIcon: globalEditForm.avatarIcon,
+                avatarColor: globalEditForm.avatarColor,
+              }}
+              userId={globalEditUser.user.id}
+              avatarUrl={globalEditForm.avatarUrl}
+              avatarIcon={globalEditForm.avatarIcon}
+              avatarColor={globalEditForm.avatarColor}
+              onChange={({ avatarUrl, avatarIcon, avatarColor }) => {
+                setGlobalEditForm((prev) => ({
+                  ...prev,
+                  ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+                  ...(avatarIcon !== undefined ? { avatarIcon } : {}),
+                  ...(avatarColor !== undefined ? { avatarColor } : {}),
+                }));
+              }}
+              primaryColor="#e47726"
+              hideTitle={false}
+            />
           </div>
-        </div>,
-        document.body
+
+          {/* 1. PERSÖNLICHE DATEN */}
+          <div className="space-y-3">
+            <h3 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              1. Persönliche Daten
+            </h3>
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Vorname <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={globalEditForm.firstName}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, firstName: e.target.value })}
+                  className={SA_DRAWER_INPUT_CLASS}
+                  placeholder="Vorname"
+                />
+              </div>
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Nachname <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={globalEditForm.lastName}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, lastName: e.target.value })}
+                  className={SA_DRAWER_INPUT_CLASS}
+                  placeholder="Nachname"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Geschlecht
+                </label>
+                <select
+                  value={globalEditForm.gender}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, gender: e.target.value as "m" | "w" })}
+                  className={SA_DRAWER_SELECT_CLASS}
+                >
+                  <option value="m">männlich</option>
+                  <option value="w">weiblich</option>
+                </select>
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                    Geburtsdatum
+                  </label>
+                  {globalEditForm.birthDate && calculateAge(globalEditForm.birthDate) !== null && (
+                    <span className="text-[10px] font-black text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200 leading-none">
+                      {calculateAge(globalEditForm.birthDate)} J.
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  min="1900-01-01"
+                  max="2099-12-31"
+                  value={globalEditForm.birthDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.length <= 10) {
+                      setGlobalEditForm({ ...globalEditForm, birthDate: val });
+                    }
+                  }}
+                  className={SA_DRAWER_INPUT_CLASS}
+                />
+              </div>
+              <div className="col-span-2">
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Bevorzugte Sprache
+                </label>
+                <select
+                  value={globalEditForm.language || "de"}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, language: e.target.value as "de" | "en" })}
+                  className={SA_DRAWER_SELECT_CLASS}
+                >
+                  <option value="de">Deutsch (DE)</option>
+                  <option value="en">English (EN)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. KONTAKTINFORMATIONEN */}
+          <div className="space-y-3">
+            <h3 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              2. Kontaktinformationen
+            </h3>
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  E-Mail-Adresse <span className="text-slate-400 font-normal normal-case">(optional)</span>
+                </label>
+                <input
+                  type="email"
+                  value={globalEditForm.email || ""}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, email: e.target.value })}
+                  className={SA_DRAWER_INPUT_CLASS}
+                  placeholder="name@beispiel.de"
+                />
+              </div>
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Telefonnummer <span className="text-slate-400 font-normal normal-case">(optional)</span>
+                </label>
+                <input
+                  type="tel"
+                  value={globalEditForm.phone}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, phone: e.target.value })}
+                  className={SA_DRAWER_INPUT_CLASS}
+                  placeholder="+49 ..."
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 3. ZUGANGSDATEN & PASSWORT */}
+          <div className="space-y-3">
+            <h3 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              3. Zugangsdaten &amp; Passwort
+            </h3>
+            <div>
+              <label className={SA_DRAWER_LABEL_CLASS}>
+                Benutzername (Anzeigename) <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={globalEditForm.name}
+                onChange={(e) => setGlobalEditForm({ ...globalEditForm, name: e.target.value })}
+                className={SA_DRAWER_INPUT_CLASS}
+                placeholder="Benutzername"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3">
+              <div className="relative">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                    Neues Passwort setzen
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+                      let pwd = "";
+                      for (let i = 0; i < 8; i++) {
+                        pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+                      }
+                      setGlobalEditForm({
+                        ...globalEditForm,
+                        newPassword: pwd,
+                        passwordConfirm: pwd,
+                        mustChangePassword: true,
+                      });
+                    }}
+                    className="text-[10px] font-bold text-[#e47726] hover:brightness-90 flex items-center gap-1 cursor-pointer"
+                    title="Zufälliges Einmalpasswort generieren"
+                  >
+                    <i className="fa-solid fa-wand-magic-sparkles text-[10px]"></i>
+                    Generieren
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showGlobalPassword ? "text" : "password"}
+                    value={globalEditForm.newPassword || ""}
+                    onChange={(e) => setGlobalEditForm({ ...globalEditForm, newPassword: e.target.value, mustChangePassword: false })}
+                    className={`${SA_DRAWER_INPUT_CLASS} pr-10 font-mono`}
+                    placeholder="Nicht ändern..."
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGlobalPassword(!showGlobalPassword)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                    title={showGlobalPassword ? "Passwort verbergen" : "Passwort anzeigen"}
+                  >
+                    <i className={`fa-solid ${showGlobalPassword ? "fa-eye-slash" : "fa-eye"} text-sm`}></i>
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className={SA_DRAWER_LABEL_CLASS}>
+                  Passwort bestätigen
+                </label>
+                <input
+                  type={showGlobalPassword ? "text" : "password"}
+                  value={globalEditForm.passwordConfirm || ""}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, passwordConfirm: e.target.value })}
+                  className={`${SA_DRAWER_INPUT_CLASS} font-mono`}
+                  placeholder="Bestätigen..."
+                />
+              </div>
+            </div>
+            {globalEditForm.mustChangePassword && (
+              <p className="text-[11px] text-amber-700 font-medium flex items-center gap-1.5 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
+                <i className="fa-solid fa-circle-info text-xs"></i>
+                Benutzer wird beim nächsten Login zur Passwortänderung aufgefordert.
+              </p>
+            )}
+            {globalEditError && (
+              <p role="alert" className="text-[11px] text-rose-700 font-medium flex items-center gap-1.5 bg-rose-50 p-2.5 rounded-xl border border-rose-200">
+                <i className="fa-solid fa-circle-exclamation text-xs"></i>
+                {globalEditError}
+              </p>
+            )}
+          </div>
+
+          {/* 4. PRIVATSPHÄRE, ONBOARDING & APP-ANZEIGE */}
+          <div className="space-y-3">
+            <h3 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              4. Privatsphäre, Onboarding &amp; Appanzeige
+            </h3>
+            <div className="space-y-2">
+              <label className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-[#e47726] transition-colors select-none">
+                <input
+                  type="checkbox"
+                  checked={globalEditForm.showContactInfo}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, showContactInfo: e.target.checked })}
+                  className="w-4 h-4 mt-0.5 rounded accent-[#e47726]"
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-bold text-slate-800 block">
+                    Kontaktdaten freigeben
+                  </span>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                    E-Mail und Telefonnummer für andere Vereinsmitglieder in Börse und Rangliste einblenden.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-[#e47726] transition-colors select-none">
+                <input
+                  type="checkbox"
+                  checked={globalEditForm.onboarding_pending}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, onboarding_pending: e.target.checked })}
+                  className="w-4 h-4 mt-0.5 rounded accent-[#e47726]"
+                />
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-slate-800">
+                      Onboarding ausstehend
+                    </span>
+                    {globalEditForm.onboarding_pending && (
+                      <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-black rounded-md uppercase">
+                        Aktiv
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                    Beim nächsten Login des Mitglieds wird das Begrüßungs- &amp; Datenüberprüfungsmodal geöffnet.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 cursor-pointer group p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-[#e47726] transition-colors select-none">
+                <input
+                  type="checkbox"
+                  checked={globalEditForm.showAiAssistant}
+                  onChange={(e) => setGlobalEditForm({ ...globalEditForm, showAiAssistant: e.target.checked })}
+                  className="w-4 h-4 mt-0.5 rounded accent-[#e47726]"
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-bold text-slate-800 block">
+                    KI-Assistent &quot;Ace&quot; aktivieren
+                  </span>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                    Zeigt das interaktive Tennisassistenten-Maskottchen für diesen Benutzer an.
+                  </p>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {/* 5. KONTOSTATUS & SPERRE */}
+          <div className="space-y-3">
+            <h3 className={SA_DRAWER_SECTION_TITLE_CLASS}>
+              5. Kontostatus &amp; Sperre
+            </h3>
+            <label className={`flex items-start gap-3 cursor-pointer group p-3 rounded-xl border transition-all select-none ${
+              globalEditForm.isSuspended
+                ? "bg-red-50/80 border-red-300 text-red-900"
+                : "bg-slate-50 border-slate-200/80 hover:border-slate-300"
+            }`}>
+              <input
+                type="checkbox"
+                checked={globalEditForm.isSuspended}
+                onChange={(e) => setGlobalEditForm({ ...globalEditForm, isSuspended: e.target.checked })}
+                className="w-4 h-4 mt-0.5 rounded accent-red-600"
+              />
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-800">
+                    Konto sperren (Login blockieren)
+                  </span>
+                  {globalEditForm.isSuspended && (
+                    <span className="px-1.5 py-0.5 bg-red-600 text-white text-[10px] font-black rounded-md uppercase">
+                      Gesperrt
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                  Verhindert den Login dieses Benutzers in allen zugewiesenen Vereinen des Systems.
+                </p>
+              </div>
+            </label>
+          </div>
+
+          {/* 6. VEREINE & ROLLEN */}
+          <div className="space-y-3">
+            <h3 className={`${SA_DRAWER_SECTION_TITLE_CLASS} flex items-center justify-between`}>
+              <span>6. Vereine &amp; Rollen</span>
+              <span className="text-[9px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded font-bold">{Object.keys(globalEditForm.clubAssignments).length}</span>
+            </h3>
+
+            <div className="grid grid-cols-1 gap-2">
+              {activeClubs.map((c) => {
+                const isSelected = !!globalEditForm.clubAssignments[c.vereinsId];
+                return (
+                  <div
+                    key={c.vereinsId}
+                    className={`flex flex-col gap-2.5 p-3 rounded-xl border-2 transition-all ${
+                      isSelected
+                        ? "border-[#e47726] bg-[#e47726]/5"
+                        : "border-slate-200 bg-slate-50 hover:border-slate-300"
+                    }`}
+                  >
+                    <label className="flex items-center gap-3 cursor-pointer flex-1">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => {
+                          const newAssignments = { ...globalEditForm.clubAssignments };
+                          if (isSelected) {
+                            delete newAssignments[c.vereinsId];
+                          } else {
+                            newAssignments[c.vereinsId] = Role.MITGLIED;
+                          }
+                          setGlobalEditForm({ ...globalEditForm, clubAssignments: newAssignments });
+                        }}
+                        className="w-4 h-4 accent-[#e47726]"
+                      />
+                      <span className="text-sm font-bold text-slate-700 truncate flex items-center gap-2">
+                        <i className="fa-solid fa-building-columns text-slate-400 text-xs"></i>
+                        {c.vereinsName || c.name || c.vereinsId}
+                      </span>
+                    </label>
+
+                    {isSelected && (
+                      <div className="pl-7">
+                        <select
+                          value={globalEditForm.clubAssignments[c.vereinsId]}
+                          onChange={(e) => setGlobalEditForm({
+                            ...globalEditForm,
+                            clubAssignments: {
+                              ...globalEditForm.clubAssignments,
+                              [c.vereinsId]: e.target.value as Role
+                            }
+                          })}
+                          className={SA_DRAWER_SELECT_CLASS}
+                        >
+                          <option value={Role.MITGLIED}>Mitglied</option>
+                          <option value={Role.ADMIN}>Vereinsadmin</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </SuperAdminDrawer>
       )}
       {/* User Actions & Roles Modal */}
-      {userActionsModalUser && createPortal(
-        <div className="fixed inset-0 bg-white/70 backdrop-blur-md flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-200">
-          <div
-            className="border border-slate-200 outline-none bg-white rounded-2xl w-full max-w-sm shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
+      {userActionsModalUser && (
+        <SuperAdminDrawer
+          title="Aktionen & Rollen"
+          subtitle={
+            userActionsModalUser.user.firstName || userActionsModalUser.user.lastName
+              ? `${userActionsModalUser.user.firstName || ''} ${userActionsModalUser.user.lastName || ''}`.trim()
+              : userActionsModalUser.user.name || userActionsModalUser.user.id
+          }
+          subtitleIcon="fa-list-check"
+          onClose={() => setUserActionsModalUser(null)}
+          footer={
+            <button
+              disabled={loadingAction === `purge_${userActionsModalUser.user.id}`}
+              onClick={() => {
+                const u = userActionsModalUser.user;
+                setUserActionsModalUser(null);
+                setSinglePurgeUser(u);
+              }}
+              className={`w-full ${SA_DRAWER_BTN_DANGER_CLASS}`}
+            >
+              <i className="fa-solid fa-user-xmark"></i>
+              <span>Account löschen</span>
+            </button>
+          }
+        >
+          {/* 1. Add to Club */}
+          <button
+            disabled={loadingAction !== null}
+            onClick={() => {
+              const u = userActionsModalUser.user;
+              const ids = userActionsModalUser.linkedClubIds;
+              const names = userActionsModalUser.linkedClubNames;
+              setUserActionsModalUser(null);
+              handleOpenAssignClub(u, ids, names);
+            }}
+            className="w-full text-left h-10 px-3.5 rounded-xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-sm text-emerald-800 flex items-center justify-between cursor-pointer disabled:opacity-50 transition-colors font-sans font-bold"
           >
-            {/* Header */}
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex flex-col">
-                <h3 className="font-bold text-slate-800 flex items-center gap-2">
-                  <i className="fa-solid fa-list-check text-[#e47726]"></i>
-                  Aktionen & Rollen
-                </h3>
-                <span className="text-[10px] font-medium text-slate-500 truncate mt-0.5">
-                  {userActionsModalUser.user.firstName || userActionsModalUser.user.lastName ? `${userActionsModalUser.user.firstName || ''} ${userActionsModalUser.user.lastName || ''}`.trim() : userActionsModalUser.user.name || userActionsModalUser.user.id}
-                </span>
-              </div>
-              <button
-                onClick={() => setUserActionsModalUser(null)}
-                className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-slate-200 text-slate-400 transition-colors cursor-pointer"
-              >
-                <i className="fa-solid fa-xmark"></i>
-              </button>
+            <span className="flex items-center gap-2">
+              <i className="fa-solid fa-circle-plus text-emerald-600"></i>
+              Weiteren Verein zuweisen
+            </span>
+            <i className="fa-solid fa-chevron-right text-emerald-600/50 text-xs"></i>
+          </button>
+
+          {/* 2. Linked Clubs with Role Switcher & Entkoppeln */}
+          <div className="space-y-3">
+            <div className={`${SA_DRAWER_SECTION_TITLE_CLASS} flex items-center justify-between`}>
+              <span>Verknüpfte Vereine &amp; Rollen</span>
+              <span className="text-[9px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold">
+                {userActionsModalUser.linkedClubs.length}
+              </span>
             </div>
 
-            {/* Content Body */}
-            <div className="p-4 flex flex-col gap-6 max-h-[60vh] overflow-y-auto">
-              
-              {/* 1. Add to Club */}
-              <button
-                disabled={loadingAction !== null}
-                onClick={() => {
-                  const u = userActionsModalUser.user;
-                  const ids = userActionsModalUser.linkedClubIds;
-                  const names = userActionsModalUser.linkedClubNames;
-                  setUserActionsModalUser(null);
-                  handleOpenAssignClub(u, ids, names);
-                }}
-                className="w-full text-left h-8 px-3 py-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs text-emerald-800 flex items-center justify-between cursor-pointer disabled:opacity-50 transition-colors shadow-sm font-sans font-medium"
-              >
-                <span className="flex items-center gap-2">
-                  <i className="fa-solid fa-circle-plus text-emerald-600"></i>
-                  Weiteren Verein zuweisen
-                </span>
-                <i className="fa-solid fa-chevron-right text-emerald-600/50"></i>
-              </button>
+            {userActionsModalUser.linkedClubs.length === 0 ? (
+              <div className="px-3 py-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400 italic bg-slate-50">
+                Bisher keinem Verein zugewiesen.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {userActionsModalUser.linkedClubs.map((club) => {
+                  const isUpdatingRole = loadingAction === `role_${userActionsModalUser.user.id}_${club.clubId}`;
 
-              {/* 2. Linked Clubs with Role Switcher & Entkoppeln */}
-              <div className="space-y-3">
-                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center justify-between px-1">
-                  <span>Verknüpfte Vereine & Rollen</span>
-                  <span className="text-[9px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold">
-                    {userActionsModalUser.linkedClubs.length}
-                  </span>
-                </div>
+                  return (
+                    <div
+                      key={club.clubId}
+                      className={`rounded-xl p-3 border-2 transition-all ${
+                        club.isAdmin
+                          ? "bg-amber-50/50 border-amber-200"
+                          : "bg-white border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-2.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <i
+                            className={`fa-solid ${
+                              club.isAdmin
+                                ? "fa-crown text-amber-600"
+                                : "fa-building text-slate-400"
+                            } text-sm shrink-0`}
+                          ></i>
+                          <span
+                            className="font-bold text-sm text-slate-800 truncate"
+                            title={club.clubName}
+                          >
+                            {club.clubName}
+                          </span>
+                        </div>
 
-                {userActionsModalUser.linkedClubs.length === 0 ? (
-                  <div className="px-3 py-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400 italic bg-slate-50">
-                    Bisher keinem Verein zugewiesen.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {userActionsModalUser.linkedClubs.map((club) => {
-                      const isUpdatingRole = loadingAction === `role_${userActionsModalUser.user.id}_${club.clubId}`;
-
-                      return (
-                        <div
-                          key={club.clubId}
-                          className={`rounded-xl p-3 border transition-all ${
-                            club.isAdmin
-                              ? "bg-amber-50/50 border-amber-200 shadow-sm"
-                              : "bg-white border-slate-200 shadow-sm"
-                          }`}
+                        <button
+                          type="button"
+                          disabled={loadingAction !== null}
+                          onClick={() => {
+                            const u = userActionsModalUser.user;
+                            const clubsLen = userActionsModalUser.linkedClubs.length;
+                            setUserActionsModalUser(null);
+                            if (clubsLen === 1) {
+                              setLastClubWarningUser({
+                                user: u,
+                                clubId: club.clubId,
+                                clubName: club.clubName,
+                              });
+                            } else {
+                              setSingleRemoveClubUser({
+                                user: u,
+                                clubId: club.clubId,
+                                clubName: club.clubName,
+                              });
+                            }
+                          }}
+                          className="text-slate-400 hover:text-rose-600 text-xs p-1.5 rounded-lg hover:bg-rose-50 transition-colors shrink-0 cursor-pointer border border-transparent hover:border-rose-100"
+                          title={`Aus "${club.clubName}" entkoppeln`}
                         >
-                          <div className="flex items-center justify-between gap-2 mb-2.5">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <i
-                                className={`fa-solid ${
-                                  club.isAdmin
-                                    ? "fa-crown text-amber-600"
-                                    : "fa-building text-slate-400"
-                                } text-sm shrink-0`}
-                              ></i>
-                              <span
-                                className="font-bold text-sm text-slate-800 truncate"
-                                title={club.clubName}
-                              >
-                                {club.clubName}
-                              </span>
-                            </div>
+                          <i className="fa-solid fa-trash-can"></i>
+                        </button>
+                      </div>
 
-                            <button
-                              type="button"
-                              disabled={loadingAction !== null}
-                              onClick={() => {
-                                const u = userActionsModalUser.user;
-                                const clubsLen = userActionsModalUser.linkedClubs.length;
-                                setUserActionsModalUser(null);
-                                if (clubsLen === 1) {
-                                  setLastClubWarningUser({
-                                    user: u,
-                                    clubId: club.clubId,
-                                    clubName: club.clubName,
-                                  });
-                                } else {
-                                  setSingleRemoveClubUser({
-                                    user: u,
-                                    clubId: club.clubId,
-                                    clubName: club.clubName,
-                                  });
-                                }
-                              }}
-                              className="text-slate-400 hover:text-rose-600 text-xs p-1.5 rounded-lg hover:bg-rose-50 transition-colors shrink-0 cursor-pointer border border-transparent hover:border-rose-100"
-                              title={`Aus "${club.clubName}" entkoppeln`}
-                            >
-                              <i className="fa-solid fa-trash-can"></i>
-                            </button>
-                          </div>
-
-                          {/* Role Select Switcher */}
-                          <div className="flex items-center gap-3 bg-slate-50/50 p-2 rounded-lg border border-slate-100">
-                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider shrink-0 w-12">
-                              Rolle:
-                            </label>
-                            <div className="relative flex-1">
-                              <select
-                                disabled={isUpdatingRole || loadingAction !== null}
-                                value={club.role}
-                                onChange={(e) => {
-                                  handleUpdateRoleInClub(
-                                    userActionsModalUser.user.id,
-                                    club.clubId,
-                                    e.target.value as Role,
-                                    club.clubName
-                                  );
-                                  setUserActionsModalUser(prev => {
-                                    if (!prev) return prev;
-                                    const updatedClubs = prev.linkedClubs.map(c => 
-                                      c.clubId === club.clubId ? { ...c, role: e.target.value, isAdmin: e.target.value === Role.ADMIN || e.target.value === Role.SUPER_ADMIN } : c
-                                    );
-                                    return { ...prev, linkedClubs: updatedClubs };
-                                  });
-                                }}
-                                className={`w-full text-xs font-bold rounded-lg px-3 py-1.5 pr-8 border outline-none cursor-pointer transition-all appearance-none shadow-xs ${
-                                  club.isAdmin
-                                    ? "bg-white border-amber-300 text-amber-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
-                                    : "bg-white border-slate-300 text-slate-700 focus:border-[#e47726] focus:ring-2 focus:ring-[#e47726]/20"
-                                }`}
-                              >
-                                <option value={Role.MITGLIED}>Mitglied / Spieler</option>
-                                <option value={Role.ADMIN}>Vereinsadmin</option>
-                              </select>
-                              <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-[10px]">
-                                {isUpdatingRole ? (
-                                  <i className="fa-solid fa-spinner fa-spin text-amber-600"></i>
-                                ) : (
-                                  <i className="fa-solid fa-chevron-down"></i>
-                                )}
-                              </div>
-                            </div>
+                      {/* Role Select Switcher */}
+                      <div className="flex items-center gap-3 bg-slate-50/50 p-2 rounded-lg border border-slate-100">
+                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider shrink-0 w-12">
+                          Rolle:
+                        </label>
+                        <div className="relative flex-1">
+                          <select
+                            disabled={isUpdatingRole || loadingAction !== null}
+                            value={club.role}
+                            onChange={(e) => {
+                              handleUpdateRoleInClub(
+                                userActionsModalUser.user.id,
+                                club.clubId,
+                                e.target.value as Role,
+                                club.clubName
+                              );
+                              setUserActionsModalUser(prev => {
+                                if (!prev) return prev;
+                                const updatedClubs = prev.linkedClubs.map(c =>
+                                  c.clubId === club.clubId ? { ...c, role: e.target.value, isAdmin: e.target.value === Role.ADMIN || e.target.value === Role.SUPER_ADMIN } : c
+                                );
+                                return { ...prev, linkedClubs: updatedClubs };
+                              });
+                            }}
+                            className={`w-full h-8 text-sm font-sans font-medium rounded-xl px-3 pr-8 border-2 outline-none cursor-pointer transition-all appearance-none ${
+                              club.isAdmin
+                                ? "bg-white border-amber-300 text-amber-900 focus:border-amber-500"
+                                : "bg-white border-slate-300 text-slate-800 focus:border-[#e47726]"
+                            }`}
+                          >
+                            <option value={Role.MITGLIED}>Mitglied / Spieler</option>
+                            <option value={Role.ADMIN}>Vereinsadmin</option>
+                          </select>
+                          <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-[10px]">
+                            {isUpdatingRole ? (
+                              <i className="fa-solid fa-spinner fa-spin text-amber-600"></i>
+                            ) : (
+                              <i className="fa-solid fa-chevron-down"></i>
+                            )}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-
-            {/* Footer Actions (Purge) */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50">
-              <button
-                disabled={loadingAction === `purge_${userActionsModalUser.user.id}`}
-                onClick={() => {
-                  const u = userActionsModalUser.user;
-                  setUserActionsModalUser(null);
-                  setSinglePurgeUser(u);
-                }}
-                className="w-full text-center h-8 px-3 py-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs text-rose-600 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shadow-sm font-sans font-medium"
-              >
-                <i className="fa-solid fa-user-xmark text-rose-500"></i>
-                <span>Account vollständig löschen</span>
-              </button>
-            </div>
+            )}
           </div>
-        </div>,
-        document.body
+        </SuperAdminDrawer>
       )}
     </div>
   );

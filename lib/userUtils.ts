@@ -19,6 +19,131 @@ export const TENANT_ACCESS_DENIED_MESSAGE =
 
 const SYSTEM_TENANT_KEYS = new Set(['super-admin', 'superadmin', 'system', 'api', 'null', 'undefined', '']);
 
+const SHARED_HOST_SUFFIXES = [
+  '.run.app',
+  '.web.app',
+  '.firebaseapp.com',
+  '.netlify.app',
+  '.vercel.app',
+];
+
+/**
+ * Returns the locked club tenant ID when the current hostname belongs to a specific club
+ * (e.g. `platz.sv-neuhausen.de` -> `'sv-neuhausen'`).
+ * Returns `null` on localhost or shared preview/hosting domains where `?tenant=` switching is allowed.
+ */
+export function getTenantFromHostname(hostname?: string): string | null {
+  const raw = (
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  )
+    .toLowerCase()
+    .trim();
+  if (!raw || raw === 'localhost' || raw === '127.0.0.1' || raw === '::1') {
+    return null;
+  }
+  if (SHARED_HOST_SUFFIXES.some((suffix) => raw.endsWith(suffix))) {
+    return null;
+  }
+  if (raw.includes('neuhausen')) return 'sv-neuhausen';
+  if (raw.includes('furth')) return 'djk-furth';
+  if (raw.includes('sportsgeist')) return 'tc-sportsgeist';
+  return null;
+}
+
+const RESERVED_APP_PATHS = new Set([
+  'api',
+  'admin',
+  'superadmin',
+  'super-admin',
+  'reservation',
+  'reports',
+  'tournaments',
+  'ranking',
+  'help',
+  'guests',
+  'adminsettings',
+  'undefined',
+  'null',
+  'public',
+  'assets',
+  'static',
+  'vite',
+  'system',
+  'login',
+  'auth',
+  'register',
+  'wochenplan',
+  'belegungsplan',
+  'settings',
+  'profil',
+  'profile',
+  'championship',
+  'turnier',
+  'turniere',
+  'liga',
+  'league',
+  'bento',
+  'worklet',
+  'arbeitseinsaetze',
+  'setup',
+]);
+
+/**
+ * Extracts a club tenant ID from the first URL path segment (e.g. `/djk-furth#login` -> `'djk-furth'`).
+ * Returns `null` when the path is empty or matches a reserved app route.
+ */
+export function getTenantFromPathname(pathname?: string): string | null {
+  const raw =
+    pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '');
+  const segments = raw.split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+  let first = '';
+  try {
+    first = decodeURIComponent(segments[0]).toLowerCase().trim();
+  } catch {
+    first = segments[0].toLowerCase().trim();
+  }
+  if (!first || RESERVED_APP_PATHS.has(first)) return null;
+  const clean = first.replace(/\s/g, '');
+  return clean === 'tcsportsgeist' ? 'tc-sportsgeist' : clean;
+}
+
+export const DEFAULT_NETLIFY_BASE_URL = 'https://freiplatz.netlify.app';
+
+/**
+ * Validates and normalizes an http(s) base URL without trailing slash.
+ * Returns null if the input is empty or uses a disallowed scheme.
+ */
+export function normalizeHostingBaseUrl(raw?: string | null): string | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds the expected live Netlify URL for a club tenant (without redirect).
+ */
+export function buildClubLiveUrl(
+  vereinsId: string,
+  baseUrl?: string | null
+): { fullUrl: string; displayUrl: string } {
+  const normalizedBase =
+    normalizeHostingBaseUrl(baseUrl) || DEFAULT_NETLIFY_BASE_URL;
+  const cleanTenant = encodeURIComponent(String(vereinsId || '').trim());
+  const fullUrl = cleanTenant ? `${normalizedBase}/${cleanTenant}` : normalizedBase;
+  const displayUrl = fullUrl.replace(/^https?:\/\//i, '');
+  return { fullUrl, displayUrl };
+}
+
 /**
  * Checks whether a raw Firestore user document belongs to the given tenant
  * (as player, member, club admin, or super-admin).

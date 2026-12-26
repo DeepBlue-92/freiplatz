@@ -2,7 +2,7 @@
 Die Anzeige des Vereinsnamens wird erst dann geladen, wenn der echte Name aus der Datenbank geladen wurde, um ein Flackern des Standardwerts (früher SV Neuhausen) während der kurzen Ladezeit zu verhindern. Somit wird sichergestellt, dass Mitglieder anderer Vereine nicht den falschen Standard-Vereinsnamen sehen.
 
 ### URL-Zugang
-Die Mandantenstruktur erkennt den Verein inzwischen an der entsprechenden URL oder über die Subdomain.
+Die Mandantenstruktur erkennt den Verein anhand der eigenen Internetadresse (Subdomain) oder – auf neutralen Vorschau-Adressen – über den URL-Parameter. Jede Vereins-Subdomain (z. B. *platz.sv-neuhausen.de*) ist fest an genau diesen Verein gebunden: Wird dort ein fremder Vereins-Zusatz wie `?tenant=...` oder ein fremder Vereinspfad aufgerufen, wird dieser automatisch entfernt, sodass immer nur der eigene Verein angezeigt wird.
 
 ### Lade- & Anmeldebildschirm (Vereinslogo & Begrüßung)
 - **Heller Ladebildschirm:** Beim Öffnen der App oder beim Vereinswechsel erscheint ein heller Ladebildschirm mit einem dezenten Lichtschein in der Vereinsfarbe. In der Mitte wird das Vereinslogo sanft eingeblendet; ist kein Logo hinterlegt, erscheint automatisch ein Tennisball-Symbol.

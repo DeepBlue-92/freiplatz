@@ -6,7 +6,11 @@ import {
   SendMailResult,
 } from "../types/notifications";
 import { sendNotificationMail } from "./resendService";
-import { isEventGloballyActive, isGlobalEmailPaused } from "./emailTemplateStorage";
+import {
+  isEventGloballyActive,
+  isGlobalEmailPaused,
+  isSystemEmailServiceEnabled,
+} from "./emailTemplateStorage";
 
 export interface BroadcastResult {
   success: boolean;
@@ -47,6 +51,18 @@ export async function broadcastHobbyligaNewPost(
 ): Promise<BroadcastResult> {
   // Master-Kill-Switch check
   const vereinsId = payload.vereinsId || "sv-neuhausen";
+  if (!(await isSystemEmailServiceEnabled())) {
+    console.info("[NotificationDispatcher] E-Mail-Service ist global durch den Super-Admin abgeschaltet.");
+    return {
+      success: true,
+      totalCandidates: 0,
+      sentCount: 0,
+      skippedAuthor: 0,
+      skippedOptOut: 0,
+      skippedNoEmail: 0,
+      recipients: [],
+    };
+  }
   if (await isGlobalEmailPaused(vereinsId)) {
     console.info(`[NotificationDispatcher] E-Mail-Versand ist im Verein '${vereinsId}' global pausiert (Not-Aus).`);
     return {
@@ -197,6 +213,15 @@ export async function notifyMatchResultSubmitted(
 ): Promise<MatchResultNotificationResult> {
   // Master-Kill-Switch check
   const vereinsId = payload.vereinsId || "sv-neuhausen";
+  if (!(await isSystemEmailServiceEnabled())) {
+    console.info("[NotificationDispatcher] E-Mail-Service ist global durch den Super-Admin abgeschaltet.");
+    return {
+      success: true,
+      sent: false,
+      opponentId: payload.opponentId,
+      reason: "E-Mail-Service ist global durch den Super-Admin abgeschaltet.",
+    };
+  }
   if (await isGlobalEmailPaused(vereinsId)) {
     console.info(`[NotificationDispatcher] E-Mail-Versand ist im Verein '${vereinsId}' global pausiert (Not-Aus).`);
     return {
@@ -350,6 +375,17 @@ export async function notifyBookingModified(
 ): Promise<BookingModifiedNotificationResult> {
   // Master-Kill-Switch check
   const vereinsId = payload.vereinsId || "sv-neuhausen";
+  if (!(await isSystemEmailServiceEnabled())) {
+    console.info("[NotificationDispatcher] E-Mail-Service ist global durch den Super-Admin abgeschaltet.");
+    return {
+      success: true,
+      totalRecipients: 0,
+      sentCount: 0,
+      skippedOptOut: 0,
+      skippedNoEmail: 0,
+      recipients: [],
+    };
+  }
   if (await isGlobalEmailPaused(vereinsId)) {
     console.info(`[NotificationDispatcher] E-Mail-Versand ist im Verein '${vereinsId}' global pausiert (Not-Aus).`);
     return {

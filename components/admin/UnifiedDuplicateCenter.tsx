@@ -95,7 +95,7 @@ export default function UnifiedDuplicateCenter({
       const next = await scanRawFirestoreArtifacts();
       setReport(next);
     } catch (err: any) {
-      setNotice({ type: "error", text: err?.message || "Fehler beim Rohdaten-Scan." });
+      setNotice({ type: "error", text: err?.message || "Fehler beim Durchsuchen der Konten." });
     } finally {
       setScanning(false);
     }
@@ -106,7 +106,7 @@ export default function UnifiedDuplicateCenter({
     try {
       setRegistryPreview(await bootstrapUsernameRegistry({ dryRun: true }));
     } catch (err: any) {
-      setNotice({ type: "error", text: err?.message || "Fehler bei der Register-Vorschau." });
+      setNotice({ type: "error", text: err?.message || "Fehler bei der Vorschau der Login-Namen." });
     } finally {
       setBusyAction(null);
     }
@@ -119,11 +119,11 @@ export default function UnifiedDuplicateCenter({
       setRegistryPreview(null);
       setNotice({
         type: "success",
-        text: `Namensregister aktualisiert: ${res.created} neu, ${res.updated} korrigiert, ${res.skippedAmbiguous.length} mehrdeutige Gruppen übersprungen.`,
+        text: `Login-Namen aktualisiert: ${res.created} neu gespeichert, ${res.updated} korrigiert, ${res.skippedAmbiguous.length} wegen Doppelung übersprungen.`,
       });
       await runScan();
     } catch (err: any) {
-      setNotice({ type: "error", text: err?.message || "Fehler beim Aufbau des Namensregisters." });
+      setNotice({ type: "error", text: err?.message || "Fehler beim Speichern der Login-Namen." });
     } finally {
       setBusyAction(null);
     }
@@ -231,54 +231,67 @@ export default function UnifiedDuplicateCenter({
       )}
 
       {/* Unified Compact Action Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
-        <div className="text-xs text-slate-600 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2 font-bold text-slate-800">
-            <span>
-              Bestand:{" "}
-              <strong>{report ? `${report.totalUserDocs} Dokumente` : "noch nicht gescannt"}</strong>
-            </span>
-            {report && (
-              <>
-                <span className="text-slate-300">•</span>
-                <span>
-                  Namensregister: <strong>{report.totalRegistryEntries}</strong>
-                </span>
-                <span className="text-slate-300">•</span>
-                <span className="font-normal text-slate-500">
-                  Scan: {new Date(report.scannedAt).toLocaleString("de-DE")}
-                </span>
-              </>
-            )}
+      <div className="flex flex-col gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+          <div className="text-xs text-slate-600 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-slate-800">
+              <span>
+                Prüfstatus:{" "}
+                <strong>{report ? `${report.totalUserDocs} geprüfte Konten` : "noch nicht gesucht"}</strong>
+              </span>
+              {report && (
+                <>
+                  <span className="text-slate-300">•</span>
+                  <span>
+                    Gespeicherte Login-Namen: <strong>{report.totalRegistryEntries}</strong>
+                  </span>
+                  <span className="text-slate-300">•</span>
+                  <span className="font-normal text-slate-500">
+                    Letzte Prüfung: {new Date(report.scannedAt).toLocaleString("de-DE")}
+                  </span>
+                </>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Wähle links für eine sichere Vorschau der Login-Namen oder rechts für die tiefe Suche nach versteckten Altkonten.
+            </p>
           </div>
-          <p className="text-[11px] text-slate-500">
-            Kombiniert Live-Personenabgleich und ungefilterten Datenbank-Scan in einer kompakten Übersicht.
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handlePreviewRegistry}
-            disabled={busyAction !== null || scanning}
-            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-          >
-            {busyAction === "registry_preview" ? (
-              <i className="fa-solid fa-spinner fa-spin mr-1.5"></i>
-            ) : (
-              <i className="fa-solid fa-shield-halved mr-1.5 text-slate-500"></i>
-            )}
-            Namensregister prüfen
-          </button>
-          <button
-            type="button"
-            onClick={runScan}
-            disabled={scanning}
-            className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-[#e47726] hover:bg-[#c8631b] text-white shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-2"
-          >
-            <i className={`fa-solid ${scanning ? "fa-spinner fa-spin" : "fa-radar"}`}></i>
-            {scanning ? "Scanne..." : report ? "Erneut scannen" : "Datenbank scannen"}
-          </button>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={handlePreviewRegistry}
+              disabled={busyAction !== null || scanning}
+              className="w-full px-3.5 py-2.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-800 hover:bg-slate-100 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {busyAction === "registry_preview" ? (
+                <i className="fa-solid fa-spinner fa-spin"></i>
+              ) : (
+                <i className="fa-solid fa-shield-halved text-slate-500"></i>
+              )}
+              Login-Namen abgleichen
+            </button>
+            <p className="text-[11px] text-slate-500 px-1 leading-snug">
+              Vorschau, ob jeder Login-Name eindeutig vergeben ist — ändert noch nichts.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={runScan}
+              disabled={scanning}
+              className="w-full px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider bg-[#e47726] hover:bg-[#c8631b] text-white shadow-xs cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <i className={`fa-solid ${scanning ? "fa-spinner fa-spin" : "fa-radar"}`}></i>
+              {scanning ? "Durchsuche..." : report ? "Erneut durchsuchen" : "Alle Konten durchsuchen"}
+            </button>
+            <p className="text-[11px] text-slate-500 px-1 leading-snug">
+              Sucht auch nach versteckten Altkonten, Konflikten und verwaisten Einträgen.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -306,11 +319,11 @@ export default function UnifiedDuplicateCenter({
       {registryPreview && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
           <div className="space-y-0.5">
-            <div className="font-black">Vorschau Namensregister</div>
+            <div className="font-black">Ergebnis: Login-Namen-Abgleich</div>
             <div>
-              Neu: <strong>{registryPreview.created}</strong> · Korrigieren:{" "}
-              <strong>{registryPreview.updated}</strong> · Aktuell:{" "}
-              <strong>{registryPreview.alreadySynced}</strong> · Mehrdeutig übersprungen:{" "}
+              Neu speichern: <strong>{registryPreview.created}</strong> · Korrigieren:{" "}
+              <strong>{registryPreview.updated}</strong> · Bereits aktuell:{" "}
+              <strong>{registryPreview.alreadySynced}</strong> · Wegen Doppelung übersprungen:{" "}
               <strong>{registryPreview.skippedAmbiguous.length}</strong>
             </div>
             {registryPreview.skippedAmbiguous.length > 0 && (
@@ -333,7 +346,7 @@ export default function UnifiedDuplicateCenter({
               onClick={handleBuildRegistry}
               className="px-3.5 py-1.5 rounded-lg font-black bg-[#e47726] text-white hover:bg-[#c8631b] cursor-pointer disabled:opacity-50"
             >
-              {busyAction === "registry_build" ? "Speichere..." : "Eindeutige registrieren"}
+              {busyAction === "registry_build" ? "Speichere..." : "Eindeutige Namen fest speichern"}
             </button>
           </div>
         </div>
@@ -342,12 +355,42 @@ export default function UnifiedDuplicateCenter({
       {/* Clickable Filter-KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         {[
-          { id: "all" as FilterCategory, label: "Alle Befunde", value: totalCount },
-          { id: "login_dup" as FilterCategory, label: "Login-Dubletten", value: counts.login_dup },
-          { id: "fuzzy" as FilterCategory, label: "Ähnliche Personen", value: counts.fuzzy },
-          { id: "auth_conflict" as FilterCategory, label: "Login-Konflikte", value: counts.auth_conflict },
-          { id: "integrity" as FilterCategory, label: "Register / Mitgliedsch.", value: counts.integrity },
-          { id: "timestamp" as FilterCategory, label: "Zeitstempel-Aliase", value: counts.timestamp },
+          {
+            id: "all" as FilterCategory,
+            label: "Alle Probleme",
+            hint: "Gesamtzahl aller Einträge",
+            value: totalCount,
+          },
+          {
+            id: "login_dup" as FilterCategory,
+            label: "Gleicher Login-Name",
+            hint: "Derselbe Login mehrfach da",
+            value: counts.login_dup,
+          },
+          {
+            id: "fuzzy" as FilterCategory,
+            label: "Ähnliche Personen",
+            hint: "Evtl. dieselbe Person",
+            value: counts.fuzzy,
+          },
+          {
+            id: "auth_conflict" as FilterCategory,
+            label: "Problem beim Login",
+            hint: "Auf Altkonto gestoßen",
+            value: counts.auth_conflict,
+          },
+          {
+            id: "integrity" as FilterCategory,
+            label: "Fehlerhafte Verweise",
+            hint: "Verwaiste Einträge",
+            value: counts.integrity,
+          },
+          {
+            id: "timestamp" as FilterCategory,
+            label: "Alte Übergangskonten",
+            hint: "Frühere Restkonten",
+            value: counts.timestamp,
+          },
         ].map((tile) => {
           const active = category === tile.id;
           const hasIssues = tile.value > 0;
@@ -356,7 +399,7 @@ export default function UnifiedDuplicateCenter({
               key={tile.id}
               type="button"
               onClick={() => setCategory(tile.id)}
-              className={`text-left border rounded-xl px-3 py-2.5 transition-all cursor-pointer ${
+              className={`text-left border rounded-xl px-3 py-2.5 transition-all cursor-pointer flex flex-col justify-between ${
                 active
                   ? "border-[#e47726] bg-orange-50/70 ring-1 ring-[#e47726]/30"
                   : hasIssues
@@ -364,15 +407,18 @@ export default function UnifiedDuplicateCenter({
                     : "border-slate-200 bg-white hover:border-slate-300"
               }`}
             >
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600 leading-tight">
                 {tile.label}
               </div>
               <div
-                className={`text-lg font-black mt-0.5 ${
+                className={`text-lg font-black mt-0.5 leading-none ${
                   hasIssues ? "text-amber-700" : "text-emerald-700"
                 }`}
               >
                 {tile.value}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-1 leading-tight">
+                {tile.hint}
               </div>
             </button>
           );
@@ -427,7 +473,7 @@ export default function UnifiedDuplicateCenter({
                   onClick={onToggleSelectAllFiltered}
                   className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
                 >
-                  {isAllFilteredSelected ? "Auswahl leeren" : "Ähnliche auswählen"}
+                  {isAllFilteredSelected ? "Markierung aufheben" : "Alle ähnlichen markieren"}
                 </button>
                 {selectedPairIds.length > 0 && (
                   <button
@@ -436,7 +482,7 @@ export default function UnifiedDuplicateCenter({
                     onClick={onBatchMergeClick}
                     className="px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider bg-[#e47726] text-white hover:bg-[#c8631b] cursor-pointer disabled:opacity-50"
                   >
-                    Auswahl vereinen ({selectedPairIds.length})
+                    Markierte zusammenlegen ({selectedPairIds.length})
                   </button>
                 )}
               </>
@@ -480,14 +526,14 @@ export default function UnifiedDuplicateCenter({
           <div className="text-sm font-black text-emerald-900">
             {totalCount === 0
               ? report
-                ? "Keine Dubletten oder Altartefakte gefunden"
-                : "Keine aktiven Dubletten — für Alt-Einträge einmal scannen"
+                ? "Alles sauber — keine Probleme gefunden"
+                : "Aktuell keine offenen Doppelkonten — für versteckte Altkonten einmal durchsuchen"
               : "Keine Treffer für den aktuellen Filter"}
           </div>
           <p className="text-xs text-emerald-700/90">
             {totalCount === 0 && !report
-              ? "Der Personen-Abgleich ist sauber. Starte oben „Datenbank scannen“, um auch versteckte Einträge zu prüfen."
-              : "Alle angezeigten Login-Namen, Register-Einträge und Mitgliedschaften sind konsistent."}
+              ? "Der laufende Personenabgleich ist sauber. Starte oben „Alle Konten durchsuchen“, um auch versteckte Altkonten zu prüfen."
+              : "Alle angezeigten Login-Namen, Verweise und Mitgliedschaften sind in Ordnung."}
           </p>
         </div>
       ) : (
@@ -509,18 +555,18 @@ export default function UnifiedDuplicateCenter({
               return (
                 <CompactIssueRow
                   key={row.key}
-                  badge="Login-Konflikt"
+                  badge="Problem beim Login"
                   badgeTone="rose"
                   title={row.title}
                   meta={row.meta}
                   detail={row.detail}
-                  actionLabel="Erledigen"
+                  actionLabel="Hinweis abhaken"
                   busy={busyAction === `conf_${c.id}`}
                   onAction={async () => {
                     setBusyAction(`conf_${c.id}`);
                     try {
                       await markAuthConflictResolved(c.id);
-                      setNotice({ type: "success", text: `Konflikt „${c.username}“ als erledigt markiert.` });
+                      setNotice({ type: "success", text: `Hinweis für „${c.username}“ wurde abgehakt (kein Konto verändert).` });
                       await runScan();
                     } catch (err: any) {
                       setNotice({ type: "error", text: err?.message || "Fehler beim Aktualisieren." });
@@ -539,7 +585,7 @@ export default function UnifiedDuplicateCenter({
                 return (
                   <CompactIssueRow
                     key={row.key}
-                    badge="Register"
+                    badge="Falscher Verweis"
                     badgeTone="amber"
                     title={row.title}
                     meta={row.meta}
@@ -553,22 +599,22 @@ export default function UnifiedDuplicateCenter({
                 return (
                   <CompactIssueRow
                     key={row.key}
-                    badge="Mitgliedschaft"
+                    badge="Verwaiste Mitgliedschaft"
                     badgeTone="slate"
                     title={row.title}
                     meta={row.meta}
                     detail={row.detail}
-                    actionLabel="Entfernen"
+                    actionLabel="Rest-Eintrag löschen"
                     actionTone="danger"
                     busy={busyAction === busyKey}
                     onAction={async () => {
                       setBusyAction(busyKey);
                       try {
                         await deleteOrphanedMembership(m.vereinId, m.membershipDocId);
-                        setNotice({ type: "success", text: `Verwaiste Mitgliedschaft „${m.membershipDocId}“ entfernt.` });
+                        setNotice({ type: "success", text: `Verwaiste Mitgliedschaft „${m.membershipDocId}“ wurde gelöscht.` });
                         await runScan();
                       } catch (err: any) {
-                        setNotice({ type: "error", text: err?.message || "Fehler beim Entfernen." });
+                        setNotice({ type: "error", text: err?.message || "Fehler beim Löschen." });
                       } finally {
                         setBusyAction(null);
                       }
@@ -605,19 +651,19 @@ export default function UnifiedDuplicateCenter({
               return (
                 <CompactIssueRow
                   key={row.key}
-                  badge="Zeitstempel"
+                  badge="Übergangskonto"
                   badgeTone="slate"
                   title={row.title}
                   meta={row.meta}
                   detail={row.detail}
-                  actionLabel="Löschen"
+                  actionLabel="Hilfskonto löschen"
                   actionTone="danger"
                   busy={busyAction === busyKey}
                   onAction={async () => {
                     setBusyAction(busyKey);
                     try {
                       await deleteArtifactDocSafely(d.docId, d.username, true);
-                      setNotice({ type: "success", text: `Eintrag „${d.docId}“ gelöscht.` });
+                      setNotice({ type: "success", text: `Altes Übergangskonto „${d.docId}“ wurde gelöscht.` });
                       await runScan();
                     } catch (err: any) {
                       setNotice({ type: "error", text: err?.message || "Fehler beim Löschen." });

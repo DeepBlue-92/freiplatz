@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { QuotaSnapshot } from "../services/quotaService";
+import {
+  QuotaSnapshot,
+  FIREBASE_CONSOLE_USAGE_URL,
+  getLatestQuotaSnapshot,
+  runHourlyQuotaCheck,
+} from "../services/quotaService";
 import { auth } from "../lib/firebase";
 
 export default function SuperAdminQuotaWidget() {
@@ -11,56 +16,37 @@ export default function SuperAdminQuotaWidget() {
   const [error, setError] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState<boolean>(false);
 
-  const getAuthHeaders = async (): Promise<Record<string, string>> => {
-    try {
-      const token = await auth.currentUser?.getIdToken();
-      return token ? { Authorization: `Bearer ${token}` } : {};
-    } catch {
-      return {};
-    }
-  };
-
-  // Fetch current quota from API
+  // Load latest saved quota snapshot directly from Firestore (works on static Netlify hosting)
   const fetchQuota = useCallback(async () => {
     try {
       setError(null);
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/superadmin/quota", { headers });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
-      if (data.success && data.quota) {
-        setQuota(data.quota);
-      } else {
-        throw new Error(data.error || "Fehler beim Laden des Kontingents");
+      if (!auth.currentUser) {
+        setLoading(false);
+        return;
       }
+      const snapshot = await getLatestQuotaSnapshot();
+      setQuota(snapshot);
     } catch (err: any) {
       console.warn("Fehler beim Abrufen der Quota-Daten:", err);
-      setError(err?.message || "Fehler beim Laden");
+      setError(err?.message || t("superadmin.quotaLoadError", "Speicherdaten konnten nicht geladen werden."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
-  // Trigger manual refresh
+  // Trigger manual recalculation directly in the browser via Firestore
   const handleRefresh = async () => {
     try {
       setRefreshing(true);
       setError(null);
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/superadmin/quota/refresh", {
-        method: "POST",
-        headers,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
-      if (data.success && data.quota) {
-        setQuota(data.quota);
-      } else {
-        throw new Error(data.error || "Fehler beim Aktualisieren");
+      if (!auth.currentUser) {
+        throw new Error(t("superadmin.quotaAuthRequired", "Bitte melde dich erneut als Super-Admin an."));
       }
+      const snapshot = await runHourlyQuotaCheck();
+      setQuota(snapshot);
     } catch (err: any) {
       console.warn("Fehler beim Aktualisieren der Quota-Daten:", err);
-      setError(err?.message || "Aktualisierung fehlgeschlagen");
+      setError(err?.message || t("superadmin.quotaRefreshError", "Aktualisierung fehlgeschlagen."));
     } finally {
       setRefreshing(false);
     }
@@ -70,17 +56,10 @@ export default function SuperAdminQuotaWidget() {
     fetchQuota();
   }, [fetchQuota]);
 
-  // Color helper based on percentage
   const getProgressColor = (percent: number) => {
     if (percent >= 90) return "bg-red-500";
     if (percent >= 75) return "bg-amber-500";
     return "bg-emerald-500";
-  };
-
-  const getTextColor = (percent: number) => {
-    if (percent >= 90) return "text-red-700";
-    if (percent >= 75) return "text-amber-700";
-    return "text-emerald-700";
   };
 
   const getBadgeColor = (percent: number) => {
@@ -91,7 +70,6 @@ export default function SuperAdminQuotaWidget() {
 
   const locale = i18n.language === "en" ? "en-US" : "de-DE";
 
-  // Format date helper
   const formatTimestamp = (isoString?: string) => {
     if (!isoString) return "-";
     try {
@@ -119,7 +97,7 @@ export default function SuperAdminQuotaWidget() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-black text-slate-900 uppercase tracking-tight">
-                {t("superadmin.quotaTitle", "Firebase Kontingent-Monitor")}
+                {t("superadmin.quotaTitle", "Firebase-Kontingent")}
               </h2>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
                 Spark Plan
@@ -128,7 +106,7 @@ export default function SuperAdminQuotaWidget() {
             <p className="text-xs text-slate-500 font-medium leading-relaxed mt-0.5">
               {t(
                 "superadmin.quotaSubtitle",
-                "Automatische Aktualisierung immer zur vollen Stunde (z. B. 13:00, 14:00 Uhr)"
+                "Direkte Abfrage aus Firestore – funktioniert auch auf Netlify ohne eigenen Server."
               )}
             </p>
           </div>
@@ -138,7 +116,7 @@ export default function SuperAdminQuotaWidget() {
           {quota && (
             <div className="text-right hidden sm:block">
               <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                {t("superadmin.quotaLastCheck", "Letzte stündliche Prüfung")}
+                {t("superadmin.quotaLastCheck", "Letzte Prüfung")}
               </div>
               <div className="text-xs font-semibold text-slate-700">
                 {formatTimestamp(quota.timestamp)}
@@ -147,11 +125,12 @@ export default function SuperAdminQuotaWidget() {
           )}
 
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={refreshing || loading}
             title={t(
               "superadmin.quotaFetchTooltip",
-              "Jetzt sofort aktuelle Kontingentdaten bei Firebase abrufen"
+              "Dokumentenzahl und Speicherverbrauch jetzt direkt aus Firestore neu zählen"
             )}
             className="px-4 py-2.5 bg-[#e47726] hover:bg-[#c8631b] text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
@@ -185,8 +164,8 @@ export default function SuperAdminQuotaWidget() {
         </div>
       ) : quota ? (
         <div className="space-y-6">
-          {/* 3 Metric Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* 2 Balanced Cards: Storage (live Firestore count) & Daily Ops (official Console link) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Card 1: Speicherplatz */}
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between">
@@ -214,7 +193,6 @@ export default function SuperAdminQuotaWidget() {
                   </span>
                 </div>
 
-                {/* Progress bar */}
                 <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
                   <div
                     className={`h-full transition-all duration-500 ${getProgressColor(
@@ -233,99 +211,43 @@ export default function SuperAdminQuotaWidget() {
               </div>
             </div>
 
-            {/* Card 2: Lesezugriffe */}
+            {/* Card 2: Daily Reads/Writes/Deletes (honest direct link to Firebase Console) */}
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-slate-800 uppercase tracking-tight">
-                  {t("superadmin.quotaReadsToday", "Lesezugriffe (Heute)")}
+                  {t("superadmin.quotaDailyUsageTitle", "Tageszugriffe (Lesen / Schreiben / Löschen)")}
                 </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${getBadgeColor(
-                    quota.reads.usedPercent
-                  )}`}
+                <i className="fa-solid fa-chart-line text-slate-400 text-xs shrink-0"></i>
+              </div>
+
+              <p className="text-xs text-slate-600 font-medium leading-relaxed">
+                {t(
+                  "superadmin.quotaDailyUsageDesc",
+                  "Die offiziellen Tageszähler können aus Sicherheitsgründen nicht direkt im Browser abgefragt werden. Du findest die exakten Live-Werte in der Firebase Console."
+                )}
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
+                <span className="text-[11px] text-slate-500 font-medium">
+                  {t(
+                    "superadmin.quotaSparkDailyLimits",
+                    "Limit: {{reads}} Lesen · {{writes}} Schreiben · {{deletes}} Löschen / Tag",
+                    {
+                      reads: quota.reads.limitDaily.toLocaleString(locale),
+                      writes: quota.writes.limitDaily.toLocaleString(locale),
+                      deletes: quota.deletes.limitDaily.toLocaleString(locale),
+                    }
+                  )}
+                </span>
+                <a
+                  href={FIREBASE_CONSOLE_USAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#e47726] hover:text-[#c8631b] transition-colors whitespace-nowrap"
                 >
-                  {quota.reads.usedPercent.toFixed(1)}%
-                </span>
-              </div>
-
-              <div>
-                <div className="flex items-baseline justify-between text-xs mb-1.5">
-                  <span className="font-black text-slate-900 text-base">
-                    {quota.reads.usedToday.toLocaleString(locale)}
-                  </span>
-                  <span className="text-slate-500 font-medium">
-                    {t("superadmin.quotaOfLimitPerDay", "von {{limit}} / Tag", {
-                      limit: quota.reads.limitDaily.toLocaleString(locale),
-                    })}
-                  </span>
-                </div>
-
-                {/* Progress bar */}
-                <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${getProgressColor(
-                      quota.reads.usedPercent
-                    )}`}
-                    style={{ width: `${Math.min(100, quota.reads.usedPercent)}%` }}
-                  ></div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[11px] text-slate-500">
-                <span>{t("superadmin.quotaRemainingToday", "Verbleibend heute:")}</span>
-                <span className={`font-bold ${getTextColor(quota.reads.usedPercent)}`}>
-                  {quota.reads.remaining.toLocaleString(locale)}
-                </span>
-              </div>
-            </div>
-
-            {/* Card 3: Schreibzugriffe */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-slate-800 uppercase tracking-tight">
-                  {t("superadmin.quotaWritesToday", "Schreibzugriffe (Heute)")}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${getBadgeColor(
-                    quota.writes.usedPercent
-                  )}`}
-                >
-                  {quota.writes.usedPercent.toFixed(1)}%
-                </span>
-              </div>
-
-              <div>
-                <div className="flex items-baseline justify-between text-xs mb-1.5">
-                  <span className="font-black text-slate-900 text-base">
-                    {quota.writes.usedToday.toLocaleString(locale)}
-                  </span>
-                  <span className="text-slate-500 font-medium">
-                    {t("superadmin.quotaOfLimitPerDay", "von {{limit}} / Tag", {
-                      limit: quota.writes.limitDaily.toLocaleString(locale),
-                    })}
-                  </span>
-                </div>
-
-                {/* Progress bar */}
-                <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${getProgressColor(
-                      quota.writes.usedPercent
-                    )}`}
-                    style={{ width: `${Math.min(100, quota.writes.usedPercent)}%` }}
-                  ></div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[11px] text-slate-500">
-                <span>{t("superadmin.quotaDeletesToday", "Löschvorgänge heute:")}</span>
-                <span className="font-bold text-slate-700">
-                  {quota.deletes.usedToday.toLocaleString(locale)} (
-                  {t("superadmin.quotaOfLimitPerDay", "von {{limit}}", {
-                    limit: quota.deletes.limitDaily.toLocaleString(locale),
-                  })}
-                  )
-                </span>
+                  <span>{t("superadmin.quotaOpenConsole", "In Firebase Console öffnen")}</span>
+                  <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                </a>
               </div>
             </div>
           </div>
@@ -334,8 +256,9 @@ export default function SuperAdminQuotaWidget() {
           {quota.storage.collections && Object.keys(quota.storage.collections).length > 0 && (
             <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/30">
               <button
+                type="button"
                 onClick={() => setShowDetails(!showDetails)}
-                className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+                className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-2">
                   <i
@@ -343,12 +266,7 @@ export default function SuperAdminQuotaWidget() {
                       showDetails ? "down" : "right"
                     } text-slate-400 text-[10px]`}
                   ></i>
-                  <span>
-                    {t(
-                      "superadmin.quotaCollectionDetails",
-                      "Details nach Firestore-Sammlungen"
-                    )}
-                  </span>
+                  <span>{t("superadmin.quotaCollectionDetails", "Details")}</span>
                 </div>
                 <span className="text-[11px] font-medium text-slate-500">
                   {t(
@@ -362,7 +280,7 @@ export default function SuperAdminQuotaWidget() {
               {showDetails && (
                 <div className="p-4 border-t border-slate-200 bg-white">
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                    {Object.entries(quota.storage.collections).map(([collName, stats]) => (
+                    {(Object.entries(quota.storage.collections) as Array<[string, { count: number; estimatedBytes: number }]>).map(([collName, stats]) => (
                       <div
                         key={collName}
                         className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex flex-col"
@@ -372,8 +290,7 @@ export default function SuperAdminQuotaWidget() {
                         </span>
                         <div className="flex items-center justify-between mt-1 text-[11px] text-slate-500">
                           <span>
-                            {stats.count}{" "}
-                            {t("superadmin.quotaDocs", "Docs")}
+                            {stats.count} {t("superadmin.quotaDocs", "Docs")}
                           </span>
                           <span>{(stats.estimatedBytes / 1024).toFixed(1)} KB</span>
                         </div>

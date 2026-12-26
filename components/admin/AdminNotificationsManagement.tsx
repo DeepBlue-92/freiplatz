@@ -24,6 +24,7 @@ import {
   loadClubEmailTemplatesData,
   saveClubEmailTemplatesData,
 } from "../../services/emailTemplateStorage";
+import { listenToGlobalSystemSettings } from "../../services/db";
 import { EmailTemplateManager } from "./EmailTemplateManager";
 import { GlobalEmailSettingsCard } from "./emailDesigner/GlobalEmailSettingsCard";
 import { MemberNotificationsMatrix } from "./emailDesigner/MemberNotificationsMatrix";
@@ -58,7 +59,15 @@ export const AdminNotificationsManagement: React.FC<AdminNotificationsManagement
     DEFAULT_USER_NOTIFICATION_SETTINGS
   );
   const [isGlobalEmailPaused, setIsGlobalEmailPaused] = useState(false);
+  const [isSystemEmailEnabled, setIsSystemEmailEnabled] = useState(true);
   const [activeEditingTemplateId, setActiveEditingTemplateId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = listenToGlobalSystemSettings((s) => {
+      setIsSystemEmailEnabled(s.emailServiceEnabled !== false);
+    });
+    return () => unsub();
+  }, []);
 
   // Feedback Banner / Toast
   const [feedback, setFeedback] = useState<{
@@ -231,6 +240,20 @@ export const AdminNotificationsManagement: React.FC<AdminNotificationsManagement
 
   return (
     <div className="space-y-6">
+      {!isSystemEmailEnabled && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 shadow-2xs">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-bold">E-Mail-Service ist global abgeschaltet</p>
+            <p className="text-amber-800/90 leading-relaxed">
+              Der Super-Admin hat den E-Mail-Versand für alle Vereine vorübergehend deaktiviert.
+              Eure Vereinseinstellungen und Vorlagen bleiben vollständig gespeichert, es werden
+              aktuell aber keine E-Mails versendet.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Subtab Navigation Bar: Segmentswitcher im einheitlichen Admindesign */}
       <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80 gap-1">
         <button

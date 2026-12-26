@@ -11,6 +11,7 @@ export interface LeagueRuleEditorProps {
   leagueName?: string;
   onClose?: () => void;
   onSaved?: () => void;
+  embedded?: boolean;
 }
 
 export const LeagueRuleEditor: React.FC<LeagueRuleEditorProps> = (props) => {
@@ -193,39 +194,53 @@ export const LeagueRuleEditor: React.FC<LeagueRuleEditorProps> = (props) => {
   const decay4Weeks = 0;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xl overflow-hidden text-slate-800">
+    <div
+      className={
+        props.embedded
+          ? "flex flex-col flex-1 min-h-0 bg-white text-slate-800"
+          : "bg-white rounded-2xl border border-slate-200/90 shadow-xl overflow-hidden text-slate-800"
+      }
+    >
       {/* Header */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-[#e47726] text-white px-6 py-5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20 text-[#e47726] text-lg">
-            <i className="fa-solid fa-sliders"></i>
-          </div>
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-orange-200">
-              {t("superadmin.effectiveRulesTitle", "Stichtagsregelwerk Editor")}
+      {!props.embedded && (
+        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-[#e47726] text-white px-6 py-5 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20 text-[#e47726] text-lg">
+              <i className="fa-solid fa-sliders"></i>
             </div>
-            <h2 className="text-lg font-black tracking-tight flex items-center gap-2">
-              {t("superadmin.colLeague", "Liga")}: {props.leagueName || props.leagueId}
-              <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-white/10 text-white font-normal">
-                ID: {props.leagueId}
-              </span>
-            </h2>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-orange-200">
+                {t("superadmin.effectiveRulesTitle", "Stichtagsregelwerk Editor")}
+              </div>
+              <h2 className="text-lg font-black tracking-tight flex items-center gap-2">
+                {t("superadmin.colLeague", "Liga")}: {props.leagueName || props.leagueId}
+                <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-white/10 text-white font-normal">
+                  ID: {props.leagueId}
+                </span>
+              </h2>
+            </div>
           </div>
+
+          {props.onClose && (
+            <button
+              type="button"
+              onClick={props.onClose}
+              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+              title={t("common.close", "Schließen")}
+            >
+              <i className="fa-solid fa-xmark text-sm"></i>
+            </button>
+          )}
         </div>
+      )}
 
-        {props.onClose && (
-          <button
-            type="button"
-            onClick={props.onClose}
-            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-            title={t("common.close", "Schließen")}
-          >
-            <i className="fa-solid fa-xmark text-sm"></i>
-          </button>
-        )}
-      </div>
-
-      <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+      <div
+        className={
+          props.embedded
+            ? "p-5 space-y-5 flex-1 overflow-y-auto"
+            : "p-6 space-y-6 max-h-[80vh] overflow-y-auto"
+        }
+      >
         {/* Status Message */}
         {statusMessage && (
           <div

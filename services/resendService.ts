@@ -1,7 +1,11 @@
 import { Resend } from "resend";
 import { DEFAULT_EMAIL_TEMPLATES } from "./notificationTemplates";
 import { renderEmail } from "./templateEngine";
-import { isEventGloballyActiveSync, isGlobalEmailPausedSync } from "./emailTemplateStorage";
+import {
+  isEventGloballyActiveSync,
+  isGlobalEmailPausedSync,
+  isSystemEmailServiceEnabled,
+} from "./emailTemplateStorage";
 import {
   NotificationEventKey,
   SendMailOptions,
@@ -67,6 +71,16 @@ export async function sendNotificationMail(
   options: SendMailOptions
 ): Promise<SendMailResult> {
   const { eventKey, recipientEmail, payload, customTemplate, clubName, clubLogoUrl, vereinsId } = options;
+
+  if (!(await isSystemEmailServiceEnabled())) {
+    console.info("[sendNotificationMail] E-Mail-Service ist durch den Super-Admin global abgeschaltet.");
+    return {
+      success: true,
+      status: "simulated",
+      simulated: true,
+      message: "Der E-Mail-Service ist global vom Super-Admin abgeschaltet. Es wurde keine E-Mail versendet.",
+    };
+  }
 
   if (vereinsId && isGlobalEmailPausedSync(vereinsId)) {
     console.info(`[sendNotificationMail] Gesamter E-Mail-Versand ist für Verein ${vereinsId} global pausiert (Not-Aus aktiv).`);
